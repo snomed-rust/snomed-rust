@@ -108,6 +108,13 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
       whose sibling was just published; the maintainer approved
       `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` for these publish
       commands.
+- [ ] Full documentation pass: only what 0.58.0 touched was updated; specs,
+      tutorial, guides, `llms.txt`, and `llms.json` were not re-audited.
+- [ ] Decide how to publish the site next time: the Pages repository history
+      has diverged from the subtree split, so `make publish` would force-push.
+      On 2026-12-03 a normal commit with the split's tree was pushed instead.
+- [ ] Decide whether to keep the untracked `doc/audits/antigravity.md` in the
+      directory above this repository.
 - [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
       under heavy load, so its numbers were not recorded).
 - [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
