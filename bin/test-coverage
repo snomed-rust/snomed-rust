@@ -1,0 +1,11 @@
+#!/bin/sh
+# Line coverage with cargo-tarpaulin, failing below the floor.
+# The exact 100% gate CI enforces is separate (spec/rust-coverage.md).
+#
+# Run from anywhere:  make test-coverage
+# Override the floor: COVERAGE_FLOOR=90 bin/test-coverage
+set -eu
+cd "$(dirname "$0")/.."
+exec cargo tarpaulin --workspace --engine llvm --exclude-files '*/tests/*' \
+  --exclude-files '*/examples/*' --target-dir target/tarpaulin \
+  --fail-under "${COVERAGE_FLOOR:-95}" "$@"

@@ -6,7 +6,6 @@
 		Card,
 		Tag,
 		TagGroup,
-		CodeBlock,
 		Alert,
 		Separator,
 		DataTable,
@@ -15,7 +14,7 @@
 		DataTableRow,
 		DataTableTH,
 		DataTableTD
-	} from 'lily-design-system-svelte-headless';
+	} from '@lilydesignsystem/svelte-headless';
 	import { page } from '$app/state';
 	import { crates } from '#lib/crates.js';
 
@@ -120,9 +119,8 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 	<section aria-labelledby="quick-start-heading">
 		<div class="container">
 			<h2 id="quick-start-heading">Quick start</h2>
-			<CodeBlock label="Rust quick start example">
-				<pre>{quickStart}</pre>
-			</CodeBlock>
+			<!-- Not Lily's CodeBlock: 0.13 renders its own <pre> with an indent inside it. -->
+			<pre class="code-block" role="region" aria-label="Rust quick start example"><code>{quickStart}</code></pre>
 		</div>
 	</section>
 

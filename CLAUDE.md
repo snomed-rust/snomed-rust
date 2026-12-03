@@ -10,6 +10,10 @@ classification with necessary normal form generation.
 - Build: `cargo build`
 - Test everything: `cargo test`
 - One crate: `cargo test -p snomed-core`
+- Integration tests: one binary per crate, `tests/main.rs`; add a suite as
+  `tests/<name>/mod.rs` and declare it there.
+- Line coverage (tarpaulin, 95% floor): `make test-coverage`
+- Benchmarks: `make test-benchmarks`
 - Lint (must stay clean): `cargo clippy --all-targets`
 - Format: `cargo fmt`
 - Run the CLI: `cargo run -p snomed-cli -- <subcommand> [args...]`
@@ -88,7 +92,7 @@ subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
    `fuzz/fuzz_targets/*.rs`, and every `benches/benches/*.rs`. A new crate
    root gets the attribute in the same change that creates it
    (`spec/rust-no-unsafe/index.md`).
-9. Cite rules as `spec/NN rule M`. `snomed/tests/spec_citations.rs`
+9. Cite rules as `spec/NN rule M`. `snomed/tests/spec_citations/mod.rs`
    checks every such citation in the repo resolves, so **inserting or
    renumbering a rule means updating its citations in the same change** —
    the test will say if you missed one. `spec/10` is six files, and all

@@ -5,10 +5,10 @@ editions), used under the MIT License. Vite bundles the components it
 actually imports into the static output in `build/`.
 
 - Packages:
-  - https://www.npmjs.com/package/lily-design-system-svelte-headless
-  - https://www.npmjs.com/package/lily-design-system-svelte-theme-picker
-  - https://www.npmjs.com/package/lily-design-system-svelte-text-size-picker
-  - https://www.npmjs.com/package/lily-design-system-svelte-share-picker
+  - https://www.npmjs.com/package/@lilydesignsystem/svelte-headless
+  - https://www.npmjs.com/package/@lilydesignsystem/svelte-theme-picker
+  - https://www.npmjs.com/package/@lilydesignsystem/svelte-text-size-picker
+  - https://www.npmjs.com/package/@lilydesignsystem/svelte-share-picker
 - Project: https://github.com/LilyDesignSystem
 - Author: joel@joelparkerhenderson.com
 - License: MIT

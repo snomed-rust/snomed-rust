@@ -1,8 +1,8 @@
-// Share destinations for the header's SharePicker (`lily-design-system-svelte-share-picker`).
+// Share destinations for the header's SharePicker (`@lilydesignsystem/svelte-share-picker`).
 // Each `href` is a pure function of (url, title, text) — see `ShareTarget` in
 // that package — so this file owns the endpoints, not the component.
 
-import type { ShareTarget } from 'lily-design-system-svelte-share-picker';
+import type { ShareTarget } from '@lilydesignsystem/svelte-share-picker';
 
 // LinkedIn, Bluesky, and Mastodon accept only a single combined text; Reddit
 // keeps url and title separate. LinkedIn's `title` query param is a

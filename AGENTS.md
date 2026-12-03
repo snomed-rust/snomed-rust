@@ -61,7 +61,7 @@ the workspace so the published crates keep zero dependencies.
    order-independent in content: anything built by iterating a `HashMap`
    gets sorted before it is exposed (`spec/09` rules 5–6).
 12. Cite rules as `spec/NN rule M`.
-   `snomed/tests/spec_citations.rs` walks the repository and fails
+   `snomed/tests/spec_citations/mod.rs` walks the repository and fails
    if a citation names a rule that doesn't exist, so inserting or
    renumbering a rule means fixing its citations in the same change.
    `spec/10` is split across six files for size; every ECL rule number
@@ -97,6 +97,9 @@ crates and their `prelude` — so it needs none either.
 cargo test                    # all crates + integration + doctests
 cargo clippy --all-targets    # must be warning-free
 cargo fmt                     # before finishing
+make test-coverage            # tarpaulin line coverage, 95% floor
+make test-benchmarks          # criterion, measured
+# Integration tests are one binary per crate: tests/main.rs + tests/<name>/mod.rs.
 
 # Outside the workspace — see spec/rust-fuzz.md and spec/rust-bench.md.
 cd fuzz && cargo +nightly fuzz run <target> corpus/<target> seeds/<target>

@@ -177,7 +177,7 @@ cargo run -p snomed-cli -- nnf ./SnomedCT_InternationalRF2_PRODUCTION_20250801/S
 cargo test                    # unit + integration + doctests
 cargo clippy --all-targets    # kept warning-free
 cargo fmt
-cargo +nightly-2026-11-13 llvm-cov --workspace --branch --json --output-path coverage.json --ignore-filename-regex '(^|/)tests/' && bin/check-production-coverage coverage.json
+cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json --output-path coverage.json --ignore-filename-regex '(^|/)tests/' && bin/check-production-coverage coverage.json
 
 cargo bench --manifest-path benches/Cargo.toml          # criterion benchmarks
 cargo +nightly fuzz run ecl_parse                       # from fuzz/, needs cargo-fuzz
@@ -204,7 +204,7 @@ and run `cargo publish` itself, bound to objective criteria stated in
 Development is **specification-driven**: behavior is written in `spec/*.md`
 first, code cites the spec it implements (`// per spec/04 rule 5`), and
 tests enforce the spec's normative rules. Those citations are checked
-rather than trusted — `snomed/tests/spec_citations.rs` walks the
+rather than trusted — `snomed/tests/spec_citations/mod.rs` walks the
 whole repository and fails if any `spec/NN rule M` names a rule that
 doesn't exist, so renumbering a spec can't silently leave stale pointers
 behind. See [`plan.md`](plan.md) for the roadmap by phase and

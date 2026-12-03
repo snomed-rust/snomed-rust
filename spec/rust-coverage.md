@@ -28,10 +28,14 @@ tool is installed by CI and is not a Cargo dependency of any published crate.
    when this report becomes a CI gate. These exclusions affect only test code;
    no production file, function, line, region, or branch may be excluded.
 
+For a quicker local line-coverage report, `make test-coverage` runs
+`bin/test-coverage` (`cargo-tarpaulin`, failing below 95%). It does not
+replace the exact gate.
+
 The local equivalent of the CI gate is:
 
 ```sh
-cargo +nightly-2026-11-13 llvm-cov --workspace --branch --json \
+cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json \
   --output-path coverage.json --ignore-filename-regex '(^|/)tests/'
 bin/check-production-coverage coverage.json
 ```

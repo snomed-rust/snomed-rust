@@ -11,7 +11,7 @@
 PAGES_REMOTE := pages
 PAGES_PREFIX := snomed-rust.github.io
 
-.PHONY: publish github-pages ci-minimum-supported-rust-version
+.PHONY: publish github-pages ci-minimum-supported-rust-version test-benchmarks test-coverage
 
 publish:
 	@git diff --quiet --ignore-submodules HEAD -- $(PAGES_PREFIX) \
@@ -35,3 +35,11 @@ github-pages:
 # Check and test on Rust N-2 (the MSRV) and N-1; see bin/make-ci-minimum-supported-rust-version.
 ci-minimum-supported-rust-version:
 	bin/make-ci-minimum-supported-rust-version
+
+# Criterion benchmarks; see spec/rust-bench.md.
+test-benchmarks:
+	bin/test-benchmarks
+
+# Tarpaulin line coverage with a 95% floor; see spec/rust-coverage.md.
+test-coverage:
+	bin/test-coverage

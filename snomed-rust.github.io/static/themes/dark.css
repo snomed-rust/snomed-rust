@@ -1,5 +1,5 @@
 /*
- * Dark theme — loaded by lily-design-system-svelte-theme-picker's managed
+ * Dark theme — loaded by @lilydesignsystem/svelte-theme-picker's managed
  * <link> (see src/routes/+layout.svelte's ThemePicker themesUrl="/themes")
  * whenever [data-theme="dark"] is the active choice. Values mirror the
  * @media (prefers-color-scheme: dark) fallback in src/lib/theme.css, which

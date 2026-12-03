@@ -45,6 +45,7 @@ and it needs no external dependency to answer it.
 ## Running
 
 ```sh
+make test-benchmarks                                         # everything
 cargo bench --manifest-path benches/Cargo.toml               # everything
 cargo bench --manifest-path benches/Cargo.toml --bench ecl   # one area
 cargo bench --manifest-path benches/Cargo.toml -- ancestors  # one case

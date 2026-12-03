@@ -20,7 +20,7 @@ Built with:
 - [SvelteKit](https://svelte.dev/docs/kit) + Svelte 5, statically prerendered
   via [`@sveltejs/adapter-static`](https://svelte.dev/docs/kit/adapter-static)
 - [Lily Design System](https://lilydesignsystem.github.io/) (Svelte 5
-  editions) — layout components from `lily-design-system-svelte-headless`,
+  editions) — layout components from `@lilydesignsystem/svelte-headless`,
   plus the header's `-theme-picker`, `-text-size-picker`, and
   `-share-picker` packages; see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 - A custom theme in [`src/lib/theme.css`](src/lib/theme.css), with the
@@ -53,5 +53,5 @@ Settings → Pages.
 Site source is licensed [Apache-2.0](LICENSE). The parent
 [`snomed-rust/snomed-rust`](https://github.com/snomed-rust/snomed-rust) repo is
 licensed under a choice of seven licenses (`MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0`); this site is Apache-2.0 only, not a match.
-The `lily-design-system-svelte-headless` npm dependency is separately
+The `@lilydesignsystem/svelte-headless` npm dependency is separately
 licensed — see [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

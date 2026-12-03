@@ -149,7 +149,7 @@ is a wish.
   because it converts "the model asserted this behaviour" into "this behaviour
   traces to a document you can read".
 - **Citations are checked, not trusted.**
-  `snomed/tests/spec_citations.rs` walks the entire repository and
+  `snomed/tests/spec_citations/mod.rs` walks the entire repository and
   fails the build if any `spec/NN rule M` names a rule that does not exist.
   Renumbering a spec cannot silently leave a stale or invented pointer behind
   — which is precisely the failure mode a plausible-sounding generated comment

@@ -47,7 +47,7 @@ already establish.
 
 That relationship is enforced, not merely asserted: code and docs cite
 rules as `spec/NN rule M`, and
-[`snomed/tests/spec_citations.rs`](snomed/tests/spec_citations.rs)
+[`snomed/tests/spec_citations/mod.rs`](snomed/tests/spec_citations/mod.rs)
 walks the repository on every `cargo test`, failing if any citation names
 a rule that no longer exists. Renumbering a spec therefore cannot leave
 stale pointers behind in silence.

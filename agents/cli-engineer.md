@@ -39,7 +39,7 @@ never be the only place a piece of behavior exists.
    needs manual spacing.
 4. Tests: at least one unit test for bad/missing arguments, plus (if the
    subcommand touches a release directory) an integration test in
-   `tests/cli.rs` using the `TempDir` + `write_synthetic_release` pattern
+   `tests/cli/mod.rs` using the `TempDir` + `write_synthetic_release` pattern
    already there.
 5. Output must be **byte-identical between runs** on the same input. Sort
    anything that came from a set or a map before printing (spec/09 rule

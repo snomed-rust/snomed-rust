@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.57.0**, released 2026-11-17 |
+| Version | **0.58.0**, released 2026-12-03 |
 | Crates | nine, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -19,10 +19,11 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.57.0 raises the MSRV from Rust 1.96 to 1.98 under the rolling
-current-stable-minus-two policy, with no API changes (following 0.56.1's
-maintenance dependency refresh and 0.56.0's `MemberAnnotationRefsetMember`
-`value` filter). Full detail is in the [changelog](CHANGELOG.md).
+0.58.0 fixes the findings of a source-verified audit. Several inputs that
+were accepted before are now rejected, and some ECL and classification
+results change because the old ones were wrong. Only `snomed-core` of 0.57.0
+(the MSRV raise to Rust 1.98) reached crates.io, so the other eight crates
+move from 0.56.1 to 0.58.0. Full detail is in the [changelog](CHANGELOG.md).
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
 adoption:** a minor version bump may include breaking API changes. The
@@ -83,6 +84,7 @@ project is young and says so.
 | 2026-09-12 | 0.54.0 — `{{ M ... }}`'s `memberFieldFilter`: `value`, completing `ComponentAnnotationRefsetMember`'s column coverage |
 | 2026-09-13 | 0.55.0 — `{{ M ... }}`'s `typeId` extends to `MemberAnnotationRefsetMember` |
 | 2026-09-13 | 0.56.0 — `{{ M ... }}`'s `value` extends to `MemberAnnotationRefsetMember` |
+| 2026-12-03 | 0.58.0 — audit fixes: classifier soundness, exact ECL numeric comparison, nesting-depth limits |
 
 ## Following updates
 

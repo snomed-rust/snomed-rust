@@ -1,5 +1,5 @@
 /*
- * Light theme — loaded by lily-design-system-svelte-theme-picker's managed
+ * Light theme — loaded by @lilydesignsystem/svelte-theme-picker's managed
  * <link> (see src/routes/+layout.svelte's ThemePicker themesUrl="/themes")
  * whenever [data-theme="light"] is the active choice. The color tokens
  * themselves are src/lib/theme.css's plain :root defaults — this file only

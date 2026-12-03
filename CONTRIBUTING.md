@@ -103,6 +103,7 @@ anything listed there as a *decision*; those need a call before code, and
 git clone https://github.com/snomed-rust/snomed-rust
 cd snomed-rust
 cargo test                    # unit + integration + doctests
+make test-coverage            # tarpaulin line coverage, 95% floor
 cargo clippy --all-targets    # must be warning-free
 cargo fmt
 ```

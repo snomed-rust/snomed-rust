@@ -97,7 +97,7 @@ set-operator details out of `10-ecl.md` — not
 because parts of it are less binding. **All ECL rule numbers live in
 `10-ecl.md`**, so a `spec/10 rule N` citation always resolves there
 regardless of which file the prose sits in;
-`snomed/tests/spec_citations.rs` fails the build if one doesn't.
+`snomed/tests/spec_citations/mod.rs` fails the build if one doesn't.
 
 ## Conventions used in these specs
 

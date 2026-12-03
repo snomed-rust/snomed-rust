@@ -91,6 +91,20 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
 
 ## Next up
 
+### Release 0.58.0 and maintenance (2026-12-03)
+
+- [x] Commit the 2026-11-30 audit fixes (all gates green, exact coverage 100%).
+- [x] Fold integration tests into one binary per crate; pin Rust 1.100.1;
+      add `make test-coverage` (tarpaulin) and `make test-benchmarks`.
+- [x] Raise the coverage pin to `nightly-2026-12-02` with cargo-llvm-cov 0.9.2
+      (spec/rust-coverage.md rule 4).
+- [x] Site: move to the `@lilydesignsystem/*` packages (the unscoped names are
+      deprecated), update SvelteKit/Svelte/Vite and the deploy actions.
+      TypeScript stays 6.x: `svelte-check` does not accept 7.
+- [x] Enable private vulnerability reporting on the Pages repository.
+- [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
+      its `<pre>`; the site uses a plain `<pre>` meanwhile.
+
 ### High-priority audit fixes (2026-11-30)
 
 - [x] **`snomed-classify` NNF equivalence-class parents, Rule 2 soundness, intra-group reduction, and Pass 2 determinism.**

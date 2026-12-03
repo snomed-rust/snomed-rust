@@ -1,10 +1,10 @@
 <script lang="ts">
 	import favicon from '#lib/assets/favicon.svg';
 	import '#lib/theme.css';
-	import { SkipLink, Header, Footer, NavigationMenu } from 'lily-design-system-svelte-headless';
-	import { ThemePicker } from 'lily-design-system-svelte-theme-picker';
-	import { TextSizePicker } from 'lily-design-system-svelte-text-size-picker';
-	import { SharePicker } from 'lily-design-system-svelte-share-picker';
+	import { SkipLink, Header, Footer, NavigationMenu } from '@lilydesignsystem/svelte-headless';
+	import { ThemePicker } from '@lilydesignsystem/svelte-theme-picker';
+	import { TextSizePicker } from '@lilydesignsystem/svelte-text-size-picker';
+	import { SharePicker } from '@lilydesignsystem/svelte-share-picker';
 	import { page } from '$app/state';
 	import { shareTargets } from '#lib/share-targets.js';
 
@@ -17,7 +17,7 @@
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<SkipLink href="#content" />
+<SkipLink href="#content" label="Skip to content" />
 
 <Header label="Site header">
 	<div class="container">

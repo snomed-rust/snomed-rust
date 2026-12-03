@@ -204,7 +204,7 @@ details;
 each one is still rejected. The split is by size, not by authority — all
 six are normative, and rule numbers stay in the first file so citations
 like "spec/10 rule 14" keep resolving
-(`snomed/tests/spec_citations.rs` checks that they do). When you
+(`snomed/tests/spec_citations/mod.rs` checks that they do). When you
 add a `{{ C }}`/`{{ D }}` filter kind, its prose goes in the filters
 file; when you add a `{{ M }}` `memberFieldFilter` column, its prose
 goes in the member-filters file; either way its rule (if it needs one)

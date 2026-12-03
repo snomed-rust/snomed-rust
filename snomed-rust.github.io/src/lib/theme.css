@@ -1,7 +1,7 @@
 /*
  * snomed-rust theme
  *
- * Styles the `lily-design-system-svelte-headless` npm package's components
+ * Styles the `@lilydesignsystem/svelte-headless` npm package's components
  * (see package.json) for this site. Lily ships no CSS of its own — every
  * component renders one kebab-case class as a styling hook (e.g. `card`,
  * `data-table`), and semantic variants as `data-type` attributes
@@ -99,7 +99,7 @@
 /*
  * The explicit dark/light themes themselves are NOT here — they're the two
  * swappable stylesheets `static/themes/{light,dark}.css` that
- * `lily-design-system-svelte-theme-picker` loads via a managed <link>,
+ * `@lilydesignsystem/svelte-theme-picker` loads via a managed <link>,
  * keyed off the same [data-theme] attribute it sets on <html>. The media
  * query above is only the pre-selection fallback (no picker choice made
  * yet, so no swapped stylesheet has loaded either).
@@ -108,7 +108,7 @@
 /* ---------- Text size picker ---------- */
 
 /*
- * `lily-design-system-svelte-text-size-picker` sets data-text-size on
+ * `@lilydesignsystem/svelte-text-size-picker` sets data-text-size on
  * <html>; these scale the rem root so every existing rem-based size and
  * space-* token in this file scales with it. "medium" needs no rule — it's
  * the unscaled 100% default the root already has before any pick is made.
@@ -185,6 +185,21 @@ section {
 
 section + section {
 	border-top: 1px solid var(--color-border);
+}
+
+/* The hero is a <section> with its own bottom border. */
+.hero + section {
+	border-top: none;
+}
+
+/* Text for screen readers only, such as a Tag's label. */
+.screen-reader-span {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
 }
 
 /* ---------- SkipLink ---------- */
@@ -341,6 +356,21 @@ section + section {
 .text-size-picker-option[aria-selected='true'] {
 	color: var(--color-primary);
 	font-weight: 600;
+}
+
+.theme-picker-tooltip,
+.text-size-picker-tooltip,
+.share-picker-tooltip {
+	position: absolute;
+	top: calc(100% + var(--space-2));
+	right: 0;
+	z-index: 40;
+	padding: var(--space-1) var(--space-2);
+	white-space: nowrap;
+	font-size: 0.8rem;
+	background: var(--color-surface-raised);
+	border: 1px solid var(--color-border);
+	border-radius: var(--radius);
 }
 
 .share-picker-list-item {
@@ -569,9 +599,13 @@ section + section {
 	line-height: 1.55;
 }
 
-.code-block pre {
+pre.code-block {
 	margin: 0;
 	white-space: pre;
+}
+
+.code-block code {
+	font-family: inherit;
 }
 
 /* ---------- Alert ---------- */

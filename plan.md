@@ -630,6 +630,8 @@ licensed-rehearsal item lives in `tasks.md` "Next up".
 
 ## Risks & watch items
 
+- Coverage pin raised 2026-12-03 to `nightly-2026-12-02`, cargo-llvm-cov 0.9.2.
+
 - International Edition no longer ships Delta files; loader must be
   delta-optional (already true — the store accepts any row mix).
 - Stated relationships live in the OWL refset since 2019; hierarchy work uses

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run the criterion benchmarks in benches/ (spec/rust-bench.md).
+#
+# Measure:     make test-benchmarks
+# Smoke test:  bin/test-benchmarks -- --test
+set -eu
+cd "$(dirname "$0")/.."
+exec cargo bench --manifest-path benches/Cargo.toml --benches "$@"

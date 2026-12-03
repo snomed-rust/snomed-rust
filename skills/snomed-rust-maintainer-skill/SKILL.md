@@ -17,12 +17,12 @@ nightly) and `benches/` (criterion) so published crates keep zero dependencies. 
 specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, ai-release-authority, trusted-publishing,
 docs-budget-and-links, professionalization), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
 cli-engineer, qa-reviewer), `docs/` (tutorial, troubleshooting, many `*-archive*.md`), `bin/`, `plan.md`, `tasks.md`,
-`CHANGELOG.md`, `snomed-rust.github.io/`, `Makefile`. Toolchain pinned in `rust-toolchain.toml` (1.100.0); workspace
+`CHANGELOG.md`, `snomed-rust.github.io/`, `Makefile`. Toolchain pinned in `rust-toolchain.toml` (1.100.1); workspace
 `rust-version` 1.98 (current stable minus two; move the CI `msrv` pin in the same change).
 
 ## Ground rules (AGENTS.md)
 
-1. Spec first; code and docs cite rules as `spec/NN rule M`. `snomed/tests/spec_citations.rs` fails on a citation to a
+1. Spec first; code and docs cite rules as `spec/NN rule M`. `snomed/tests/spec_citations/mod.rs` fails on a citation to a
    nonexistent rule, so renumbering means fixing citations in the same change (ECL rule numbers all live in `10-ecl.md`).
 2. No new dependencies, dev-dependencies included, without a `plan.md` entry. Hand-rolled error enums, no `thiserror`.
 3. `#![forbid(unsafe_code)]` in every crate root; never lift it.
@@ -38,11 +38,14 @@ cargo build && cargo test                  # all crates + integration + doctests
 cargo clippy --all-targets                 # warnings are errors in CI
 cargo fmt --check
 cargo test -p snomed-core                  # one crate
+# integration tests: one binary per crate (tests/main.rs + tests/<name>/mod.rs)
 cargo run -p snomed-cli -- sctid 22298006
 bin/check-docs                             # every tracked .md <= 40 KB; relative links resolve (spec/docs-budget-and-links)
 bin/check-trademarks                       # SNOMED(R) notices (professionalization rule 5)
 bin/check-production-coverage              # exact 100% production coverage gate (CI `coverage` job, nightly + cargo-llvm-cov)
 bin/make-ci-minimum-supported-rust-version
+make test-coverage                         # tarpaulin line coverage, 95% floor
+make test-benchmarks                       # criterion, measured
 cargo bench --manifest-path benches/Cargo.toml -- --test    # smoke run
 cd fuzz && cargo +nightly fuzz run <target> corpus/<target> seeds/<target>
 make github-pages | make publish           # push the site subtree (snomed-rust.github.io/)
@@ -59,7 +62,7 @@ All nine crates share one version and publish together in dependency order (`sno
 break. An agent may judge a release ready only if: CI green on the exact pushed commit; `CHANGELOG.md` `[Unreleased]` accurate against the
 diff with the version computed from it; no new dependency, no release content, no unrecorded `plan.md` open-decision resolved; scoped to the
 full nine. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Trusted
-publishing: `spec/trusted-publishing`. Currently 0.57.0 in `Cargo.toml`; `[Unreleased]` carries a license change (CC-BY-NC-SA-4.0 replaced by CC-BY-SA-4.0).
+publishing: `spec/trusted-publishing`. The current version is in `Cargo.toml`; unreleased changes are in `CHANGELOG.md` `[Unreleased]`. A bump also touches `SECURITY.md`, `CITATION.cff`, `INSTALL.md`, `NEWS.md`, and `skills/snomed-rust-skill`.
 
 ## Pitfalls
 
