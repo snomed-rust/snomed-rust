@@ -50,7 +50,10 @@ fn bench_fhir(c: &mut Criterion) {
     group.bench_function("subsumes", |b| {
         b.iter(|| {
             for id in &sample {
-                black_box(subsumes(&store, SYSTEM, black_box(root), black_box(*id)).is_ok());
+                black_box(
+                    subsumes(&store, SYSTEM, black_box(root), black_box(*id))
+                        .expect("every sampled id is in the store"),
+                );
             }
         })
     });
@@ -71,7 +74,9 @@ fn bench_fhir(c: &mut Criterion) {
                         ..ExpandOptions::default()
                     },
                 )
-                .map(|e| e.contains.len()),
+                .expect("valid implicit value set")
+                .contains
+                .len(),
             )
         })
     });
@@ -88,7 +93,9 @@ fn bench_fhir(c: &mut Criterion) {
                         ..ExpandOptions::default()
                     },
                 )
-                .map(|e| e.contains.len()),
+                .expect("valid filtered implicit value set")
+                .contains
+                .len(),
             )
         })
     });

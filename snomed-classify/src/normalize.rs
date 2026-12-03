@@ -8,6 +8,12 @@ use snomed_owl::{Axiom, ClassExpression, ObjectPropertyExpression};
 use crate::skipped::SkippedConstruct;
 use crate::types::{ConceptId, RoleId};
 
+/// Maximum class-expression nesting depth normalized recursively (matching
+/// `snomed-owl`'s parser limit). Deeper hand-built `Axiom`s are reported
+/// via [`SkippedConstruct::ExcessiveNesting`] rather than overflowing the
+/// call stack (spec/13 rule 1).
+const MAX_EXPRESSION_DEPTH: usize = 100;
+
 /// The normalized TBox, plus every concept/role id (named or fresh) that
 /// needs a seeded entry in the completion state.
 #[derive(Debug, Default)]
@@ -53,7 +59,13 @@ pub(crate) fn normalize<'a>(axioms: impl IntoIterator<Item = &'a Axiom>) -> Norm
 impl Normalizer {
     fn fresh_concept(&mut self) -> ConceptId {
         let id = ConceptId::Fresh(self.next_fresh_concept);
-        self.next_fresh_concept += 1;
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: fresh concept count is bounded by input AST node count (< u32::MAX)"
+        )]
+        {
+            self.next_fresh_concept += 1;
+        }
         self.seed(id);
         id
     }
@@ -81,7 +93,13 @@ impl Normalizer {
 
     fn fresh_role(&mut self) -> RoleId {
         let id = RoleId::Fresh(self.next_fresh_role);
-        self.next_fresh_role += 1;
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: fresh role count is bounded by input chain length (< u32::MAX)"
+        )]
+        {
+            self.next_fresh_role += 1;
+        }
         id
     }
 
@@ -103,6 +121,10 @@ impl Normalizer {
                 // full mutual subsumption — the completion algorithm's
                 // own transitive rule-firing does the rest (spec/13).
                 for i in 0..ops.len() {
+                    #[expect(
+                        clippy::arithmetic_side_effects,
+                        reason = "RCA-EXC-2: i < ops.len() <= isize::MAX and ops.len() >= 1 inside loop"
+                    )]
                     let j = (i + 1) % ops.len();
                     self.add_subclass_of(&ops[i], &ops[j]);
                 }
@@ -169,7 +191,7 @@ impl Normalizer {
         if conjuncts.is_empty() {
             return; // sub contributed nothing classifiable (spec/13 scope)
         }
-        self.emit_subsumption(&conjuncts, sup);
+        self.emit_subsumption(&conjuncts, sup, 0);
     }
 
     /// Flattens a top-level `ObjectIntersectionOf` into its conjunct
@@ -179,22 +201,33 @@ impl Normalizer {
         match expr {
             ClassExpression::ObjectIntersectionOf(ops) => ops
                 .iter()
-                .map(|op| self.normalize_concept_to_id(op))
+                .map(|op| self.normalize_concept_to_id(op, 1))
                 .collect(),
-            other => vec![self.normalize_concept_to_id(other)],
+            other => vec![self.normalize_concept_to_id(other, 0)],
         }
     }
 
     /// Converts any class expression into a single concept id, defining
     /// a fresh name equivalent to it (in both directions) when it isn't
     /// already a plain concept reference.
-    fn normalize_concept_to_id(&mut self, expr: &ClassExpression) -> ConceptId {
+    fn normalize_concept_to_id(&mut self, expr: &ClassExpression, depth: usize) -> ConceptId {
+        if depth >= MAX_EXPRESSION_DEPTH {
+            self.tbox.skipped.push(SkippedConstruct::ExcessiveNesting {
+                limit: MAX_EXPRESSION_DEPTH,
+            });
+            return self.fresh_concept();
+        }
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: depth < MAX_EXPRESSION_DEPTH = 100 checked immediately above"
+        )]
+        let next_depth = depth + 1;
         match expr {
             ClassExpression::Concept(id) => self.named(*id),
             ClassExpression::ObjectIntersectionOf(ops) => {
                 let conjuncts: Vec<ConceptId> = ops
                     .iter()
-                    .map(|op| self.normalize_concept_to_id(op))
+                    .map(|op| self.normalize_concept_to_id(op, next_depth))
                     .collect();
                 match conjuncts.as_slice() {
                     [] => self.fresh_concept(), // a hand-built empty intersection
@@ -210,7 +243,7 @@ impl Normalizer {
                 }
             }
             ClassExpression::ObjectSomeValuesFrom { attribute, filler } => {
-                let filler_id = self.normalize_concept_to_id(filler);
+                let filler_id = self.normalize_concept_to_id(filler, next_depth);
                 let fresh = self.fresh_concept();
                 let role = RoleId::Named(*attribute);
                 self.tbox.nf2.push((fresh, role, filler_id)); // F ⊑ ∃r.D
@@ -224,7 +257,18 @@ impl Normalizer {
     /// Distributes `sup` (a class expression appearing on the right of a
     /// `SubClassOf`, or reached recursively while distributing a
     /// top-level intersection) into NF1/NF2 rules keyed by `conjuncts`.
-    fn emit_subsumption(&mut self, conjuncts: &[ConceptId], sup: &ClassExpression) {
+    fn emit_subsumption(&mut self, conjuncts: &[ConceptId], sup: &ClassExpression, depth: usize) {
+        if depth >= MAX_EXPRESSION_DEPTH {
+            self.tbox.skipped.push(SkippedConstruct::ExcessiveNesting {
+                limit: MAX_EXPRESSION_DEPTH,
+            });
+            return;
+        }
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: depth < MAX_EXPRESSION_DEPTH = 100 checked immediately above"
+        )]
+        let next_depth = depth + 1;
         match sup {
             ClassExpression::Concept(id) => {
                 let target = self.named(*id);
@@ -232,11 +276,11 @@ impl Normalizer {
             }
             ClassExpression::ObjectIntersectionOf(ops) => {
                 for op in ops {
-                    self.emit_subsumption(conjuncts, op);
+                    self.emit_subsumption(conjuncts, op, next_depth);
                 }
             }
             ClassExpression::ObjectSomeValuesFrom { attribute, filler } => {
-                let filler_id = self.normalize_concept_to_id(filler);
+                let filler_id = self.normalize_concept_to_id(filler, next_depth);
                 let role = RoleId::Named(*attribute);
                 let source = match conjuncts {
                     [single] => *single,
@@ -370,5 +414,51 @@ mod tests {
         assert!(!normalized.nf1.is_empty());
         assert!(!normalized.nf2.is_empty());
         assert!(normalized.skipped.len() >= 3);
+    }
+
+    #[test]
+    fn deeply_nested_hand_built_axioms_report_excessive_nesting_without_stack_overflow() {
+        let a = id(8101);
+        let b = id(8102);
+        let role = id(8103);
+
+        // Deep existential chain on the left (`normalize_concept_to_id`).
+        let mut deep_left = ClassExpression::Concept(a);
+        for _ in 0..=MAX_EXPRESSION_DEPTH {
+            deep_left = ClassExpression::ObjectSomeValuesFrom {
+                attribute: role,
+                filler: Box::new(deep_left),
+            };
+        }
+
+        // Deep nested intersection on the right (`emit_subsumption`).
+        let mut deep_right = ClassExpression::Concept(b);
+        for _ in 0..=MAX_EXPRESSION_DEPTH {
+            deep_right = ClassExpression::ObjectIntersectionOf(vec![deep_right]);
+        }
+
+        let normalized = normalize(&[
+            Axiom::SubClassOf {
+                sub: deep_left,
+                sup: ClassExpression::Concept(b),
+            },
+            Axiom::SubClassOf {
+                sub: ClassExpression::Concept(a),
+                sup: deep_right,
+            },
+        ]);
+        let nesting_skips = normalized
+            .skipped
+            .iter()
+            .filter(|s| {
+                matches!(
+                    s,
+                    SkippedConstruct::ExcessiveNesting {
+                        limit: MAX_EXPRESSION_DEPTH
+                    }
+                )
+            })
+            .count();
+        assert_eq!(nesting_skips, 2);
     }
 }

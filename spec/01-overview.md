@@ -28,6 +28,9 @@ row is an immutable *version* stamped with an `effectiveTime`.
 - Row terminator: CRLF or LF (parsers MUST accept both).
 - First row is a header naming each column exactly (camelCase).
 - Empty trailing lines are permitted and ignored.
+- Row diagnostics count physical lines from one, including the header,
+  blank lines, and lines containing invalid UTF-8. A caller that continues
+  after an encoding error receives the next row at its original line number.
 - Boolean columns (`active`) contain `1` or `0`.
 - Time columns (`effectiveTime`, `sourceEffectiveTime`, …) contain `YYYYMMDD`.
 

@@ -34,6 +34,30 @@ snomed-store = { path = "snomed-store", version = "0.57.0" }
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }
 
+# RCA-ENF-1: checked-arithmetic, conversion, float, panic, placeholder, and lint-exception guards.
+[workspace.lints.clippy]
+arithmetic_side_effects = "deny"
+integer_division = "deny"
+modulo_arithmetic = "deny"
+as_conversions = "deny"
+cast_lossless = "deny"
+cast_possible_truncation = "deny"
+cast_possible_wrap = "deny"
+cast_precision_loss = "deny"
+cast_sign_loss = "deny"
+checked_conversions = "deny"
+float_arithmetic = "deny"
+float_cmp = "deny"
+lossy_float_literal = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+unreachable = "deny"
+todo = "deny"
+unimplemented = "deny"
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+
 [profile.dev]
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
@@ -42,7 +66,7 @@ split-debuginfo = "unpacked"
 debug = false
 
 # cargo-mutants builds every mutant once in a throwaway copy of the tree: no debug information and no
-# incremental state make each build quicker and smaller. `.cargo/mutants.toml` selects it.
+# incremental state make each build quicker and smaller (`--profile mutants`).
 [profile.mutants]
 inherits = "test"
 debug = "none"

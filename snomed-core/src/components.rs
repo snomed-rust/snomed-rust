@@ -78,7 +78,7 @@ impl Description {
         // unreachable overflow branch exists (RCA-IN-1).
         let inner = self.term.trim_end().strip_suffix(')')?;
         let (_, tag) = inner.rsplit_once('(')?;
-        Some(tag)
+        (!tag.is_empty() && !tag.contains(')')).then_some(tag)
     }
 }
 
@@ -166,6 +166,10 @@ mod tests {
             fsn("SNOMED CT Concept (SNOMED RT+CTV3)").semantic_tag(),
             Some("SNOMED RT+CTV3")
         );
+        assert_eq!(
+            fsn("Heart (organ) (body structure)").semantic_tag(),
+            Some("body structure")
+        );
         assert_eq!(fsn("No tag here").semantic_tag(), None);
         let mut syn = fsn("Heart attack (disorder)");
         syn.type_id = constants::SYNONYM;
@@ -180,6 +184,8 @@ mod tests {
             "Finding (finding",
             "Finding (finding) suffix",
             "Finding)",
+            "Finding ()",
+            "Finding (foo (bar))",
         ] {
             description.term = term.to_string();
             assert_eq!(description.semantic_tag(), None);

@@ -38,32 +38,59 @@ impl EffectiveTime {
         EffectiveTime(yyyymmdd)
     }
 
-    /// Parses `YYYYMMDD` with basic calendar range checks
-    /// (month 1..=12, day 1..=31).
+    /// Parses `YYYYMMDD`, checking month lengths and Gregorian leap years
+    /// as required by `spec/09-versioning.md`.
     pub fn parse(s: &str) -> Result<Self, EffectiveTimeError> {
         if s.len() != 8 || !s.bytes().all(|b| b.is_ascii_digit()) {
             return Err(EffectiveTimeError::Format);
         }
         // Exactly eight decimal digits (validated above) always fit in
         // `u32`, so no fallible integer parse remains here.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: s is 8 ASCII digits, max 99_999_999 < u32::MAX"
+        )]
         let v = s
             .bytes()
             .fold(0_u32, |value, digit| value * 10 + u32::from(digit - b'0'));
-        let (month, day) = ((v / 100) % 100, v % 100);
-        if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        let date = Self(v);
+        let last_day = match date.month() {
+            1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+            4 | 6 | 9 | 11 => 30,
+            2 => {
+                let year = date.year();
+                let leap = year.is_multiple_of(4)
+                    && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+                if leap {
+                    29
+                } else {
+                    28
+                }
+            }
+            _ => return Err(EffectiveTimeError::Range),
+        };
+        if !(1..=last_day).contains(&date.day()) {
             return Err(EffectiveTimeError::Range);
         }
-        Ok(EffectiveTime(v))
+        Ok(date)
     }
 
     pub const fn as_u32(self) -> u32 {
         self.0
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "RCA-EXC-2: YYYYMMDD decimal digit extraction by non-zero power of 10"
+    )]
     pub const fn year(self) -> u32 {
         self.0 / 10_000
     }
 
+    #[expect(
+        clippy::integer_division,
+        reason = "RCA-EXC-2: YYYYMMDD decimal digit extraction by non-zero power of 10"
+    )]
     pub const fn month(self) -> u32 {
         (self.0 / 100) % 100
     }
@@ -121,6 +148,34 @@ mod tests {
             EffectiveTime::parse("20190700"),
             Err(EffectiveTimeError::Range)
         );
+    }
+
+    #[test]
+    fn enforces_month_lengths_and_gregorian_leap_years() {
+        for (index, last_day) in [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+            .into_iter()
+            .enumerate()
+        {
+            let month = index + 1;
+            let valid = format!("2023{month:02}{last_day:02}");
+            assert_eq!(EffectiveTime::parse(&valid).unwrap().to_string(), valid);
+            let invalid = format!("2023{month:02}{:02}", last_day + 1);
+            assert_eq!(
+                EffectiveTime::parse(&invalid),
+                Err(EffectiveTimeError::Range),
+                "{invalid}"
+            );
+        }
+        for valid in ["20000229", "20240229"] {
+            assert_eq!(EffectiveTime::parse(valid).unwrap().to_string(), valid);
+        }
+        for invalid in ["19000229", "21000229", "20240230"] {
+            assert_eq!(
+                EffectiveTime::parse(invalid),
+                Err(EffectiveTimeError::Range),
+                "{invalid}"
+            );
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Streaming reader for RF2 files: validates the header, then yields one
 //! typed record per data row.
 
-use std::io::BufRead;
+use std::io::{self, BufRead};
 use std::marker::PhantomData;
 
 use crate::error::Rf2Error;
@@ -12,8 +12,11 @@ use crate::record::Rf2Record;
 /// - Validates the header row against `T::HEADER` on construction.
 /// - Accepts LF or CRLF line endings and a leading UTF-8 BOM.
 /// - Skips empty lines.
+/// - Reports invalid UTF-8 as an I/O error of kind `InvalidData` with the
+///   physical line number. After a data-row error, iteration can continue.
 pub struct Rf2Reader<R: BufRead, T: Rf2Record> {
-    lines: std::io::Lines<R>,
+    reader: R,
+    buffer: Vec<u8>,
     /// 1-based line number of the last line read.
     line_no: u64,
     _marker: PhantomData<T>,
@@ -22,13 +25,14 @@ pub struct Rf2Reader<R: BufRead, T: Rf2Record> {
 impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
     /// Reads and validates the header row.
     pub fn new(reader: R) -> Result<Self, Rf2Error> {
-        let mut lines = reader.lines();
-        let header = match lines.next() {
-            None => return Err(Rf2Error::MissingHeader),
-            Some(line) => line?,
+        let mut rows = Self {
+            reader,
+            buffer: Vec::new(),
+            line_no: 0,
+            _marker: PhantomData,
         };
-        let header = header.trim_start_matches('\u{feff}');
-        let header = header.strip_suffix('\r').unwrap_or(header);
+        let (_, header) = rows.read_line()?.ok_or(Rf2Error::MissingHeader)?;
+        let header = header.strip_prefix('\u{feff}').unwrap_or(header);
         let found: Vec<&str> = header.split('\t').collect();
         if found != T::HEADER {
             return Err(Rf2Error::Header {
@@ -36,11 +40,34 @@ impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
                 found: found.join("\t"),
             });
         }
-        Ok(Rf2Reader {
-            lines,
-            line_no: 1,
-            _marker: PhantomData,
-        })
+        Ok(rows)
+    }
+
+    fn read_line(&mut self) -> Result<Option<(u64, &str)>, Rf2Error> {
+        self.buffer.clear();
+        if self.reader.read_until(b'\n', &mut self.buffer)? == 0 {
+            return Ok(None);
+        }
+        // The entire physical line has been consumed even if decoding fails.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: u64 physical line counter increments once per read_until line"
+        )]
+        {
+            self.line_no += 1;
+        }
+        let line = std::str::from_utf8(&self.buffer).map_err(|error| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("line {}: {error}", self.line_no),
+            )
+        })?;
+        let line = line
+            .strip_suffix("\r\n")
+            .or_else(|| line.strip_suffix('\n'))
+            .or_else(|| line.strip_suffix('\r'))
+            .unwrap_or(line);
+        Ok(Some((self.line_no, line)))
     }
 }
 
@@ -49,19 +76,17 @@ impl<R: BufRead, T: Rf2Record> Iterator for Rf2Reader<R, T> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
-            let line = match self.lines.next()? {
-                Ok(line) => line,
-                Err(e) => return Some(Err(e.into())),
+            let (line_no, line) = match self.read_line().transpose()? {
+                Ok(row) => row,
+                Err(error) => return Some(Err(error)),
             };
-            self.line_no += 1;
-            let line = line.strip_suffix('\r').unwrap_or(&line);
             if line.is_empty() {
                 continue;
             }
             let fields: Vec<&str> = line.split('\t').collect();
             if fields.len() != T::HEADER.len() {
                 return Some(Err(Rf2Error::ColumnCount {
-                    line: self.line_no,
+                    line: line_no,
                     expected: T::HEADER.len(),
                     found: fields.len(),
                 }));
@@ -69,7 +94,7 @@ impl<R: BufRead, T: Rf2Record> Iterator for Rf2Reader<R, T> {
             return Some(match T::parse_fields(&fields) {
                 Ok(record) => Ok(record),
                 Err(e) => Err(Rf2Error::Field {
-                    line: self.line_no,
+                    line: line_no,
                     column: e.column,
                     message: e.message,
                 }),
@@ -122,6 +147,7 @@ mod tests {
         for (invalid, column) in [
             (data.replace("L-1000\t", "\t"), "alternateIdentifier"),
             (data.replace("20250321", "20251340"), "effectiveTime"),
+            (data.replace("20250321", "20250431"), "effectiveTime"),
             (data.replace("\t1\t", "\tmaybe\t"), "active"),
             (
                 data.replace("900000000000207008", "not-an-sctid"),
@@ -171,6 +197,13 @@ mod tests {
     fn rejects_missing_header() {
         let err = read_all::<_, Concept>("".as_bytes()).unwrap_err();
         assert!(matches!(err, Rf2Error::MissingHeader));
+    }
+
+    #[test]
+    fn reports_invalid_utf8_in_the_header_as_line_one() {
+        let err = read_all::<_, Concept>(&b"bad\xffheader\n"[..]).unwrap_err();
+        assert!(matches!(&err, Rf2Error::Io(e) if e.kind() == io::ErrorKind::InvalidData));
+        assert!(err.to_string().contains("line 1"), "{err}");
     }
 
     struct FailingRead;
@@ -238,6 +271,29 @@ mod tests {
                 found: 3
             }
         ));
+    }
+
+    #[test]
+    fn invalid_utf8_does_not_shift_later_row_diagnostics() {
+        let mut data = format!("{HEADER}\r\n").into_bytes();
+        data.extend_from_slice(b"\xff\r\n\r\nwrong count\n138875005\t20190731\tX\t900000000000207008\t900000000000074008");
+        let mut rows = Rf2Reader::<_, Concept>::new(&data[..]).unwrap();
+        let encoding = rows.next().unwrap().unwrap_err();
+        assert!(matches!(&encoding, Rf2Error::Io(e) if e.kind() == io::ErrorKind::InvalidData));
+        assert!(matches!(
+            rows.next(),
+            Some(Err(Rf2Error::ColumnCount { line: 4, .. }))
+        ));
+        assert!(matches!(
+            rows.next(),
+            Some(Err(Rf2Error::Field {
+                line: 5,
+                column: "active",
+                ..
+            }))
+        ));
+        assert!(rows.next().is_none());
+        assert!(encoding.to_string().contains("line 2"), "{encoding}");
     }
 
     #[test]

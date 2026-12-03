@@ -9,10 +9,63 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md.
 
+use std::sync::Once;
+
 use libfuzzer_sys::fuzz_target;
 use snomed_ecl::{parse, EclError, ExpressionConstraint};
 
+static STATIC_CHECKS: Once = Once::new();
+
 fuzz_target!(|data: &str| {
+    STATIC_CHECKS.call_once(|| {
+        for alias_query in [
+            "* {{ D dialect = en-us }}",
+            "* {{ D dialect = (en-us (preferred) en-gb) (preferred acceptable) }}",
+            "* {{ D dialect = fr-ca }}",
+        ] {
+            assert!(parse(alias_query).is_ok(), "{alias_query}");
+        }
+        assert!(matches!(
+            parse("* {{ D dialect = en-unknown }}"),
+            Err(EclError::UnknownDialectAlias { .. })
+        ));
+        // Every fixed history profile is implemented; Boolean concrete values
+        // remain a named unavailable capability (spec/10 rules 9 and 21).
+        for query in [
+            "404684003 {{+HISTORY}}",
+            "404684003 {{+HISTORY-MIN}}",
+            "404684003 {{+HISTORY-MOD}}",
+            "404684003 {{+HISTORY-MAX}}",
+            "404684003 {{+HISTORY (*)}}",
+            "404684003 {{+HISTORY (900000000000527005)}}",
+        ] {
+            assert!(matches!(
+                parse(query),
+                Ok(ExpressionConstraint::History { .. })
+            ));
+        }
+        for query in [
+            "404684003 : 116676008 = true",
+            "404684003 : 116676008 != false",
+        ] {
+            assert!(matches!(
+                parse(query),
+                Err(EclError::NotYetImplemented { .. })
+            ));
+        }
+        // Top and bottom are real ECL 2.2 constraint operators (spec/10 rule 20).
+        for query in [
+            "!!> 404684003",
+            "!!< (138875005 OR 64572001)",
+            "!!> ^ 447562003 {{ M active = true }}",
+        ] {
+            assert!(matches!(
+                parse(query),
+                Ok(ExpressionConstraint::Top(_) | ExpressionConstraint::Bottom(_))
+            ));
+        }
+    });
+
     // Check the language-code production independently of whether the
     // same input is a complete expression (spec/10). Bound the generated
     // query and keep delimiters out of the candidate token.
@@ -54,58 +107,6 @@ fuzz_target!(|data: &str| {
             "* {{{{ D dialectId {operator} (900000000000509007 ({token}) 900000000000508004) (preferred acceptable) }}}}"
         );
         assert!(parse(&query).is_ok(), "{query}");
-        for alias_query in [
-            "* {{ D dialect = en-us }}",
-            "* {{ D dialect = (en-us (preferred) en-gb) (preferred acceptable) }}",
-            "* {{ D dialect = fr-ca }}",
-        ] {
-            assert!(parse(alias_query).is_ok(), "{alias_query}");
-        }
-        assert!(matches!(
-            parse("* {{ D dialect = en-unknown }}"),
-            Err(EclError::UnknownDialectAlias { .. })
-        ));
-    }
-    // Every fixed history profile is implemented; Boolean concrete values
-    // remain a named unavailable capability (spec/10 rules 9 and 21).
-    if data.len() <= 8 {
-        for query in [
-            "404684003 {{+HISTORY}}",
-            "404684003 {{+HISTORY-MIN}}",
-            "404684003 {{+HISTORY-MOD}}",
-            "404684003 {{+HISTORY-MAX}}",
-            "404684003 {{+HISTORY (*)}}",
-            "404684003 {{+HISTORY (900000000000527005)}}",
-        ] {
-            assert!(matches!(
-                parse(query),
-                Ok(ExpressionConstraint::History { .. })
-            ));
-        }
-        for query in [
-            "404684003 : 116676008 = true",
-            "404684003 : 116676008 != false",
-        ] {
-            assert!(matches!(
-                parse(query),
-                Err(EclError::NotYetImplemented { .. })
-            ));
-        }
-    }
-    // Top and bottom are real ECL 2.2 constraint operators, not named
-    // capability errors. Keep all three operand shapes accepted and keep
-    // their exhaustive AST variants distinct (spec/10 rule 20).
-    if data.len() <= 8 {
-        for query in [
-            "!!> 404684003",
-            "!!< (138875005 OR 64572001)",
-            "!!> ^ 447562003 {{ M active = true }}",
-        ] {
-            assert!(matches!(
-                parse(query),
-                Ok(ExpressionConstraint::Top(_) | ExpressionConstraint::Bottom(_))
-            ));
-        }
     }
     let Ok(expr) = parse(data) else { return };
     // Parsing is deterministic: the same text yields the same tree.

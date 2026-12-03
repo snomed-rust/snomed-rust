@@ -16,6 +16,7 @@ const MODULE: &str = "900000000000207008";
 struct TempDir(PathBuf);
 
 impl TempDir {
+    #[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
     fn new() -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -41,6 +42,7 @@ impl Drop for TempDir {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn write(path: &Path, contents: &str) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, contents).unwrap();
@@ -48,6 +50,72 @@ fn write(path: &Path, contents: &str) {
 
 fn member_id(index: usize) -> String {
     format!("80000000-0000-4000-8000-{index:012}")
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_aliases_and_cycles_select_each_release_file_once() {
+    use std::os::unix::fs::symlink;
+
+    let release = TempDir::new();
+    let content = TempDir::new();
+    let snapshot = "sct2_Concept_Snapshot_INT_20190731.txt";
+    let full = "sct2_Concept_Full_INT_20190731.txt";
+    for name in [snapshot, full] {
+        write(
+            &content.path().join(name),
+            "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n",
+        );
+    }
+    let root = release.path();
+    symlink(content.path(), root.join("z-alias")).unwrap();
+    let first = root.join("a-alias");
+    symlink(content.path(), &first).unwrap();
+    symlink(".", root.join("loop")).unwrap();
+
+    let files = snomed_store::list_release_files(root, ReleaseType::Snapshot).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].0, first.join(snapshot));
+    let report = SnapshotStore::builder()
+        .load_release_dir(root, ReleaseType::Snapshot)
+        .unwrap();
+    assert_eq!(report.loaded, [first.join(snapshot)]);
+    let history = HistoryStore::builder().load_release_dir(root).unwrap();
+    assert_eq!(history.loaded, [first.join(full)]);
+
+    // File-level symlink aliases to the same canonical `.txt` file are also
+    // loaded once (preferring the lexicographically earlier path), so
+    // `HistoryStore` never doubles rows.
+    let alias_root = TempDir::new();
+    let real_full = alias_root.path().join("z_dir").join(full);
+    write(
+        &real_full,
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+         138875005\t20190731\t1\t900000000000207008\t900000000000074008\n",
+    );
+    let earlier_link = alias_root.path().join("a_dir").join(full);
+    fs::create_dir_all(earlier_link.parent().unwrap()).unwrap();
+    symlink(&real_full, &earlier_link).unwrap();
+    let mut history_builder = HistoryStore::builder();
+    let history_report = history_builder.load_release_dir(alias_root.path()).unwrap();
+    assert_eq!(history_report.loaded, [earlier_link]);
+    let history_store = history_builder.build();
+    assert_eq!(
+        history_store
+            .concept_history(SctId::parse(ROOT).unwrap())
+            .len(),
+        1
+    );
+
+    // A broken symlink reports an I/O error rather than silently yielding
+    // an empty release.
+    let broken_root = TempDir::new();
+    symlink(
+        broken_root.path().join("missing-target"),
+        broken_root.path().join("Snapshot"),
+    )
+    .unwrap();
+    assert!(snomed_store::list_release_files(broken_root.path(), ReleaseType::Snapshot).is_err());
 }
 
 #[test]
@@ -151,8 +219,8 @@ fn snapshot_and_full_loaders_dispatch_every_refset_shape() {
             let contents = format!(
                 "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId{}\n\
                  {id}\t20190731\t1\t{MODULE}\t{ROOT}\t{ROOT}{}\n",
-                header_suffix.unwrap_or_default(),
-                row_suffix.unwrap_or_default(),
+                header_suffix.unwrap_or_else(String::new),
+                row_suffix.unwrap_or_else(String::new),
             );
             let name = template.replace("{view}", view);
             write(&tmp.path().join(view).join("Refset").join(name), &contents);
@@ -326,4 +394,34 @@ fn every_release_shape_propagates_header_and_row_errors() {
             fs::remove_file(&full_path).unwrap();
         }
     }
+}
+
+#[test]
+fn snapshot_concept_upsert_tie_breaks_equal_effective_time_deterministically() {
+    use snomed_core::components::Concept;
+    use snomed_core::constants;
+
+    let id = SctId::new_unchecked(138875005);
+    let time = EffectiveTime::new_unchecked(20190731);
+    let inactive = Concept {
+        id,
+        effective_time: time,
+        active: false,
+        module_id: constants::CORE_MODULE,
+        definition_status_id: constants::PRIMITIVE,
+    };
+    let active = Concept {
+        active: true,
+        ..inactive.clone()
+    };
+
+    let mut forward = SnapshotStore::builder();
+    forward.add_concept(inactive.clone());
+    forward.add_concept(active.clone());
+    assert!(forward.build().concept(id).unwrap().active);
+
+    let mut reverse = SnapshotStore::builder();
+    reverse.add_concept(active);
+    reverse.add_concept(inactive);
+    assert!(reverse.build().concept(id).unwrap().active);
 }

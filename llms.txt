@@ -54,10 +54,12 @@ The project homepage serves website-appropriate versions of this file at
 
 - [spec/rust-msrv-n-minus-2/index.md](spec/rust-msrv-n-minus-2/index.md): Minimum Supported Rust Version, current stable minus two
 - [spec/rust-no-unsafe/index.md](spec/rust-no-unsafe/index.md): no `unsafe` anywhere, `#![forbid(unsafe_code)]` at every crate root
+- [spec/rust-checked-arithmetic/index.md](spec/rust-checked-arithmetic/index.md): checked arithmetic, conversions, and overflow guards
 - [spec/rust-api-stability.md](spec/rust-api-stability.md): which public enums are `#[non_exhaustive]`, and why the ASTs are not
 - [spec/rust-fuzz.md](spec/rust-fuzz.md): fuzz targets, the no-panic invariant, seed corpora
 - [spec/rust-bench.md](spec/rust-bench.md): criterion benchmarks — what is measured and how
 - [spec/docs-budget-and-links/index.md](spec/docs-budget-and-links/index.md): 40 KB per-document budget, link integrity
+- [spec/licenses/index.md](spec/licenses/index.md): multi-license terms (`MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0`)
 - [spec/professionalization/index.md](spec/professionalization/index.md): verified plans, accurate special files, CI-backed claims, trademark notice presence
 - [spec/llms-json-and-llms-txt/index.md](spec/llms-json-and-llms-txt/index.md): this file and `llms.json` — purpose, size budget, and link-target rule
 
@@ -66,8 +68,8 @@ The project homepage serves website-appropriate versions of this file at
 - [plan.md](plan.md): roadmap by phase, with the *why* behind non-obvious decisions
 - [tasks.md](tasks.md): execution checklist, more granular than `plan.md`
 - [CHANGELOG.md](CHANGELOG.md): what changed per published release
-- [.claude/skills/snomed-skill/SKILL.md](.claude/skills/snomed-skill/SKILL.md): Claude Code skill for everyday SNOMED CT tasks (CLI, library, ECL)
-- [.claude/skills/snomed-rust-maintainer-skill/SKILL.md](.claude/skills/snomed-rust-maintainer-skill/SKILL.md): Claude Code skill for changing this repository's own code
+- [skills/snomed-rust-skill/SKILL.md](skills/snomed-rust-skill/SKILL.md): agent skill for everyday SNOMED CT tasks (CLI, library, ECL; symlinked from `.claude/skills/snomed-skill/`)
+- [skills/snomed-rust-maintainer-skill/SKILL.md](skills/snomed-rust-maintainer-skill/SKILL.md): agent skill for changing this repository's own code (symlinked from `.claude/skills/snomed-rust-maintainer-skill/`)
 
 ## Optional
 

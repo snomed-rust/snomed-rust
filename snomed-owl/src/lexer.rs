@@ -45,6 +45,10 @@ pub(crate) fn tokenize(input: &str) -> Result<Vec<Token>, OwlError> {
     let chars: Vec<char> = input.chars().collect();
     let mut tokens = Vec::new();
     let mut i = 0;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "RCA-EXC-2: cursor i < chars.len() <= isize::MAX, so i + 1, i + 2, and i + consume_word cannot overflow"
+    )]
     while i < chars.len() {
         let ch = chars[i];
         match ch {

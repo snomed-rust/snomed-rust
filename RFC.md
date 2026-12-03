@@ -94,11 +94,11 @@ deliberate yes.**
 
 `evaluate` returns a `HashSet<SctId>`. That means a constraint it cannot fully
 answer has nowhere to say so, and would have to return an empty or partial set
-— a silent wrong answer. This is currently the blocker on `{{ M ... }}` member
-filters: a snapshot reduces Simple and Language refsets to membership and
-acceptability rather than retaining their rows, so some member filters are
-genuinely unanswerable from a snapshot, and there is no honest way to report
-that through the current signature.
+— a silent wrong answer. (`{{ M ... }}` member filters were previously the
+concrete blocker before `SnapshotStore` retained `member_rows` across all
+eighteen refset types and typed rows across all sixteen non-Simple/Language
+types; the question remains relevant for future runtime-only errors such as
+unconfigured alternate-identifier scheme aliases or resource limits.)
 
 Making evaluation return a `Result` is broad but mechanical, and it would break
 `snomed-ecl`, `snomed-fhir`, and `snomed-cli` for every downstream user.

@@ -21,6 +21,10 @@
 //!
 //! Run: `cargo run --release --example benchmark_synthetic_ontology -p
 //! snomed-classify` (override size with `N`).
+
+#![forbid(unsafe_code)]
+// Per spec/rust-no-unsafe/index.md.
+
 use snomed_classify::classify;
 use snomed_core::sctid::{ComponentType, SctId};
 use snomed_owl::{Axiom, ClassExpression};
@@ -37,41 +41,48 @@ impl Rng {
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
     fn below(&mut self, bound: u64) -> u64 {
-        self.next_u64() % bound
+        self.next_u64().checked_rem(bound).unwrap_or(0)
     }
 }
 
-fn id(item: u64) -> SctId {
-    SctId::compose(item, ComponentType::Concept, None).unwrap()
+fn id(item: u64) -> Result<SctId, snomed_core::sctid::SctIdError> {
+    SctId::compose(item, ComponentType::Concept, None)
 }
 
-fn main() {
+fn offset_id(i: u64) -> Result<SctId, Box<dyn std::error::Error>> {
+    let item = 1000_u64.checked_add(i).ok_or("concept item overflow")?;
+    Ok(id(item)?)
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // RCA-IN-3: absent only (N is unset); a set but malformed value is an error.
     let n: u64 = match std::env::var("N") {
         Err(std::env::VarError::NotPresent) => 370_000,
-        Err(e) => panic!("N: {e}"),
-        Ok(s) => s.parse().unwrap_or_else(|e| panic!("N `{s}`: {e}")),
+        Err(e) => return Err(format!("N: {e}").into()),
+        Ok(s) => s.parse().map_err(|e| format!("N `{s}`: {e}"))?,
     };
     let mut rng = Rng(42);
-    let role = id(999_998);
+    let role = id(999_998)?;
     let mut axioms = Vec::new();
     for i in 2..=n {
-        let parent = 1 + rng.below(i - 1);
+        let bound = i.checked_sub(1).ok_or("bound underflow")?;
+        let parent = rng.below(bound).checked_add(1).ok_or("parent overflow")?;
         axioms.push(Axiom::SubClassOf {
-            sub: ClassExpression::Concept(id(1000 + i)),
-            sup: ClassExpression::Concept(id(1000 + parent)),
+            sub: ClassExpression::Concept(offset_id(i)?),
+            sup: ClassExpression::Concept(offset_id(parent)?),
         });
     }
     // 1 in 20 concepts also asserts an existential to a random earlier
     // concept, exercising CR2/CR3 at scale.
     for i in 2..=n {
         if i % 20 == 0 {
-            let filler = 1 + rng.below(i - 1);
+            let bound = i.checked_sub(1).ok_or("bound underflow")?;
+            let filler = rng.below(bound).checked_add(1).ok_or("filler overflow")?;
             axioms.push(Axiom::SubClassOf {
-                sub: ClassExpression::Concept(id(1000 + i)),
+                sub: ClassExpression::Concept(offset_id(i)?),
                 sup: ClassExpression::ObjectSomeValuesFrom {
                     attribute: role,
-                    filler: Box::new(ClassExpression::Concept(id(1000 + filler))),
+                    filler: Box::new(ClassExpression::Concept(offset_id(filler)?)),
                 },
             });
         }
@@ -79,9 +90,9 @@ fn main() {
     axioms.push(Axiom::SubClassOf {
         sub: ClassExpression::ObjectSomeValuesFrom {
             attribute: role,
-            filler: Box::new(ClassExpression::Concept(id(1001))),
+            filler: Box::new(ClassExpression::Concept(id(1001)?)),
         },
-        sup: ClassExpression::Concept(id(999_999)),
+        sup: ClassExpression::Concept(id(999_999)?),
     });
 
     let start = Instant::now();
@@ -95,12 +106,19 @@ fn main() {
     let mut total_subsumers = 0usize;
     let mut max_subsumers = 0usize;
     for i in 1..=n {
-        let count = report.classification.subsumers(id(1000 + i)).count();
-        total_subsumers += count;
+        let count = report.classification.subsumers(offset_id(i)?).count();
+        total_subsumers = total_subsumers
+            .checked_add(count)
+            .ok_or("subsumer total overflow")?;
         max_subsumers = max_subsumers.max(count);
     }
-    println!(
-        "avg subsumers/concept = {:.1}, max = {max_subsumers}",
-        total_subsumers as f64 / n as f64
-    );
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::float_arithmetic,
+        reason = "RCA-EXC-2: human-readable display average for benchmark stdout"
+    )]
+    let avg_subsumers = total_subsumers as f64 / n as f64;
+    println!("avg subsumers/concept = {avg_subsumers:.1}, max = {max_subsumers}");
+    Ok(())
 }

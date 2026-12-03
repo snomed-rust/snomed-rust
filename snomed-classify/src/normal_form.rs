@@ -59,8 +59,10 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
 
     let role_ancestors = role_ancestor_closure(axioms);
 
-    let mut concepts: HashSet<SctId> = classification.concepts().collect();
+    let mut concepts: Vec<SctId> = classification.concepts().collect();
     concepts.extend(profiles.keys().copied());
+    concepts.sort_unstable();
+    concepts.dedup();
 
     let proximal: HashMap<SctId, Vec<SctId>> = concepts
         .iter()
@@ -73,7 +75,6 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
         role_ancestors: &role_ancestors,
         proximal: &proximal,
         cache: HashMap::new(),
-        chains: None,
     };
 
     // First pass: Rule 1 only (class and role inclusions). Rule 2 can't run
@@ -83,7 +84,7 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
     let mut forms = HashMap::new();
     for &c in &concepts {
         let candidates = groups_for(c, &mut ctx);
-        let is_a = proximal.get(&c).cloned().unwrap_or_default();
+        let is_a = proximal.get(&c).cloned().unwrap_or(Vec::new());
         record_form(&mut forms, &mut skipped, c, finalize(is_a, candidates));
     }
 
@@ -91,33 +92,28 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
     // Rule 2 could possibly affect — those holding an attribute whose type
     // is (or is a subtype of) some chain's source type. Everything else
     // would recompute to the identical answer, so the reference
-    // implementation skips it too.
+    // implementation skips it too. Inherited groups stay frozen at their
+    // first-pass forms so second-pass results are order-independent
+    // (spec/14, spec/09 rule 5).
     let chains = property_chains(axioms);
     if !chains.is_empty() {
-        let graphs = NodeGraphs::build(&chains, &forms);
-        let affected: Vec<SctId> = forms
+        let graphs = NodeGraphs::build(&chains, &role_ancestors, &forms);
+        let mut affected: Vec<SctId> = forms
             .iter()
             .filter(|(_, form)| {
                 form.attributes.iter().any(|attribute| {
                     chains.iter().any(|chain| {
-                        chain.source == attribute.type_id
-                            || role_ancestors
-                                .get(&attribute.type_id)
-                                .is_some_and(|a| a.contains(&chain.source))
+                        role_in_closure(attribute.type_id, chain.source, &role_ancestors)
                     })
                 })
             })
             .map(|(&c, _)| c)
             .collect();
+        affected.sort_unstable();
 
-        ctx.chains = Some((&chains, &graphs));
         for c in affected {
-            // Drop only this concept's cached first-pass groups: its
-            // ancestors' entries stay, so inherited fragments arrive
-            // already reduced, exactly as in the reference.
-            ctx.cache.remove(&c);
-            let candidates = groups_for(c, &mut ctx);
-            let is_a = proximal.get(&c).cloned().unwrap_or_default();
+            let candidates = recompute_groups(c, &ctx, (&chains, &graphs));
+            let is_a = proximal.get(&c).cloned().unwrap_or(Vec::new());
             record_form(&mut forms, &mut skipped, c, finalize(is_a, candidates));
         }
     }
@@ -154,17 +150,22 @@ fn dedup_unordered<T: PartialEq + Copy>(items: &mut Vec<T>) {
     *items = unique;
 }
 
-/// `p` survives as a proximal parent of `c` unless some other entailed
-/// supertype `q` of `c` already implies `p` (spec/14 rule 1).
+/// `p` survives as a proximal parent of `c` when `p` is strictly more
+/// general than `c` and no other strict entailed supertype `q` of `c`
+/// already implies `p` (spec/14 rules 1 and 3).
 ///
-/// Two *equivalent* supertypes imply each other, so a naive "drop `p` when
-/// some `q` implies it" eliminates both and leaves `c` with no parent at
-/// all (spec/14 rule 5). Equivalent supertypes are therefore an
-/// equivalence class from which exactly one representative survives — the
-/// lowest SCTID, so the choice is deterministic rather than dependent on
-/// iteration order.
+/// Concepts equivalent to `c` are excluded: keeping an equivalent as a
+/// parent would eliminate strict supertypes and produce an IS-A cycle
+/// detached from the hierarchy (spec/07 rule 2). Two *equivalent* strict
+/// supertypes imply each other, so a naive "drop `p` when some `q` implies
+/// it" would eliminate both and leave `c` with no parent at all (spec/14
+/// rule 5); equivalent strict supertypes therefore keep their lowest SCTID
+/// deterministically.
 fn proximal_parents(c: SctId, classification: &Classification) -> Vec<SctId> {
-    let all: Vec<SctId> = classification.subsumers(c).collect();
+    let all: Vec<SctId> = classification
+        .subsumers(c)
+        .filter(|&p| !classification.is_subsumed_by(p, c))
+        .collect();
     all.iter()
         .filter(|&&p| {
             !all.iter().any(|&q| {
@@ -179,6 +180,17 @@ fn proximal_parents(c: SctId, classification: &Classification) -> Vec<SctId> {
         })
         .copied()
         .collect()
+}
+
+fn role_in_closure(
+    role: SctId,
+    ancestor: SctId,
+    role_ancestors: &HashMap<SctId, HashSet<SctId>>,
+) -> bool {
+    role == ancestor
+        || role_ancestors
+            .get(&role)
+            .is_some_and(|ancestors| ancestors.contains(&ancestor))
 }
 
 /// Transitive closure of `SubObjectPropertyOf`'s plain (non-chain) role
@@ -264,16 +276,29 @@ struct NodeGraphs {
 }
 
 impl NodeGraphs {
-    fn build(chains: &[PropertyChain], forms: &HashMap<SctId, NecessaryNormalForm>) -> Self {
+    fn build(
+        chains: &[PropertyChain],
+        role_ancestors: &HashMap<SctId, HashSet<SctId>>,
+        forms: &HashMap<SctId, NecessaryNormalForm>,
+    ) -> Self {
         let traversable: HashSet<SctId> = chains.iter().map(|c| c.destination).collect();
         let mut edges: HashMap<(SctId, SctId), Vec<SctId>> = HashMap::new();
         for (&concept, form) in forms {
             for attribute in &form.attributes {
-                if traversable.contains(&attribute.type_id) {
-                    edges
-                        .entry((concept, attribute.type_id))
-                        .or_default()
-                        .push(attribute.destination_id);
+                // Only ungrouped (group 0) attributes participate in
+                // property-chain traversal: a role-grouped attribute sits
+                // inside `∃RoleGroup.(...)` and does not compose directly
+                // with an outer `t ∘ s ⊑ r` chain (spec/14 rule 6).
+                if attribute.group != 0 {
+                    continue;
+                }
+                for &property in &traversable {
+                    if role_in_closure(attribute.type_id, property, role_ancestors) {
+                        edges
+                            .entry((concept, property))
+                            .or_default()
+                            .push(attribute.destination_id);
+                    }
                 }
             }
         }
@@ -284,18 +309,30 @@ impl NodeGraphs {
         NodeGraphs { edges }
     }
 
-    /// The reference's `getPropertyChainTransitiveClosure`: everything
-    /// reachable from `from` by following `property` any number of times,
-    /// including `from` itself, plus the concept-subsumption ancestors of
-    /// every concept so reached.
+    /// Everything reachable from `from` by following at least one `property`
+    /// edge (one hop when `transitive` is false; one or more hops when
+    /// `transitive` is true), plus the concept-subsumption ancestors of
+    /// every concept so reached (spec/14 rule 6).
     fn chain_closure(
         &self,
         from: SctId,
         property: SctId,
+        transitive: bool,
         classification: &Classification,
     ) -> HashSet<SctId> {
-        let mut reached = HashSet::from([from]);
-        let mut queue = vec![from];
+        let mut reached = HashSet::new();
+        let mut queue = Vec::new();
+        for &next in self
+            .edges
+            .get(&(from, property))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+        {
+            reached.insert(next);
+            if transitive {
+                queue.push(next);
+            }
+        }
         while let Some(node) = queue.pop() {
             for &next in self
                 .edges
@@ -323,10 +360,6 @@ struct Context<'a> {
     role_ancestors: &'a HashMap<SctId, HashSet<SctId>>,
     proximal: &'a HashMap<SctId, Vec<SctId>>,
     cache: HashMap<SctId, Vec<GroupCandidate>>,
-    /// `None` during the first pass, `Some` during the second: Rule 2
-    /// needs the node graphs, and those can only be built once every
-    /// concept's first-pass form is known (spec/14).
-    chains: Option<(&'a [PropertyChain], &'a NodeGraphs)>,
 }
 
 #[derive(Debug, Clone)]
@@ -337,30 +370,31 @@ struct GroupCandidate {
     fragments: Vec<RawAttribute>,
 }
 
-/// Computes (and caches) `c`'s redundancy-reduced attribute groups:
-/// its own stated groups plus each proximal parent's already-reduced
-/// groups, combined via [`insert_candidate`].
-///
-/// Equivalent concepts are computed together, as one class: every
-/// member's stated groups plus the groups of every member's proximal
-/// parents outside the class, cached for each member. Equivalents are each
-/// other's proximal parents, so computing one alone would meet the other
-/// in progress and cache a result missing its groups, depending on which
-/// was visited first (spec/14 rule 3; spec/09 rule 5's determinism).
-/// Every parent followed is strictly more general than the class (a
-/// parent equivalent to it would be in it), and strict subsumption is
-/// acyclic, so the recursion terminates without an in-progress guard.
-fn groups_for(c: SctId, ctx: &mut Context<'_>) -> Vec<GroupCandidate> {
-    if let Some(cached) = ctx.cache.get(&c) {
-        return cached.clone();
-    }
-    let mut class: Vec<SctId> = ctx.classification.equivalent_to(c).collect();
+fn equivalence_class(c: SctId, classification: &Classification) -> Vec<SctId> {
+    let mut class: Vec<SctId> = classification.equivalent_to(c).collect();
     class.push(c);
     class.sort_unstable();
     class.dedup();
+    class
+}
 
+fn class_parents(class: &[SctId], proximal: &HashMap<SctId, Vec<SctId>>) -> Vec<SctId> {
+    let mut parents: Vec<SctId> = class
+        .iter()
+        .flat_map(|member| proximal.get(member).into_iter().flatten().copied())
+        .collect();
+    parents.sort_unstable();
+    parents.dedup();
+    parents
+}
+
+fn combine_groups(
+    class: &[SctId],
+    inherited: impl IntoIterator<Item = GroupCandidate>,
+    ctx: &Context<'_>,
+    chains: Option<(&[PropertyChain], &NodeGraphs)>,
+) -> Vec<GroupCandidate> {
     let mut candidates: Vec<GroupCandidate> = Vec::new();
-
     for profile in class.iter().filter_map(|member| ctx.profiles.get(member)) {
         for &attr in &profile.ungrouped {
             insert_candidate(
@@ -371,7 +405,7 @@ fn groups_for(c: SctId, ctx: &mut Context<'_>) -> Vec<GroupCandidate> {
                 },
                 ctx.role_ancestors,
                 ctx.classification,
-                ctx.chains,
+                chains,
             );
         }
         for group in profile.groups.clone() {
@@ -383,46 +417,111 @@ fn groups_for(c: SctId, ctx: &mut Context<'_>) -> Vec<GroupCandidate> {
                 },
                 ctx.role_ancestors,
                 ctx.classification,
-                ctx.chains,
+                chains,
             );
         }
     }
+    for group in inherited {
+        insert_candidate(
+            &mut candidates,
+            group,
+            ctx.role_ancestors,
+            ctx.classification,
+            chains,
+        );
+    }
+    candidates
+}
 
-    let mut parents: Vec<SctId> = class
-        .iter()
-        .flat_map(|member| ctx.proximal.get(member).into_iter().flatten().copied())
-        .filter(|parent| class.binary_search(parent).is_err())
-        .collect();
-    parents.sort_unstable();
-    parents.dedup();
+/// Computes (and caches) `c`'s first-pass redundancy-reduced attribute
+/// groups: every equivalent member's stated groups plus each strict
+/// proximal parent's already-reduced groups, combined via
+/// [`insert_candidate`].
+///
+/// Equivalent concepts are computed together as one class (spec/14 rule 3;
+/// spec/09 rule 5). Every proximal parent is strictly more general than
+/// the class, and strict subsumption is acyclic, so the recursion
+/// terminates without an in-progress guard.
+fn groups_for(c: SctId, ctx: &mut Context<'_>) -> Vec<GroupCandidate> {
+    if let Some(cached) = ctx.cache.get(&c) {
+        return cached.clone();
+    }
+    let class = equivalence_class(c, ctx.classification);
+    let parents = class_parents(&class, ctx.proximal);
+    let mut inherited = Vec::new();
     for parent in parents {
-        for inherited in groups_for(parent, ctx) {
-            insert_candidate(
-                &mut candidates,
-                inherited,
-                ctx.role_ancestors,
-                ctx.classification,
-                ctx.chains,
-            );
-        }
+        inherited.extend(groups_for(parent, ctx));
     }
-
+    let candidates = combine_groups(&class, inherited, ctx, None);
     for member in class {
         ctx.cache.insert(member, candidates.clone());
     }
     candidates
 }
 
-/// `GroupSet.add`, ported: `new` is dropped if some existing candidate is
-/// already same-or-stronger; otherwise `new` replaces every existing
-/// candidate `new` makes redundant.
+/// Re-normalizes `c` during Pass 2 using the frozen first-pass cache for
+/// inherited groups, so second-pass results never depend on the order in
+/// which affected concepts are visited (spec/14, spec/09 rule 5).
+fn recompute_groups(
+    c: SctId,
+    ctx: &Context<'_>,
+    chains: (&[PropertyChain], &NodeGraphs),
+) -> Vec<GroupCandidate> {
+    let class = equivalence_class(c, ctx.classification);
+    let parents = class_parents(&class, ctx.proximal);
+    let inherited = parents
+        .into_iter()
+        .flat_map(|parent| ctx.cache.get(&parent).into_iter().flatten().cloned());
+    combine_groups(&class, inherited, ctx, Some(chains))
+}
+
+/// Reduces redundant attributes *within* a single group using the same
+/// Rules 1 and 2 that compare whole groups, deduplicating exact copies and
+/// breaking mutual-redundancy ties deterministically by attribute tuple.
+fn reduce_fragments(
+    mut fragments: Vec<RawAttribute>,
+    role_ancestors: &HashMap<SctId, HashSet<SctId>>,
+    classification: &Classification,
+    chains: Option<(&[PropertyChain], &NodeGraphs)>,
+) -> Vec<RawAttribute> {
+    fragments.sort_unstable();
+    fragments.dedup();
+    if fragments.len() <= 1 {
+        return fragments;
+    }
+    let all = fragments.clone();
+    fragments.retain(|&weaker| {
+        !all.iter().any(|&stronger| {
+            if stronger == weaker
+                || !fragment_is_same_or_stronger(
+                    stronger,
+                    weaker,
+                    role_ancestors,
+                    classification,
+                    chains,
+                )
+            {
+                return false;
+            }
+            !fragment_is_same_or_stronger(weaker, stronger, role_ancestors, classification, chains)
+                || stronger < weaker
+        })
+    });
+    fragments
+}
+
+/// `GroupSet.add`, ported: `new` has its own intra-group redundancy
+/// reduced first, is dropped if some existing candidate is already
+/// same-or-stronger, and otherwise replaces every existing candidate `new`
+/// makes redundant.
 fn insert_candidate(
     candidates: &mut Vec<GroupCandidate>,
-    new: GroupCandidate,
+    mut new: GroupCandidate,
     role_ancestors: &HashMap<SctId, HashSet<SctId>>,
     classification: &Classification,
     chains: Option<(&[PropertyChain], &NodeGraphs)>,
 ) {
+    new.fragments = reduce_fragments(new.fragments, role_ancestors, classification, chains);
     if candidates
         .iter()
         .any(|g| group_is_same_or_stronger(g, &new, role_ancestors, classification, chains))
@@ -459,14 +558,11 @@ fn group_is_same_or_stronger(
 /// **Rule 1 — class and role inclusions.** `A` is redundant when `u` is
 /// `r` or a subtype of it, and `D` is `C` or a subtype of it.
 ///
-/// **Rule 2 — property chains.** Given a chain `t ∘ s ⊑ r`, `A` is
-/// redundant when `u` is `t` or a subtype of it, and `D` reaches `C` via
-/// `s`. Concretely: if a concept has `findingSite = Hand` and
-/// `findingSite = UpperLimb`, `Hand partOf UpperLimb` holds, and
-/// `findingSite ∘ partOf ⊑ findingSite`, then the second attribute adds
-/// nothing the first doesn't already imply. Only available on the second
-/// pass, when `chains` is `Some` — the node graphs it needs are built from
-/// the first pass's forms.
+/// **Rule 2 — property chains.** Given a chain `t ∘ s ⊑ p` with `p ⊑ r`,
+/// `A` is redundant when `u ⊑ t` and `D` reaches `C` via at least one
+/// ungrouped `s`-edge (transitively when `p ⊑ t` or `s` is transitive).
+/// Only available on the second pass, when `chains` is `Some` — the node
+/// graphs it needs are built from the first pass's forms.
 fn fragment_is_same_or_stronger(
     stronger: RawAttribute,
     weaker: RawAttribute,
@@ -476,15 +572,9 @@ fn fragment_is_same_or_stronger(
 ) -> bool {
     let (u, d) = stronger;
     let (r, c) = weaker;
-    let role_closure = |role: SctId, ancestor: SctId| {
-        role == ancestor
-            || role_ancestors
-                .get(&role)
-                .is_some_and(|ancestors| ancestors.contains(&ancestor))
-    };
 
     // Rule 1.
-    if role_closure(u, r) && (d == c || classification.is_subsumed_by(d, c)) {
+    if role_in_closure(u, r, role_ancestors) && (d == c || classification.is_subsumed_by(d, c)) {
         return true;
     }
 
@@ -494,10 +584,19 @@ fn fragment_is_same_or_stronger(
     };
     chains
         .iter()
-        .filter(|chain| chain.inferred == r && role_closure(u, chain.source))
+        .filter(|chain| {
+            role_in_closure(chain.inferred, r, role_ancestors)
+                && role_in_closure(u, chain.source, role_ancestors)
+        })
         .any(|chain| {
+            let transitive = role_in_closure(chain.inferred, chain.source, role_ancestors)
+                || chains.iter().any(|other| {
+                    role_in_closure(chain.destination, other.source, role_ancestors)
+                        && role_in_closure(chain.destination, other.destination, role_ancestors)
+                        && role_in_closure(other.inferred, chain.destination, role_ancestors)
+                });
             graphs
-                .chain_closure(d, chain.destination, classification)
+                .chain_closure(d, chain.destination, transitive, classification)
                 .contains(&c)
         })
 }
@@ -859,30 +958,45 @@ mod tests {
     }
 
     #[test]
-    fn equivalent_concepts_share_attributes_deterministically() {
-        // spec/14 rule 3: `A` and `B` are equivalent (each is the
-        // other's proximal parent). Whichever the traversal reached second
-        // used to see an in-progress cycle, inherit nothing, and cache
-        // that; which one lost the attribute depended on HashSet order.
+    fn equivalent_concepts_share_strict_parents_and_inherited_attributes() {
+        // spec/14 rule 3: `A` and `B` are equivalent and strictly below `P`.
+        // Neither may become the other's proximal parent (which would form a
+        // disconnected cycle and drop `P`), and both must keep `is_a = [P]`
+        // and inherit attributes stated on `P` as well as on either member.
         let p = id(1093);
         let a = id(1094);
         let b = id(1095);
         let attr = id(1096);
         let value = id(1097);
+        let parent_attr = id(1098);
+        let parent_value = id(1099);
         let axioms = [
+            ax(&format!(
+                "SubClassOf(:{p} ObjectSomeValuesFrom(:{parent_attr} :{parent_value}))"
+            )),
             ax(&format!(
                 "EquivalentClasses(:{a} ObjectIntersectionOf(:{p} ObjectSomeValuesFrom(:{attr} :{value})))"
             )),
             ax(&format!("SubClassOf(:{b} :{a})")),
             ax(&format!("SubClassOf(:{a} :{b})")),
         ];
-        let expected = vec![Attribute {
-            group: 0,
-            type_id: attr,
-            destination_id: value,
-        }];
+        let mut expected = vec![
+            Attribute {
+                group: 0,
+                type_id: attr,
+                destination_id: value,
+            },
+            Attribute {
+                group: 0,
+                type_id: parent_attr,
+                destination_id: parent_value,
+            },
+        ];
+        expected.sort_by_key(|x| (x.type_id, x.destination_id));
         for _ in 0..30 {
             let report = necessary_normal_form(&axioms);
+            assert_eq!(report.forms[&a].is_a, vec![p]);
+            assert_eq!(report.forms[&b].is_a, vec![p]);
             assert_eq!(report.forms[&a].attributes, expected);
             assert_eq!(report.forms[&b].attributes, expected);
         }
@@ -1062,8 +1176,12 @@ mod tests {
             subsumers: HashMap::from([(b, HashSet::from([inferred]))]),
         };
         assert_eq!(
-            graphs.chain_closure(a, destination, &classification),
+            graphs.chain_closure(a, destination, true, &classification),
             HashSet::from([a, b, inferred])
+        );
+        assert_eq!(
+            graphs.chain_closure(a, destination, false, &classification),
+            HashSet::from([b, inferred])
         );
 
         let concept = id(1306);
@@ -1078,5 +1196,160 @@ mod tests {
             )),
         ]);
         assert!(report.forms.contains_key(&concept));
+    }
+
+    #[test]
+    fn intra_group_redundancy_and_duplicates_are_eliminated() {
+        let finding_site = id(1310);
+        let part_of = id(1311);
+        let hand = id(1312);
+        let manus = id(1313);
+        let upper_limb = id(1314);
+        let disorder = id(1315);
+        let hand_disorder = id(1316);
+        assert!(hand < manus);
+
+        let axioms = vec![
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{finding_site} :{part_of}) :{finding_site})"
+            )),
+            ax(&format!("EquivalentClasses(:{hand} :{manus})")),
+            ax(&format!(
+                "SubClassOf(:{hand} ObjectSomeValuesFrom(:{part_of} :{upper_limb}))"
+            )),
+            // Duplicate `(finding_site, hand)`, equivalent `(finding_site, manus)`,
+            // and chain-redundant `(finding_site, upper_limb)` inside one role group.
+            ax(&format!(
+                "SubClassOf(:{hand_disorder} ObjectIntersectionOf(:{disorder} \
+                 ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf(\
+                   ObjectSomeValuesFrom(:{finding_site} :{hand}) \
+                   ObjectSomeValuesFrom(:{finding_site} :{hand}) \
+                   ObjectSomeValuesFrom(:{finding_site} :{manus}) \
+                   ObjectSomeValuesFrom(:{finding_site} :{upper_limb})))))"
+            )),
+        ];
+
+        let report = necessary_normal_form(&axioms);
+        assert_eq!(
+            report.forms[&hand_disorder].attributes,
+            vec![Attribute {
+                group: 1,
+                type_id: finding_site,
+                destination_id: hand,
+            }]
+        );
+    }
+
+    #[test]
+    fn rule2_never_over_eliminates_zero_hop_non_transitive_or_grouped_edges() {
+        // 1. Zero-hop non-entailment: `t ∘ s ⊑ r` (t != r) with no `s`-edges
+        //    on `d` must NOT eliminate `(r, d)` using `(t, d)`.
+        let t = id(1320);
+        let s = id(1321);
+        let r = id(1322);
+        let d = id(1323);
+        let e = id(1324);
+        let c = id(1325);
+        let x = id(1326);
+        let axioms = vec![
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{t} :{s}) :{r})"
+            )),
+            ax(&format!(
+                "SubClassOf(:{x} ObjectIntersectionOf(\
+                 ObjectSomeValuesFrom(:{t} :{d}) \
+                 ObjectSomeValuesFrom(:{r} :{d})))"
+            )),
+        ];
+        let attrs = &necessary_normal_form(&axioms).forms[&x].attributes;
+        assert_eq!(attrs.len(), 2, "0-hop must not eliminate (r, d)");
+
+        // 2. Non-transitive `s`: `D --s--> E --s--> C` under `t ∘ s ⊑ r`
+        //    entails `(r, E)` (1 hop) but NOT `(r, C)` (2 hops).
+        let non_trans_axioms = vec![
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{t} :{s}) :{r})"
+            )),
+            ax(&format!("SubClassOf(:{d} ObjectSomeValuesFrom(:{s} :{e}))")),
+            ax(&format!("SubClassOf(:{e} ObjectSomeValuesFrom(:{s} :{c}))")),
+            ax(&format!(
+                "SubClassOf(:{x} ObjectIntersectionOf(\
+                 ObjectSomeValuesFrom(:{t} :{d}) \
+                 ObjectSomeValuesFrom(:{r} :{e}) \
+                 ObjectSomeValuesFrom(:{r} :{c})))"
+            )),
+        ];
+        let non_trans_attrs = &necessary_normal_form(&non_trans_axioms).forms[&x].attributes;
+        assert!(
+            !non_trans_attrs
+                .iter()
+                .any(|a| a.type_id == r && a.destination_id == e),
+            "1-hop (r, e) is entailed and redundant"
+        );
+        assert!(
+            non_trans_attrs
+                .iter()
+                .any(|a| a.type_id == r && a.destination_id == c),
+            "2-hop (r, c) is NOT entailed when s is not transitive"
+        );
+
+        // 3. When `s` IS declared transitive, 2-hop `(r, C)` IS entailed.
+        let mut trans_axioms = non_trans_axioms;
+        trans_axioms.push(ax(&format!("TransitiveObjectProperty(:{s})")));
+        let trans_attrs = &necessary_normal_form(&trans_axioms).forms[&x].attributes;
+        assert!(
+            !trans_attrs
+                .iter()
+                .any(|a| a.type_id == r && a.destination_id == c),
+            "2-hop (r, c) IS entailed when s is transitive"
+        );
+
+        // 4. Role-grouped `s`-edge does not feed NodeGraphs.
+        let grouped_axioms = vec![
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{t} :{s}) :{r})"
+            )),
+            ax(&format!(
+                "SubClassOf(:{d} ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:{s} :{e})))"
+            )),
+            ax(&format!(
+                "SubClassOf(:{x} ObjectIntersectionOf(\
+                 ObjectSomeValuesFrom(:{t} :{d}) \
+                 ObjectSomeValuesFrom(:{r} :{e})))"
+            )),
+        ];
+        let grouped_attrs = &necessary_normal_form(&grouped_axioms).forms[&x].attributes;
+        assert!(
+            grouped_attrs
+                .iter()
+                .any(|a| a.type_id == r && a.destination_id == e),
+            "grouped s-edge does not compose with outer chain"
+        );
+
+        // 5. A 3-role chain axiom is ignored by 2-role Rule 2 extraction, and
+        // a non-transitive chain alongside an unrelated chain exercises the
+        // negative transitivity branch.
+        let three_chain_axioms = vec![
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{t} :{s} :{r}) :{r})"
+            )),
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{t} :{s}) :{r})"
+            )),
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{s} :{t}) :{t})"
+            )),
+            ax(&format!("SubClassOf(:{d} ObjectSomeValuesFrom(:{s} :{e}))")),
+            ax(&format!("SubClassOf(:{e} ObjectSomeValuesFrom(:{s} :{c}))")),
+            ax(&format!(
+                "SubClassOf(:{x} ObjectIntersectionOf(\
+                 ObjectSomeValuesFrom(:{t} :{d}) \
+                 ObjectSomeValuesFrom(:{r} :{c})))"
+            )),
+        ];
+        let three_attrs = &necessary_normal_form(&three_chain_axioms).forms[&x].attributes;
+        assert!(three_attrs
+            .iter()
+            .any(|a| a.type_id == r && a.destination_id == c));
     }
 }

@@ -75,10 +75,10 @@ whether its first argument is a directory (`Path::is_dir()`) — no `--dir`
 flag needed for the common single-file shape. `src/json.rs` has the
 hand-rolled serializer (one `*_to_json` fn per record type — extend it the
 same way `load.rs`'s dispatch gets extended when a new record type is
-added); `export_to_ndjson` itself returns `Result<Option<String>,
-Box<dyn Error>>` where `Ok(None)` means "not exportable yet" (a skip, not
-an error) so directory mode can report it in a summary the same way
-`LoadReport` does, while `Err` stays reserved for genuine parse failure.
+added). Both modes use `exporter_for` to select a typed exporter or get
+the reason a file is unsupported. Directory mode reports each unsupported
+input and checks the selected exporters' destination names for collisions
+before writing. I/O and RF2 parsing failures propagate to the caller.
 Directory mode calls `snomed_store::list_release_files` for the
 walk-and-filter step rather than reimplementing it — that's real domain
 logic (see "the one rule that matters most" above) and already lives in

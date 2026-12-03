@@ -7,10 +7,19 @@ use crate::ast::{Axiom, ClassExpression, Literal, ObjectPropertyExpression};
 use crate::error::OwlError;
 use crate::lexer::{tokenize, Token, TokenKind};
 
+/// Maximum nesting depth of recursive class expressions (spec/12 rule 5).
+/// Caps recursion so pathologically nested input returns
+/// [`OwlError::MaxNestingDepthExceeded`] instead of overflowing the stack.
+const MAX_NESTING_DEPTH: usize = 100;
+
 /// Parses a single OWL axiom from an `owlExpression` column value.
 pub fn parse(input: &str) -> Result<Axiom, OwlError> {
     let tokens = tokenize(input)?;
-    let mut p = Parser { tokens, pos: 0 };
+    let mut p = Parser {
+        tokens,
+        pos: 0,
+        depth: 0,
+    };
     let axiom = p.parse_axiom()?;
     if let Some(tok) = p.tokens.get(p.pos) {
         return Err(OwlError::TrailingInput { pos: tok.pos });
@@ -21,9 +30,26 @@ pub fn parse(input: &str) -> Result<Axiom, OwlError> {
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    depth: usize,
 }
 
 impl Parser {
+    fn enter_nesting(&mut self, pos: usize) -> Result<(), OwlError> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(OwlError::MaxNestingDepthExceeded {
+                pos,
+                limit: MAX_NESTING_DEPTH,
+            });
+        }
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: self.depth < MAX_NESTING_DEPTH = 100 checked above"
+        )]
+        {
+            self.depth += 1;
+        }
+        Ok(())
+    }
     fn peek(&self) -> Option<&TokenKind> {
         self.tokens.get(self.pos).map(|t| &t.kind)
     }
@@ -31,7 +57,13 @@ impl Parser {
     fn advance(&mut self) -> Option<&Token> {
         let tok = self.tokens.get(self.pos);
         if tok.is_some() {
-            self.pos += 1;
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "RCA-EXC-2: self.pos < self.tokens.len() <= isize::MAX"
+            )]
+            {
+                self.pos += 1;
+            }
         }
         tok
     }
@@ -90,6 +122,17 @@ impl Parser {
 
     fn parse_axiom(&mut self) -> Result<Axiom, OwlError> {
         let (keyword, pos) = self.expect_ident()?;
+        if !matches!(
+            keyword.as_str(),
+            "SubClassOf"
+                | "EquivalentClasses"
+                | "SubObjectPropertyOf"
+                | "SubDataPropertyOf"
+                | "TransitiveObjectProperty"
+                | "ReflexiveObjectProperty"
+        ) {
+            return Err(OwlError::UnknownKeyword { pos, keyword });
+        }
         self.expect_lparen()?;
         let axiom = match keyword.as_str() {
             "SubClassOf" => {
@@ -114,29 +157,43 @@ impl Parser {
             "TransitiveObjectProperty" => {
                 Axiom::TransitiveObjectProperty(self.expect_concept_ref()?)
             }
-            "ReflexiveObjectProperty" => Axiom::ReflexiveObjectProperty(self.expect_concept_ref()?),
-            other => {
-                return Err(OwlError::UnknownKeyword {
-                    pos,
-                    keyword: other.to_string(),
-                })
-            }
+            _ => Axiom::ReflexiveObjectProperty(self.expect_concept_ref()?),
         };
         self.expect_rparen()?;
         Ok(axiom)
     }
 
     fn parse_class_expression(&mut self) -> Result<ClassExpression, OwlError> {
+        let pos = self.tokens.get(self.pos).map_or(0, |t| t.pos);
+        self.enter_nesting(pos)?;
+        let result = self.parse_class_expression_inner();
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: enter_nesting incremented self.depth >= 1"
+        )]
+        {
+            self.depth -= 1;
+        }
+        result
+    }
+
+    fn parse_class_expression_inner(&mut self) -> Result<ClassExpression, OwlError> {
         match self.peek() {
             Some(TokenKind::ConceptRef(id)) => {
                 let id = *id;
-                self.pos += 1;
+                self.advance();
                 Ok(ClassExpression::Concept(id))
             }
             Some(TokenKind::Ident(keyword)) => {
                 let keyword = keyword.clone();
                 let pos = self.tokens[self.pos].pos;
-                self.pos += 1;
+                self.advance();
+                if !matches!(
+                    keyword.as_str(),
+                    "ObjectIntersectionOf" | "ObjectSomeValuesFrom" | "DataHasValue"
+                ) {
+                    return Err(OwlError::UnknownKeyword { pos, keyword });
+                }
                 self.expect_lparen()?;
                 let expr = match keyword.as_str() {
                     "ObjectIntersectionOf" => ClassExpression::ObjectIntersectionOf(
@@ -147,16 +204,10 @@ impl Parser {
                         let filler = Box::new(self.parse_class_expression()?);
                         ClassExpression::ObjectSomeValuesFrom { attribute, filler }
                     }
-                    "DataHasValue" => {
+                    _ => {
                         let attribute = self.expect_concept_ref()?;
                         let value = self.parse_literal()?;
                         ClassExpression::DataHasValue { attribute, value }
-                    }
-                    other => {
-                        return Err(OwlError::UnknownKeyword {
-                            pos,
-                            keyword: other.to_string(),
-                        })
                     }
                 };
                 self.expect_rparen()?;
@@ -201,11 +252,11 @@ impl Parser {
         match self.peek() {
             Some(TokenKind::ConceptRef(id)) => {
                 let id = *id;
-                self.pos += 1;
+                self.advance();
                 Ok(ObjectPropertyExpression::Named(id))
             }
             Some(TokenKind::Ident(name)) if name == "ObjectPropertyChain" => {
-                self.pos += 1;
+                self.advance();
                 self.expect_lparen()?;
                 let mut ids = vec![self.expect_concept_ref()?];
                 while !self.at_rparen() {
@@ -219,13 +270,13 @@ impl Parser {
                         expected: "at least two operands for ObjectPropertyChain",
                     });
                 }
-                self.pos += 1;
+                self.advance();
                 Ok(ObjectPropertyExpression::Chain(ids))
             }
             Some(TokenKind::Ident(keyword)) => {
                 let keyword = keyword.clone();
                 let pos = self.tokens[self.pos].pos;
-                self.pos += 1;
+                self.advance();
                 Err(OwlError::UnknownKeyword { pos, keyword })
             }
             Some(_) => {
@@ -715,6 +766,51 @@ mod tests {
             Axiom::SubClassOf {
                 sub: ClassExpression::Concept(a),
                 sup: ClassExpression::Concept(b),
+            }
+        );
+    }
+
+    #[test]
+    fn deeply_nested_class_expressions_hit_nesting_limit_instead_of_stack_overflow() {
+        let concept = "138875005";
+        let attr = "116680003";
+        let nested = |layers: usize| {
+            format!(
+                "SubClassOf(:{concept} {}:{concept}{})",
+                format!("ObjectSomeValuesFrom(:{attr} ").repeat(layers),
+                ")".repeat(layers)
+            )
+        };
+        // Depth 99 wrappers + leaf concept = 100 recursive entries: accepted.
+        assert!(parse(&nested(MAX_NESTING_DEPTH - 1)).is_ok());
+        // Depth 100 wrappers + leaf concept = 101 recursive entries: rejected.
+        let err = parse(&nested(MAX_NESTING_DEPTH)).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                OwlError::MaxNestingDepthExceeded {
+                    limit: MAX_NESTING_DEPTH,
+                    ..
+                }
+            ),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn unknown_keyword_reported_before_missing_open_paren() {
+        assert_eq!(
+            parse("UnknownAxiom").unwrap_err(),
+            OwlError::UnknownKeyword {
+                pos: 0,
+                keyword: "UnknownAxiom".to_string(),
+            }
+        );
+        assert_eq!(
+            parse("SubClassOf(:138875005 Foo)").unwrap_err(),
+            OwlError::UnknownKeyword {
+                pos: 22,
+                keyword: "Foo".to_string(),
             }
         );
     }

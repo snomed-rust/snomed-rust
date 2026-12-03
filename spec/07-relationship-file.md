@@ -69,7 +69,10 @@ Identical to Relationship/StatedRelationship except column 6:
 3. The hierarchy MUST be acyclic; `snomed-store` treats a detected cycle as
    data corruption. Traversal (`ancestors`/`descendants`/`subsumes`) is
    cycle-safe by construction (bounded BFS) so a cycle can never hang a
-   query. `SnapshotStore::validate()` MUST report each identifier on a cycle of
+   query. On cyclic paths, `ancestors` and `descendants` exclude the starting
+   identifier, `is_ancestor_of(a, b)` agrees with membership of `a` in
+   `ancestors(b)`, and `subsumes(a, a)` remains true.
+   `SnapshotStore::validate()` MUST report each identifier on a cycle of
    active inferred IS-A edges exactly once, in ascending order. This includes self-loops
    and every branch of overlapping cycles. An identifier qualifies if
    following one or more parent edges can return to that identifier.
@@ -80,4 +83,5 @@ Identical to Relationship/StatedRelationship except column 6:
    relationship whose `sourceId` or `destinationId` doesn't resolve
    (`dangling_relationship_sources` / `dangling_relationship_destinations`)
    rather than treating a dangling reference as silently absent from
-   hierarchy/attribute queries.
+   hierarchy/attribute queries. For a concrete-value relationship, check
+   `sourceId` by the same rule. Its `value` is a literal.

@@ -9,8 +9,8 @@ use snomed_core::sctid::ComponentType;
 
 use crate::error::FieldError;
 use crate::record::{
-    parse_active, parse_component_sctid, parse_concrete_value, parse_effective_time,
-    parse_nonempty, parse_sctid, parse_u32, Rf2Record,
+    check_field_count, parse_active, parse_component_sctid, parse_concrete_value,
+    parse_effective_time, parse_nonempty, parse_sctid, parse_u32, Rf2Record,
 };
 
 impl Rf2Record for AlternateIdentifier {
@@ -24,6 +24,7 @@ impl Rf2Record for AlternateIdentifier {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
+        check_field_count(f, Self::HEADER.len())?;
         Ok(AlternateIdentifier {
             alternate_identifier: parse_nonempty(f[0], "alternateIdentifier")?,
             effective_time: parse_effective_time(f[1], "effectiveTime")?,
@@ -45,6 +46,7 @@ impl Rf2Record for Concept {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
+        check_field_count(f, Self::HEADER.len())?;
         Ok(Concept {
             id: parse_component_sctid(f[0], "id", ComponentType::Concept)?,
             effective_time: parse_effective_time(f[1], "effectiveTime")?,
@@ -69,6 +71,7 @@ impl Rf2Record for Description {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
+        check_field_count(f, Self::HEADER.len())?;
         Ok(Description {
             id: parse_component_sctid(f[0], "id", ComponentType::Description)?,
             effective_time: parse_effective_time(f[1], "effectiveTime")?,
@@ -98,6 +101,7 @@ impl Rf2Record for Relationship {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
+        check_field_count(f, Self::HEADER.len())?;
         Ok(Relationship {
             id: parse_component_sctid(f[0], "id", ComponentType::Relationship)?,
             effective_time: parse_effective_time(f[1], "effectiveTime")?,
@@ -128,6 +132,7 @@ impl Rf2Record for RelationshipConcreteValue {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
+        check_field_count(f, Self::HEADER.len())?;
         Ok(RelationshipConcreteValue {
             id: parse_component_sctid(f[0], "id", ComponentType::Relationship)?,
             effective_time: parse_effective_time(f[1], "effectiveTime")?,
@@ -152,6 +157,10 @@ mod tests {
     fn assert_each_field_error<T: Rf2Record>(row: &[String]) {
         let fields: Vec<&str> = row.iter().map(String::as_str).collect();
         T::parse_fields(&fields).unwrap();
+        assert!(T::parse_fields(&[]).is_err());
+        let mut extra = fields.clone();
+        extra.push("extra");
+        assert!(T::parse_fields(&extra).is_err());
         for index in 0..row.len() {
             let mut malformed = row.to_vec();
             malformed[index].clear();

@@ -55,20 +55,25 @@ pub mod prelude {
     };
     pub use snomed_core::concrete_value::{ConcreteValue, ConcreteValueError};
     pub use snomed_core::constants;
+    pub use snomed_core::member_id::{MemberId, MemberIdError};
     pub use snomed_core::sctid::{ComponentType, SctId, SctIdError};
-    pub use snomed_core::time::EffectiveTime;
+    pub use snomed_core::time::{EffectiveTime, EffectiveTimeError};
+    pub use snomed_rf2::error::Rf2Error;
     pub use snomed_rf2::filename::ReleaseFileName;
     pub use snomed_rf2::reader::{read_all, Rf2Reader};
     pub use snomed_rf2::refset::{
-        AssociationRefsetMember, AttributeValueRefsetMember, DescriptionTypeRefsetMember,
-        ExtendedMapRefsetMember, LanguageRefsetMember, ModuleDependencyRefsetMember,
-        OwlExpressionRefsetMember, RefsetDescriptorRefsetMember, SimpleMapRefsetMember,
-        SimpleRefsetMember,
+        AssociationRefsetMember, AttributeValueRefsetMember, ComponentAnnotationRefsetMember,
+        DescriptionTypeRefsetMember, ExtendedMapRefsetMember, LanguageRefsetMember,
+        MemberAnnotationRefsetMember, ModuleDependencyRefsetMember,
+        MrcmAttributeDomainRefsetMember, MrcmAttributeRangeRefsetMember, MrcmDomainRefsetMember,
+        MrcmModuleScopeRefsetMember, OrderedAssociationRefsetMember, OrderedComponentRefsetMember,
+        OwlExpressionRefsetMember, RefsetDescriptorRefsetMember, RefsetMemberCore,
+        SimpleMapRefsetMember, SimpleRefsetMember,
     };
     pub use snomed_rf2::release_type::ReleaseType;
     pub use snomed_store::{
-        HistoryStore, HistoryStoreBuilder, LoadError, LoadReport, SnapshotStore,
-        SnapshotStoreBuilder,
+        list_release_files, HistoryStore, HistoryStoreBuilder, LoadError, LoadReport,
+        SnapshotStore, SnapshotStoreBuilder, ValidationReport,
     };
 
     pub use snomed_ecl::{

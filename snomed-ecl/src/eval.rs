@@ -1,7 +1,7 @@
 //! Evaluates a parsed [`ExpressionConstraint`] against a [`SnapshotStore`],
 //! per `spec/10-ecl.md`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use snomed_core::sctid::{ComponentType, SctId};
 use snomed_store::SnapshotStore;
@@ -83,32 +83,58 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
         },
         // `constraintOperator inner` where `inner` isn't a plain focus
         // concept: the operator applies to each member of the result set
-        // and the results union (spec/10 rule 16). `evaluate_concept` is
-        // the same per-concept traversal `Simple` uses, so `< ^ X` and
-        // `< X` cannot disagree about what "descendant" means.
+        // and the results union (spec/10 rule 16). Transitive operators
+        // (`<`, `<<`, `>`, `>>`) run a single O(|V| + |E|) multi-source BFS
+        // instead of one closure per seed so queries like `<< (*)` stay
+        // linear in graph size while matching per-seed `evaluate_concept`
+        // exactly, including on cycles.
         ExpressionConstraint::Operated { op, inner } => {
-            let mut out = HashSet::new();
-            for id in evaluate(inner, store) {
-                out.extend(evaluate_concept(*op, id, store));
+            let seeds = evaluate(inner, store);
+            match op {
+                HierarchyOp::DescendantOf | HierarchyOp::DescendantOrSelfOf => {
+                    let mut out = multi_closure(&seeds, |n| store.children(n));
+                    if *op == HierarchyOp::DescendantOrSelfOf {
+                        out.extend(seeds.into_iter().filter(|&id| store.concept(id).is_some()));
+                    }
+                    out
+                }
+                HierarchyOp::AncestorOf | HierarchyOp::AncestorOrSelfOf => {
+                    let mut out = multi_closure(&seeds, |n| store.parents(n));
+                    if *op == HierarchyOp::AncestorOrSelfOf {
+                        out.extend(seeds.into_iter().filter(|&id| store.concept(id).is_some()));
+                    }
+                    out
+                }
+                HierarchyOp::SelfOnly
+                | HierarchyOp::ChildOf
+                | HierarchyOp::ChildOrSelfOf
+                | HierarchyOp::ParentOf
+                | HierarchyOp::ParentOrSelfOf => {
+                    let mut out = HashSet::new();
+                    for id in seeds {
+                        out.extend(evaluate_concept(*op, id, store));
+                    }
+                    out
+                }
             }
-            out
         }
         // ECL 2.2 top/bottom operators filter an already-evaluated set,
         // rather than expanding each member like a hierarchy operator.
-        // Evaluate `inner` once (spec/10 rule 0), then use the store's
-        // authoritative transitive hierarchy indexes (rules 4 and 20).
+        // Evaluate `inner` once (spec/10 rule 0), then stop each BFS on the
+        // first reachable concept in `set` instead of materializing the full
+        // ancestor/descendant closure for every element (rules 4 and 20).
         ExpressionConstraint::Top(inner) => {
             let set = evaluate(inner, store);
             set.iter()
                 .copied()
-                .filter(|id| store.ancestors(*id).is_disjoint(&set))
+                .filter(|&id| !has_reachable_in(id, &set, |n| store.parents(n)))
                 .collect()
         }
         ExpressionConstraint::Bottom(inner) => {
             let set = evaluate(inner, store);
             set.iter()
                 .copied()
-                .filter(|id| store.descendants(*id).is_disjoint(&set))
+                .filter(|&id| !has_reachable_in(id, &set, |n| store.children(n)))
                 .collect()
         }
         ExpressionConstraint::History { inner, supplement } => {
@@ -158,7 +184,11 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
             let mut out = HashSet::new();
             for source in &sources {
                 for r in store.relationships_of(*source) {
-                    if r.active && r.is_inferred() && types.contains(&r.type_id) {
+                    if r.active
+                        && r.is_inferred()
+                        && types.contains(&r.type_id)
+                        && store.concept(r.destination_id).is_some()
+                    {
                         out.insert(r.destination_id);
                     }
                 }
@@ -218,6 +248,28 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
     }
 }
 
+/// Returns `true` if any concept strictly reachable from `start` via
+/// `neighbors` is present in `set`, stopping as soon as one is found.
+fn has_reachable_in<'a>(
+    start: SctId,
+    set: &HashSet<SctId>,
+    neighbors: impl Fn(SctId) -> &'a [SctId],
+) -> bool {
+    let mut seen = HashSet::from([start]);
+    let mut stack = vec![start];
+    while let Some(node) = stack.pop() {
+        for &next in neighbors(node) {
+            if seen.insert(next) {
+                if set.contains(&next) {
+                    return true;
+                }
+                stack.push(next);
+            }
+        }
+    }
+    false
+}
+
 /// Expands a result set through the selected historical association
 /// reference sets (spec/10 rule 21). Association rows are authored on the
 /// inactive source and point at its active replacement, so the reverse
@@ -244,6 +296,11 @@ fn evaluate_history(
     // caller's custom expression happens to select them.
     refsets.remove(&constants::MOVED_FROM_ASSOCIATION_REFSET);
     refsets.remove(&constants::MOVED_TO_ASSOCIATION_REFSET);
+    // Restrict to refsets that actually have active membership rows so a
+    // wide custom expression like `HISTORY (*)` does not perform a
+    // `|concepts| × |targets|` scan over non-refset concepts.
+    let active_refsets: HashSet<SctId> = store.refset_ids().collect();
+    refsets.retain(|r| active_refsets.contains(r));
     let targets: Vec<SctId> = result.iter().copied().collect();
     for refset in refsets {
         for target in &targets {
@@ -260,10 +317,20 @@ fn evaluate_history(
 /// one's own member rows. A literal id is used as-is, never resolved as a
 /// concept — see [`RefsetOperand`]'s own doc for why that distinction is
 /// observable.
-fn resolve_refset_operand_ids(operand: &RefsetOperand, store: &SnapshotStore) -> HashSet<SctId> {
+fn resolve_refset_operand_ids(
+    operand: &RefsetOperand,
+    store: &SnapshotStore,
+    include_inactive: bool,
+) -> HashSet<SctId> {
     match operand {
         RefsetOperand::Id { id, .. } => HashSet::from([*id]),
-        RefsetOperand::Wildcard => store.refset_ids().collect(),
+        RefsetOperand::Wildcard => {
+            if include_inactive {
+                store.member_refset_ids().collect()
+            } else {
+                store.refset_ids().collect()
+            }
+        }
         // Evaluated once, not once per candidate (spec/10 rule 0).
         RefsetOperand::Expression(inner) => evaluate(inner, store),
     }
@@ -290,7 +357,7 @@ fn evaluate_member_filter(
         .map(|f| prepare_member_filter(f, store))
         .collect();
     let mut out = HashSet::new();
-    for refset_id in resolve_refset_operand_ids(refsets, store) {
+    for refset_id in resolve_refset_operand_ids(refsets, store, states_active) {
         // Without an explicit `active` filter, the candidate set is
         // active-only — matching plain `^`, and every other accessor's
         // default here — so a query that never mentions `active` cannot
@@ -582,6 +649,24 @@ struct TypedFields<'a> {
 /// wrongly match. The only cost of the wider test is a handful of wasted
 /// lookups against a row set that turns out empty for this `(refset_id,
 /// component_id)`.
+fn any_typed_row_matches<T>(
+    rows: &[T],
+    filters: &[MemberFilterKind],
+    prepared: &[PreparedMemberFilter],
+    states_active: bool,
+    core_of: impl Fn(&T) -> &RefsetMemberCore,
+    fields_of: impl Fn(&T) -> TypedFields<'_>,
+) -> bool {
+    rows.iter().any(|row| {
+        let core = core_of(row);
+        (states_active || core.active)
+            && filters
+                .iter()
+                .zip(prepared)
+                .all(|(f, p)| member_filter_matches(f, p, core, &fields_of(row)))
+    })
+}
+
 fn typed_field_row_matches(
     store: &SnapshotStore,
     refset_id: SctId,
@@ -590,359 +675,197 @@ fn typed_field_row_matches(
     prepared: &[PreparedMemberFilter],
     states_active: bool,
 ) -> bool {
-    let matches_simple = store
-        .simple_map_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            map_target: Some(&row.map_target),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_simple {
-        return true;
-    }
-    let matches_extended = store
-        .extended_map_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            map_target: Some(&row.map_target),
-                            correlation_id: Some(row.correlation_id),
-                            map_group: Some(row.map_group),
-                            map_priority: Some(row.map_priority),
-                            map_rule: Some(&row.map_rule),
-                            map_advice: Some(&row.map_advice),
-                            map_category_id: Some(row.map_category_id),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_extended {
-        return true;
-    }
-    let matches_association = store
-        .association_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            target_component_id: Some(row.target_component_id),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_association {
-        return true;
-    }
-    let matches_attribute_value = store
-        .attribute_value_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            value_id: Some(row.value_id),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_attribute_value {
-        return true;
-    }
-    let matches_owl_expression = store
-        .owl_expression_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            owl_expression: Some(&row.owl_expression),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_owl_expression {
-        return true;
-    }
-    let matches_ordered_component = store
-        .ordered_component_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            order: Some(row.order),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_ordered_component {
-        return true;
-    }
-    let matches_ordered_association = store
-        .ordered_association_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            target_component_id: Some(row.target_component_id),
-                            order: Some(row.order),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_ordered_association {
-        return true;
-    }
-    let matches_mrcm_module_scope = store
-        .mrcm_module_scope_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            mrcm_rule_refset_id: Some(row.mrcm_rule_refset_id),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_mrcm_module_scope {
-        return true;
-    }
-    let matches_refset_descriptor = store
-        .refset_descriptor_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            attribute_description: Some(row.attribute_description_id),
-                            attribute_type: Some(row.attribute_type_id),
-                            attribute_order: Some(row.attribute_order),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_refset_descriptor {
-        return true;
-    }
-    let matches_description_type = store
-        .description_type_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            description_format: Some(row.description_format_id),
-                            description_length: Some(row.description_length),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_description_type {
-        return true;
-    }
-    let matches_mrcm_domain = store
-        .mrcm_domain_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            domain_constraint: Some(&row.domain_constraint),
-                            parent_domain: Some(&row.parent_domain),
-                            proximal_primitive_constraint: Some(&row.proximal_primitive_constraint),
-                            proximal_primitive_refinement: Some(&row.proximal_primitive_refinement),
-                            domain_template_for_precoordination: Some(
-                                &row.domain_template_for_precoordination,
-                            ),
-                            domain_template_for_postcoordination: Some(
-                                &row.domain_template_for_postcoordination,
-                            ),
-                            guide_url: Some(&row.guide_url),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_mrcm_domain {
-        return true;
-    }
-    let matches_mrcm_attribute_domain = store
-        .mrcm_attribute_domain_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            domain_id: Some(row.domain_id),
-                            rule_strength_id: Some(row.rule_strength_id),
-                            content_type_id: Some(row.content_type_id),
-                            grouped: Some(row.grouped),
-                            attribute_cardinality: Some(&row.attribute_cardinality),
-                            attribute_in_group_cardinality: Some(
-                                &row.attribute_in_group_cardinality,
-                            ),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_mrcm_attribute_domain {
-        return true;
-    }
-    let matches_module_dependency = store
-        .module_dependency_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            source_effective_time: Some(row.source_effective_time),
-                            target_effective_time: Some(row.target_effective_time),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_module_dependency {
-        return true;
-    }
-    let matches_mrcm_attribute_range = store
-        .mrcm_attribute_range_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            rule_strength_id: Some(row.rule_strength_id),
-                            content_type_id: Some(row.content_type_id),
-                            range_constraint: Some(&row.range_constraint),
-                            attribute_rule: Some(&row.attribute_rule),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_mrcm_attribute_range {
-        return true;
-    }
-    let matches_component_annotation = store
-        .component_annotation_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            language_dialect_code: Some(&row.language_dialect_code),
-                            type_id: Some(row.type_id),
-                            value: Some(&row.value),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        });
-    if matches_component_annotation {
-        return true;
-    }
-    store
-        .member_annotation_member_rows(refset_id, component_id)
-        .iter()
-        .any(|row| {
-            (states_active || row.core.active)
-                && filters.iter().zip(prepared).all(|(f, p)| {
-                    member_filter_matches(
-                        f,
-                        p,
-                        &row.core,
-                        &TypedFields {
-                            referenced_member_id: Some(row.referenced_member_id),
-                            language_dialect_code: Some(&row.language_dialect_code),
-                            type_id: Some(row.type_id),
-                            value: Some(&row.value),
-                            ..TypedFields::default()
-                        },
-                    )
-                })
-        })
+    any_typed_row_matches(
+        store.simple_map_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            map_target: Some(&row.map_target),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.extended_map_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            map_target: Some(&row.map_target),
+            correlation_id: Some(row.correlation_id),
+            map_group: Some(row.map_group),
+            map_priority: Some(row.map_priority),
+            map_rule: Some(&row.map_rule),
+            map_advice: Some(&row.map_advice),
+            map_category_id: Some(row.map_category_id),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.association_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            target_component_id: Some(row.target_component_id),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.attribute_value_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            value_id: Some(row.value_id),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.owl_expression_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            owl_expression: Some(&row.owl_expression),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.ordered_component_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            order: Some(row.order),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.ordered_association_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            target_component_id: Some(row.target_component_id),
+            order: Some(row.order),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.mrcm_module_scope_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            mrcm_rule_refset_id: Some(row.mrcm_rule_refset_id),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.refset_descriptor_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            attribute_description: Some(row.attribute_description_id),
+            attribute_type: Some(row.attribute_type_id),
+            attribute_order: Some(row.attribute_order),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.description_type_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            description_format: Some(row.description_format_id),
+            description_length: Some(row.description_length),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.mrcm_domain_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            domain_constraint: Some(&row.domain_constraint),
+            parent_domain: Some(&row.parent_domain),
+            proximal_primitive_constraint: Some(&row.proximal_primitive_constraint),
+            proximal_primitive_refinement: Some(&row.proximal_primitive_refinement),
+            domain_template_for_precoordination: Some(&row.domain_template_for_precoordination),
+            domain_template_for_postcoordination: Some(&row.domain_template_for_postcoordination),
+            guide_url: Some(&row.guide_url),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.mrcm_attribute_domain_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            domain_id: Some(row.domain_id),
+            rule_strength_id: Some(row.rule_strength_id),
+            content_type_id: Some(row.content_type_id),
+            grouped: Some(row.grouped),
+            attribute_cardinality: Some(&row.attribute_cardinality),
+            attribute_in_group_cardinality: Some(&row.attribute_in_group_cardinality),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.module_dependency_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            source_effective_time: Some(row.source_effective_time),
+            target_effective_time: Some(row.target_effective_time),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.mrcm_attribute_range_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            rule_strength_id: Some(row.rule_strength_id),
+            content_type_id: Some(row.content_type_id),
+            range_constraint: Some(&row.range_constraint),
+            attribute_rule: Some(&row.attribute_rule),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.component_annotation_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            language_dialect_code: Some(&row.language_dialect_code),
+            type_id: Some(row.type_id),
+            value: Some(&row.value),
+            ..TypedFields::default()
+        },
+    ) || any_typed_row_matches(
+        store.member_annotation_member_rows(refset_id, component_id),
+        filters,
+        prepared,
+        states_active,
+        |row| &row.core,
+        |row| TypedFields {
+            referenced_member_id: Some(row.referenced_member_id),
+            language_dialect_code: Some(&row.language_dialect_code),
+            type_id: Some(row.type_id),
+            value: Some(&row.value),
+            ..TypedFields::default()
+        },
+    )
 }
 
 /// `^R concepts {{ M filter (AND filter)* }}` (spec/10 rule 18): the `^R`
@@ -1162,9 +1085,7 @@ fn member_filter_matches(
         MemberFilterKind::Module(ModuleFilter { negated, .. }) => {
             prepared.concept_matches(Some(core.module_id), *negated)
         }
-        MemberFilterKind::EffectiveTime(EffectiveTimeFilter { operator, values }) => values
-            .iter()
-            .any(|v| time_comparison_matches(*operator, core.effective_time, *v)),
+        MemberFilterKind::EffectiveTime(filter) => time_filter_matches(filter, core.effective_time),
         MemberFilterKind::Active(ActiveFilter { negated, value }) => {
             let matches = match value {
                 ActiveValue::True => core.active,
@@ -1383,7 +1304,7 @@ fn member_filter_matches(
             // `None` case above.
             prepared.term_matches(fields.attribute_in_group_cardinality, values, *negated)
         }
-        MemberFilterKind::SourceEffectiveTime(EffectiveTimeFilter { operator, values }) => {
+        MemberFilterKind::SourceEffectiveTime(filter) => {
             // No `source_effective_time` on this row source (every
             // source but `ModuleDependency`'s own): never matches,
             // same reasoning as every other typed-column filter's
@@ -1391,11 +1312,9 @@ fn member_filter_matches(
             let Some(source_effective_time) = fields.source_effective_time else {
                 return false;
             };
-            values
-                .iter()
-                .any(|v| time_comparison_matches(*operator, source_effective_time, *v))
+            time_filter_matches(filter, source_effective_time)
         }
-        MemberFilterKind::TargetEffectiveTime(EffectiveTimeFilter { operator, values }) => {
+        MemberFilterKind::TargetEffectiveTime(filter) => {
             // No `target_effective_time` on this row source (every
             // source but `ModuleDependency`'s own): never matches,
             // same reasoning as `SourceEffectiveTime`'s `None` case
@@ -1403,9 +1322,7 @@ fn member_filter_matches(
             let Some(target_effective_time) = fields.target_effective_time else {
                 return false;
             };
-            values
-                .iter()
-                .any(|v| time_comparison_matches(*operator, target_effective_time, *v))
+            time_filter_matches(filter, target_effective_time)
         }
         MemberFilterKind::RangeConstraint(TermFilter { negated, values }) => {
             // No `range_constraint` on this row source (every source
@@ -1611,9 +1528,9 @@ fn description_filter_matches(
         DescriptionFilterKind::Module(ModuleFilter { negated, .. }) => {
             prepared.concept_matches(description.module_id, *negated)
         }
-        DescriptionFilterKind::EffectiveTime(EffectiveTimeFilter { operator, values }) => values
-            .iter()
-            .any(|v| time_comparison_matches(*operator, description.effective_time, *v)),
+        DescriptionFilterKind::EffectiveTime(filter) => {
+            time_filter_matches(filter, description.effective_time)
+        }
         DescriptionFilterKind::Active(ActiveFilter { negated, value }) => {
             let matches = match value {
                 ActiveValue::True => description.active,
@@ -1649,13 +1566,17 @@ fn wild_matches(term: &str, pattern: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
     let (mut t, mut p) = (0, 0);
     let (mut star, mut resume) = (None, 0);
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "RCA-EXC-2: t, resume < term.len() and p, s < pattern.len() <= isize::MAX"
+    )]
     while t < term.len() {
-        if p < pattern.len() && pattern[p] == term[t] {
-            t += 1;
-            p += 1;
-        } else if p < pattern.len() && pattern[p] == '*' {
+        if p < pattern.len() && pattern[p] == '*' {
             star = Some(p);
             resume = t;
+            p += 1;
+        } else if p < pattern.len() && pattern[p] == term[t] {
+            t += 1;
             p += 1;
         } else if let Some(s) = star {
             // Mismatch after a `*`: let the star swallow one more
@@ -1783,9 +1704,27 @@ fn concept_filter_matches(
         ConceptFilterKind::Module(ModuleFilter { negated, .. }) => {
             prepared.matches(concept.module_id, *negated)
         }
-        ConceptFilterKind::EffectiveTime(EffectiveTimeFilter { operator, values }) => values
+        ConceptFilterKind::EffectiveTime(filter) => {
+            time_filter_matches(filter, concept.effective_time)
+        }
+    }
+}
+
+/// Evaluates an [`EffectiveTimeFilter`] against `actual`. For `!=` over a
+/// set, `actual` must differ from *every* value in the set (`actual != d1
+/// && actual != d2`), matching every other negated set filter; for `=` and
+/// ordering operators, `actual` matches when any value in the set holds.
+fn time_filter_matches(filter: &EffectiveTimeFilter, actual: EffectiveTime) -> bool {
+    if filter.operator == TimeComparisonOp::NotEq {
+        filter
+            .values
             .iter()
-            .any(|v| time_comparison_matches(*operator, concept.effective_time, *v)),
+            .all(|v| time_comparison_matches(TimeComparisonOp::NotEq, actual, *v))
+    } else {
+        filter
+            .values
+            .iter()
+            .any(|v| time_comparison_matches(filter.operator, actual, *v))
     }
 }
 
@@ -2244,6 +2183,48 @@ fn evaluate_wildcard(op: HierarchyOp, store: &SnapshotStore) -> HashSet<SctId> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum ReachOrigin {
+    One(SctId),
+    Many,
+}
+
+/// Union of strict transitive closures over every seed in `seeds`, in a
+/// single O(|V| + |E|) pass (at most two visits per node). Tracking whether
+/// a node has been reached by one seed or by at least two distinct seeds
+/// preserves exact `next != start` semantics even on cyclic graphs: a node
+/// belongs to `union_{s in seeds} closure(s)` iff at least one seed `s != v`
+/// reaches `v` in one or more steps.
+fn multi_closure<'a>(
+    seeds: &HashSet<SctId>,
+    neighbors: impl Fn(SctId) -> &'a [SctId],
+) -> HashSet<SctId> {
+    let mut origin: HashMap<SctId, ReachOrigin> = HashMap::new();
+    let mut queue: VecDeque<(SctId, SctId)> = seeds.iter().map(|&s| (s, s)).collect();
+    while let Some((node, seed)) = queue.pop_front() {
+        for &next in neighbors(node) {
+            match origin.get(&next).copied() {
+                None => {
+                    origin.insert(next, ReachOrigin::One(seed));
+                    queue.push_back((next, seed));
+                }
+                Some(ReachOrigin::One(other)) if other != seed => {
+                    origin.insert(next, ReachOrigin::Many);
+                    queue.push_back((next, seed));
+                }
+                Some(_) => {}
+            }
+        }
+    }
+    origin
+        .into_iter()
+        .filter_map(|(node, reach)| match reach {
+            ReachOrigin::Many => Some(node),
+            ReachOrigin::One(seed) => (seed != node).then_some(node),
+        })
+        .collect()
+}
+
 fn evaluate_concept(op: HierarchyOp, id: SctId, store: &SnapshotStore) -> HashSet<SctId> {
     let mut result: HashSet<SctId> = match op {
         HierarchyOp::SelfOnly => HashSet::new(),
@@ -2327,7 +2308,12 @@ mod tests {
 
     fn is_a(item: u64, source: SctId, destination: SctId) -> Relationship {
         Relationship {
-            id: SctId::compose(1000 + item, ComponentType::Relationship, None).unwrap(),
+            id: SctId::compose(
+                1000_u64.checked_add(item).unwrap(),
+                ComponentType::Relationship,
+                None,
+            )
+            .unwrap(),
             effective_time: EffectiveTime::new_unchecked(20190731),
             active: true,
             module_id: constants::CORE_MODULE,
@@ -2359,11 +2345,13 @@ mod tests {
     fn degenerate_intersection_and_computed_refset_operands_are_total() {
         let store = hierarchy_store();
         assert!(evaluate(&ExpressionConstraint::And(Vec::new()), &store).is_empty());
-        assert!(resolve_refset_operand_ids(&RefsetOperand::Wildcard, &store).is_empty());
+        assert!(resolve_refset_operand_ids(&RefsetOperand::Wildcard, &store, false).is_empty());
+        assert!(resolve_refset_operand_ids(&RefsetOperand::Wildcard, &store, true).is_empty());
         assert_eq!(
             resolve_refset_operand_ids(
                 &RefsetOperand::Expression(Box::new(parse("*").unwrap())),
                 &store,
+                false,
             ),
             HashSet::from([ROOT, FINDING, DISEASE, MI])
         );
@@ -2470,13 +2458,13 @@ mod tests {
         for (index, refset) in refsets.into_iter().enumerate() {
             b.add_concept(concept(refset));
             b.add_relationship(is_a(
-                100 + index as u64,
+                100 + u64::try_from(index).unwrap(),
                 refset,
                 constants::HISTORICAL_ASSOCIATION_REFSET,
             ));
             b.add_association_member(AssociationRefsetMember {
                 core: RefsetMemberCore {
-                    id: MemberId::from_u128(index as u128 + 1),
+                    id: MemberId::from_u128(u128::try_from(index).unwrap() + 1),
                     effective_time: EffectiveTime::new_unchecked(20190731),
                     active: true,
                     module_id: constants::CORE_MODULE,
@@ -8561,7 +8549,6 @@ mod tests {
     ///
     /// Returns `(store, finding_site, part_of, morphology, disorder_a,
     /// disorder_b, lung, thorax, inflammation, heart)`.
-    #[allow(clippy::type_complexity)]
     fn dotted_store() -> (
         SnapshotStore,
         SctId,
@@ -8602,7 +8589,12 @@ mod tests {
 
         let mut rel = |item: u64, source: SctId, type_id: SctId, dest: SctId, active: bool| {
             b.add_relationship(Relationship {
-                id: SctId::compose(4200 + item, ComponentType::Relationship, None).unwrap(),
+                id: SctId::compose(
+                    4200_u64.checked_add(item).unwrap(),
+                    ComponentType::Relationship,
+                    None,
+                )
+                .unwrap(),
                 effective_time: EffectiveTime::new_unchecked(20190731),
                 active,
                 module_id: constants::CORE_MODULE,
@@ -8690,6 +8682,32 @@ mod tests {
                 "`{focus} . {attr}` and its reverse-flag equivalent disagree"
             );
         }
+
+        // Even on a partial store where a relationship points at a missing
+        // destination concept, `A . a` and `* : R a = A` must still agree.
+        let mut partial = SnapshotStore::builder();
+        let src = SctId::compose(9250, ComponentType::Concept, None).unwrap();
+        let missing_dest = SctId::compose(9251, ComponentType::Concept, None).unwrap();
+        partial.add_concept(concept(src));
+        partial.add_concept(concept(finding_site));
+        partial.add_relationship(Relationship {
+            id: SctId::compose(4250, ComponentType::Relationship, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            source_id: src,
+            destination_id: missing_dest,
+            relationship_group: 0,
+            type_id: finding_site,
+            characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+            modifier_id: constants::EXISTENTIAL_MODIFIER,
+        });
+        let partial = partial.build();
+        assert_eq!(
+            eval(&format!("{src} . {finding_site}"), &partial),
+            eval(&format!("* : R {finding_site} = {src}"), &partial),
+        );
+        assert!(eval(&format!("{src} . {finding_site}"), &partial).is_empty());
     }
 
     /// `eclAttributeName = subExpressionConstraint`: the attribute is a
@@ -8720,7 +8738,12 @@ mod tests {
             b.add_concept(concept(c));
         }
         let rel = |item: u64, group: u32, type_id: SctId, dest: SctId| Relationship {
-            id: SctId::compose(4100 + item, ComponentType::Relationship, None).unwrap(),
+            id: SctId::compose(
+                4100_u64.checked_add(item).unwrap(),
+                ComponentType::Relationship,
+                None,
+            )
+            .unwrap(),
             effective_time: EffectiveTime::new_unchecked(20190731),
             active: true,
             module_id: constants::CORE_MODULE,
@@ -10108,5 +10131,274 @@ mod tests {
             "9007199254740993",
             "9007199254740992"
         ));
+    }
+
+    #[test]
+    fn effective_time_not_eq_set_excludes_every_listed_date() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(Concept {
+            id: ROOT,
+            effective_time: EffectiveTime::new_unchecked(20200101),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            definition_status_id: constants::PRIMITIVE,
+        });
+        b.add_concept(Concept {
+            id: FINDING,
+            effective_time: EffectiveTime::new_unchecked(20210101),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            definition_status_id: constants::PRIMITIVE,
+        });
+        b.add_concept(Concept {
+            id: DISEASE,
+            effective_time: EffectiveTime::new_unchecked(20220101),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            definition_status_id: constants::PRIMITIVE,
+        });
+        let store = b.build();
+
+        assert_eq!(
+            eval(
+                r#"* {{ C effectiveTime != ("20200101" "20210101") }}"#,
+                &store
+            ),
+            HashSet::from([DISEASE])
+        );
+    }
+
+    #[test]
+    fn wild_matches_backtracks_when_term_contains_literal_asterisk() {
+        assert!(wild_matches("*hello", "*lo"));
+        assert!(wild_matches("* : 363698007 = 123", "*363698007*"));
+        assert!(!wild_matches("*hello", "*world"));
+    }
+
+    #[test]
+    fn wildcard_member_filter_reaches_inactive_only_refsets() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT));
+        b.add_concept(concept(MI));
+        let inactive_only_refset = SctId::compose(4200, ComponentType::Concept, None).unwrap();
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9001),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: false,
+                module_id: constants::CORE_MODULE,
+                refset_id: inactive_only_refset,
+                referenced_component_id: MI,
+            },
+        });
+        let store = b.build();
+
+        assert_eq!(
+            eval("^ * {{ M active = false }}", &store),
+            HashSet::from([MI])
+        );
+        assert!(eval("^ * {{ M active = true }}", &store).is_empty());
+    }
+
+    #[test]
+    fn top_and_bottom_terminate_and_match_on_cyclic_and_diamond_graphs() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT));
+        b.add_concept(concept(FINDING));
+        b.add_concept(concept(DISEASE));
+        // Diamond/cycle: FINDING -> ROOT, DISEASE -> FINDING, ROOT -> DISEASE.
+        b.add_relationship(is_a(1, FINDING, ROOT));
+        b.add_relationship(is_a(2, DISEASE, FINDING));
+        b.add_relationship(is_a(3, ROOT, DISEASE));
+        let store = b.build();
+
+        // Every concept in the 3-cycle has another concept in the cycle as both
+        // ancestor and descendant, while singleton top/bottom keeps itself.
+        assert!(eval("!!> *", &store).is_empty());
+        assert!(eval("!!< *", &store).is_empty());
+        assert_eq!(eval("!!> 404684003", &store), HashSet::from([FINDING]));
+        assert_eq!(eval("!!< 404684003", &store), HashSet::from([FINDING]));
+
+        // Multi-source BFS for `Operated` (`<`, `<<`, `>`, `>>`) must match
+        // per-seed `evaluate_concept` exactly on cycles and multi-seed unions:
+        // single seed in a 3-cycle excludes itself under strict `<`/`>`, while
+        // two seeds in the cycle include each other and every cycle member.
+        assert_eq!(
+            eval("< (404684003)", &store),
+            HashSet::from([ROOT, DISEASE])
+        );
+        assert_eq!(
+            eval("> (404684003)", &store),
+            HashSet::from([ROOT, DISEASE])
+        );
+        assert_eq!(
+            eval("< (404684003 OR 64572001)", &store),
+            HashSet::from([ROOT, FINDING, DISEASE])
+        );
+        assert_eq!(
+            eval("<< (*)", &store),
+            HashSet::from([ROOT, FINDING, DISEASE])
+        );
+        assert_eq!(
+            eval(">> (*)", &store),
+            HashSet::from([ROOT, FINDING, DISEASE])
+        );
+        assert_eq!(
+            eval("<! (404684003 OR 64572001)", &store),
+            HashSet::from([ROOT, DISEASE])
+        );
+        assert_eq!(
+            eval(">! (404684003 OR 64572001)", &store),
+            HashSet::from([ROOT, FINDING])
+        );
+    }
+
+    #[test]
+    fn refinements_dotted_and_typed_member_filters_ignore_inactive_and_stated_rows() {
+        let attr = SctId::compose(9501, ComponentType::Concept, None).unwrap();
+        let refset = SctId::compose(9502, ComponentType::Concept, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT));
+        b.add_concept(concept(FINDING));
+        b.add_concept(concept(DISEASE));
+        b.add_concept(concept(attr));
+        b.add_concept(concept(refset));
+
+        // Inactive + stated relationships on FINDING -> DISEASE for forward, reverse,
+        // dotted, and group refinements.
+        for (item, active, char_type) in [
+            (9511, false, constants::INFERRED_RELATIONSHIP),
+            (9512, true, constants::STATED_RELATIONSHIP),
+        ] {
+            b.add_relationship(Relationship {
+                id: SctId::compose(item, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active,
+                module_id: constants::CORE_MODULE,
+                source_id: FINDING,
+                destination_id: DISEASE,
+                relationship_group: 1,
+                type_id: attr,
+                characteristic_type_id: char_type,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+            b.add_relationship_concrete_value(RelationshipConcreteValue {
+                id: SctId::compose(item + 10, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active,
+                module_id: constants::CORE_MODULE,
+                source_id: FINDING,
+                value: ConcreteValue::Number("5".to_string()),
+                relationship_group: 1,
+                type_id: attr,
+                characteristic_type_id: char_type,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+            b.add_relationship_concrete_value(RelationshipConcreteValue {
+                id: SctId::compose(item + 20, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active,
+                module_id: constants::CORE_MODULE,
+                source_id: FINDING,
+                value: ConcreteValue::String("mild".to_string()),
+                relationship_group: 1,
+                type_id: attr,
+                characteristic_type_id: char_type,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+        }
+        // Inactive typed refset row (SimpleMap) + active SimpleMap row.
+        b.add_simple_map_member(SimpleMapRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9501),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: false,
+                module_id: constants::CORE_MODULE,
+                refset_id: refset,
+                referenced_component_id: FINDING,
+            },
+            map_target: "I21".to_string(),
+        });
+        b.add_simple_map_member(SimpleMapRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9502),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: refset,
+                referenced_component_id: FINDING,
+            },
+            map_target: "J45".to_string(),
+        });
+        // Simple refset with an active and an inactive row on the same concept,
+        // plus a Language refset referencing a Description (non-Concept), so
+        // `member_row_matches` skips inactive rows when `states_active == false`
+        // and `^R * {{ M ... }}` skips non-concept referenced components.
+        let simple_rs = SctId::compose(9503, ComponentType::Concept, None).unwrap();
+        let desc_id = SctId::compose(9504, ComponentType::Description, None).unwrap();
+        b.add_concept(concept(simple_rs));
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9503),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: false,
+                module_id: constants::CORE_MODULE,
+                refset_id: simple_rs,
+                referenced_component_id: FINDING,
+            },
+        });
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9504),
+                effective_time: EffectiveTime::new_unchecked(20230101),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: simple_rs,
+                referenced_component_id: FINDING,
+            },
+        });
+        b.add_language_member(LanguageRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9505),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: constants::US_ENGLISH_LANGUAGE_REFSET,
+                referenced_component_id: desc_id,
+            },
+            acceptability_id: constants::PREFERRED,
+        });
+        let store = b.build();
+
+        assert!(eval(&format!("{FINDING} . {attr}"), &store).is_empty());
+        assert!(eval(&format!("{FINDING} : {attr} = {DISEASE}"), &store).is_empty());
+        assert!(eval(&format!("{DISEASE} : R {attr} = {FINDING}"), &store).is_empty());
+        assert!(eval(&format!("{FINDING} : {attr} = #5"), &store).is_empty());
+        assert!(eval(&format!("{FINDING} : {attr} = \"mild\""), &store).is_empty());
+        assert!(eval(&format!("{FINDING} : {{ {attr} = {DISEASE} }}"), &store).is_empty());
+        assert!(eval(&format!("{FINDING} : {{ {attr} = #5 }}"), &store).is_empty());
+        // Without `active` filter, inactive mapTarget "I21" is skipped; with `active = false`, it matches.
+        assert!(eval(
+            &format!("^ {refset} {{{{ M mapTarget = \"I21\" }}}}"),
+            &store
+        )
+        .is_empty());
+        assert_eq!(
+            eval(
+                &format!("^ {refset} {{{{ M active = false AND mapTarget = \"I21\" }}}}"),
+                &store
+            ),
+            HashSet::from([FINDING])
+        );
+        // Inactive SimpleRefsetMember dated 20240101 is skipped without `active` filter.
+        assert!(eval(
+            &format!("^ {simple_rs} {{{{ M effectiveTime = \"20240101\" }}}}"),
+            &store
+        )
+        .is_empty());
+        // `^R * {{ M ... }}` skips Language refsets referencing descriptions.
+        let r_wild = eval("^R * {{ M effectiveTime = \"20240101\" }}", &store);
+        assert!(r_wild.contains(&refset));
+        assert!(!r_wild.contains(&constants::US_ENGLISH_LANGUAGE_REFSET));
     }
 }

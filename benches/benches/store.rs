@@ -35,6 +35,7 @@ fn bench_store(c: &mut Criterion) {
                 builder.add_descriptions(release.descriptions);
                 builder.add_relationships(release.relationships);
                 builder.add_language_members(release.language_members);
+                builder.add_simple_members(release.simple_members);
                 builder
             },
             |builder| black_box(builder.build()),

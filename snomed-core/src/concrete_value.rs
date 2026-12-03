@@ -79,19 +79,15 @@ impl ConcreteValue {
 
 fn is_decimal_literal(s: &str) -> bool {
     let s = s.strip_prefix('-').unwrap_or(s);
-    if s.is_empty() {
-        return false;
-    }
-    let mut seen_dot = false;
-    let mut seen_digit = false;
-    for b in s.bytes() {
-        match b {
-            b'0'..=b'9' => seen_digit = true,
-            b'.' if !seen_dot => seen_dot = true,
-            _ => return false,
+    match s.split_once('.') {
+        Some((integer, fraction)) => {
+            !integer.is_empty()
+                && !fraction.is_empty()
+                && integer.bytes().all(|b| b.is_ascii_digit())
+                && fraction.bytes().all(|b| b.is_ascii_digit())
         }
+        None => !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()),
     }
-    seen_digit
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -138,6 +134,13 @@ mod tests {
             ConcreteValue::parse("#"),
             Err(ConcreteValueError::InvalidNumber("#".to_string()))
         );
+        for bad in ["#.5", "#5.", "#-.5", "#-5.", "#.", "#-", "#1.2x", "#1x.5"] {
+            assert_eq!(
+                ConcreteValue::parse(bad),
+                Err(ConcreteValueError::InvalidNumber(bad.to_string())),
+                "{bad}"
+            );
+        }
         assert_eq!(
             ConcreteValue::parse("\"unterminated"),
             Err(ConcreteValueError::UnterminatedString(

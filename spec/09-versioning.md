@@ -2,8 +2,11 @@
 
 ## effectiveTime
 
-`YYYYMMDD`, the date a version becomes effective. Ordering is lexicographic ==
-numeric == chronological, so a store may compare it as an integer. A component
+`YYYYMMDD`, the date a version becomes effective. The day must exist in
+the specified month. February has 29 days in leap years. A year divisible
+by four is a leap year unless it is a century year, in which case it must
+be divisible by 400. Lexicographic, numeric, and chronological ordering
+agree, so a store may compare dates as integers. A component
 row supersedes another row with the same id iff its `effectiveTime` is
 greater.
 

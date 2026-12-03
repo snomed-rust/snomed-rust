@@ -1,7 +1,5 @@
 //! `ValueSet/$expand` (Value Set Expansion), per `spec/11-fhir.md`.
 
-use std::collections::HashSet;
-
 use snomed_core::sctid::SctId;
 use snomed_store::SnapshotStore;
 
@@ -173,20 +171,19 @@ pub fn expand(
     options: &ExpandOptions,
 ) -> Result<Expansion, FhirError> {
     let value_set = parse_implicit_value_set(url)?;
-    let ids = evaluate(store, &value_set)?;
-
-    let mut sorted: Vec<SctId> = ids.into_iter().collect();
-    sorted.sort();
-
+    let mut filtered = candidate_ids(store, &value_set)?;
+    filtered.sort_unstable();
     let needle = options.filter.map(str::to_lowercase);
-    let filtered: Vec<SctId> = sorted
-        .into_iter()
-        .filter(|&id| !options.active_only || store.is_active(id))
-        .filter(|&id| match &needle {
-            Some(text) => matches_filter(store, id, text),
-            None => true,
-        })
-        .collect();
+    // Hierarchy, membership, and ECL queries can yield ids without a loaded
+    // concept row. Resolve them before counting or paging (spec/11 rule 6).
+    filtered.retain(|&id| {
+        store
+            .concept(id)
+            .is_some_and(|c| !options.active_only || c.active)
+            && needle
+                .as_ref()
+                .is_none_or(|text| matches_filter(store, id, text))
+    });
 
     let total = filtered.len();
     let offset = options.offset;
@@ -233,13 +230,16 @@ fn percent_decode(value: &str, url: &str) -> Result<String, FhirError> {
     let bytes = value.as_bytes();
     let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
     let mut i = 0;
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "RCA-EXC-2: i < bytes.len() <= isize::MAX, so i + 1 and i + 3 cannot overflow"
+    )]
     while i < bytes.len() {
         if bytes[i] != b'%' {
             out.push(bytes[i]);
             i += 1;
             continue;
         }
-        // `i < bytes.len() <= isize::MAX`, so `i + 1` and `i + 3` cannot overflow (RCA-EXC-2).
         let Some(&[hi, lo]) = bytes.get(i + 1..i + 3).and_then(<[u8]>::first_chunk::<2>) else {
             return Err(malformed());
         };
@@ -255,43 +255,19 @@ fn percent_decode(value: &str, url: &str) -> Result<String, FhirError> {
     String::from_utf8(out).map_err(|_| malformed())
 }
 
-fn evaluate(
+fn candidate_ids(
     store: &SnapshotStore,
     value_set: &ImplicitValueSet,
-) -> Result<HashSet<SctId>, FhirError> {
+) -> Result<Vec<SctId>, FhirError> {
     Ok(match value_set {
         ImplicitValueSet::AllConcepts => store.concepts().map(|c| c.id).collect(),
-        ImplicitValueSet::IsA(id) => {
-            // Reflexive: `id` itself only if it's actually a known
-            // concept — mirrors snomed-ecl's `<<` (DescendantOrSelfOf)
-            // exactly (spec/10, spec/11 rule 5: reuse SnapshotStore's
-            // existing hierarchy primitives, not a fresh traversal).
-            let mut result = store.descendants(*id);
-            if store.concept(*id).is_some() {
-                result.insert(*id);
-            }
-            result
-        }
-        // A refset may reference descriptions or other components; the store
-        // and ECL preserve those raw ids, but a FHIR `code` must be a concept
-        // code, so non-concepts are dropped here, before `total` and paging
-        // (spec/11 rule 6).
-        ImplicitValueSet::Refset(id) => store
-            .refset_members(*id)
-            .filter(|&member| store.concept(member).is_some())
-            .collect(),
+        ImplicitValueSet::IsA(id) => store.descendants(*id).into_iter().chain([*id]).collect(),
+        ImplicitValueSet::Refset(id) => store.refset_members(*id).collect(),
         ImplicitValueSet::Ecl(text) => {
             let expr = snomed_ecl::parse(text).map_err(|e| FhirError::InvalidEcl(e.to_string()))?;
-            let mut ids = snomed_ecl::evaluate(&expr, store);
-            ids.retain(|&member| store.concept(member).is_some());
-            ids
+            snomed_ecl::evaluate(&expr, store).into_iter().collect()
         }
-        // A refset id need not have a loaded concept row (its concept may
-        // live in a module that was not loaded); spec/11 rule 6 drops it.
-        ImplicitValueSet::AllRefsets => store
-            .refset_ids()
-            .filter(|&id| store.concept(id).is_some())
-            .collect(),
+        ImplicitValueSet::AllRefsets => store.refset_ids().collect(),
     })
 }
 
@@ -364,7 +340,12 @@ mod tests {
 
     fn is_a(item: u64, source: SctId, destination: SctId) -> Relationship {
         Relationship {
-            id: SctId::compose(1000 + item, ComponentType::Relationship, None).unwrap(),
+            id: SctId::compose(
+                1000_u64.checked_add(item).unwrap(),
+                ComponentType::Relationship,
+                None,
+            )
+            .unwrap(),
             effective_time: EffectiveTime::new_unchecked(20190731),
             active: true,
             module_id: constants::CORE_MODULE,
@@ -485,6 +466,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.total, 0);
+    }
+
+    #[test]
+    fn isa_pages_only_loaded_concepts_across_a_missing_intermediate() {
+        let mut builder = SnapshotStore::builder();
+        builder.add_concept(concept(ROOT, true));
+        builder.add_concept(concept(FINDING, false));
+        builder.add_relationship(is_a(1, DISEASE, ROOT));
+        builder.add_relationship(is_a(2, FINDING, DISEASE));
+        let store = builder.build();
+
+        let url = format!("{SNOMED_CT_SYSTEM}?fhir_vs=isa/{ROOT}");
+        let page = expand(
+            &store,
+            &url,
+            &ExpandOptions {
+                offset: 1,
+                count: Some(1),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(page.total, 2);
+        assert_eq!(page.contains.len(), 1);
+        assert_eq!(page.contains[0].code, FINDING);
+        assert!(page.contains[0].inactive);
     }
 
     #[test]
@@ -861,5 +868,33 @@ mod tests {
             expand(&store, url, &ExpandOptions::default()),
             Err(FhirError::UnsupportedValueSet(value)) if value == url
         ));
+    }
+
+    #[test]
+    fn text_filter_ignores_inactive_descriptions() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT, true));
+        b.add_description(Description {
+            id: SctId::compose(9801, ComponentType::Description, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20240101),
+            active: false,
+            module_id: constants::CORE_MODULE,
+            concept_id: ROOT,
+            language_code: "en".to_string(),
+            type_id: constants::SYNONYM,
+            term: "Retired match".to_string(),
+            case_significance_id: constants::CASE_INSENSITIVE,
+        });
+        let store = b.build();
+        let res = expand(
+            &store,
+            &format!("{SNOMED_CT_SYSTEM}?fhir_vs"),
+            &ExpandOptions {
+                filter: Some("retired"),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert!(res.contains.is_empty());
     }
 }

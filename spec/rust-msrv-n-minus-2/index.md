@@ -9,17 +9,17 @@ toolchain the code in this workspace may assume.
 
 ## The rule
 
-- Let `1.N.0` be the latest stable Rust release published by the Rust project.
-- The MSRV MUST be `1.(N-2).0`.
-- Code, tests, benchmarks, fuzz targets, and examples MUST compile with the
+- Let `1.N` be the latest stable Rust minor release published by the Rust project.
+- The MSRV MUST be `1.(N-2)`.
+- Workspace code, tests, benchmarks, and examples MUST compile with the
   MSRV toolchain. A language or standard-library feature stabilized after the
   MSRV MUST NOT be used.
-- Only the minor version is pinned. Patch releases of the MSRV minor version
-  (`1.(N-2).x`) are all acceptable; the recorded value uses `.0`.
+- Only the minor version is pinned (`"1.(N-2)"`, without `.0`). Patch releases
+  of the MSRV minor version (`1.(N-2).x`) are all acceptable.
 - Pre-release channels (beta, nightly) are never the MSRV and MUST NOT be
-  required by any workspace target, including the fuzz targets — see
-  [rust-fuzz.md](../rust-fuzz.md), which keeps the nightly-only fuzz crate outside
-  the workspace precisely so this rule holds.
+  required by any workspace target — see [rust-fuzz.md](../rust-fuzz.md), which
+  keeps the nightly-only fuzz crate outside the workspace precisely so this
+  rule holds.
 
 ## Where the MSRV is recorded
 
@@ -39,9 +39,9 @@ it from `[workspace.package]`; a member MUST NOT declare its own value.
 When a new stable Rust release `1.N` appears, the MSRV becomes `1.(N-2)`
 **in the same change** that observes the release:
 
-1. Set `rust-version` in the root `Cargo.toml` to `1.(N-2)`.
+1. Set `rust-version` in the root `Cargo.toml` (and `benches/Cargo.toml`) to `1.(N-2)`, and update `rust-toolchain.toml` when bumping the development toolchain.
 2. Set the pinned toolchain in the CI `msrv` job to the same value.
-3. Run `cargo +1.(N-2) check --all-targets --workspace` and fix anything that
+3. Run `bin/make-ci-minimum-supported-rust-version` (or `RUSTUP_TOOLCHAIN=1.(N-2) cargo check --all-targets --workspace`) and fix anything that
    the older toolchain rejects — the MSRV is a floor the code must meet, not a
    ceiling on what the code may need.
 

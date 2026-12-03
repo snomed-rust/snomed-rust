@@ -163,9 +163,10 @@ sct2_Relationship_Snapshot_INT_20190731.ndjson
 
 (Real output, verified against a tiny hand-written two-file Snapshot
 release.) Every exportable file under `<release-dir>` is converted and
-written as `<file-stem>.ndjson` flattened into `<output-dir>` (release file
-names are unique within one release view, so no collisions); `--full`
-switches to the Full view, same as `load`/`validate`. Content types with no
+written as `<file-stem>.ndjson` flattened into `<output-dir>`. If two
+exportable files share a stem, the command names both inputs and exits
+before writing any output files. `--full` switches to the Full view,
+as in `load` and `validate`. Content types with no
 exporter yet are skipped and reported by name, exactly like `load`'s
 `LoadReport`; malformed data inside a recognized file is a hard error, also
 like `load`. This mode is a thin wrapper around `snomed_store::
@@ -199,7 +200,9 @@ time in the first block are illustrative.) Checks referential integrity
 `destinationId`, resolve to a loaded concept) and IS-A acyclicity (no
 concept sits on a cycle in the active inferred `116680003 |is a|` graph —
 spec/07 rule 3). Findings are grouped by category, each listing the ids of
-the offending components. Refset `referencedComponentId` dangling checks
+the offending components. Concrete-value relationships contribute a
+source reference. A release with missing concept rows still reports the
+offending relationship and description ids. Refset `referencedComponentId` dangling checks
 are out of scope for now — see `snomed-store/README.md`.
 
 ### `classify`

@@ -114,8 +114,24 @@ impl Parser {
                 pos: self.peek().pos,
             });
         }
-        self.depth += 1;
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: self.depth < MAX_NESTING_DEPTH = 100 checked above"
+        )]
+        {
+            self.depth += 1;
+        }
         Ok(())
+    }
+
+    fn exit_nesting(&mut self) {
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: exit_nesting is only called after a matching enter_nesting"
+        )]
+        {
+            self.depth -= 1;
+        }
     }
 
     /// Returns the current token and pulls the next one into place.
@@ -185,15 +201,32 @@ impl Parser {
         // falls out here as a leftover `AND` for `expect_eof` to name.
         if matches!(self.peek().kind, TokenKind::Dot) {
             let mut expr = first;
-            while matches!(self.peek().kind, TokenKind::Dot) {
-                self.advance()?;
-                let attribute = self.parse_sub_expression_constraint()?;
-                expr = ExpressionConstraint::Dotted {
-                    focus: Box::new(expr),
-                    attribute: Box::new(attribute),
-                };
-            }
-            return Ok(expr);
+            let saved_depth = self.depth;
+            let result = (|| {
+                while matches!(self.peek().kind, TokenKind::Dot) {
+                    // `parse_expression_constraint` only reaches this loop
+                    // after `first` succeeded at `self.depth + 1 <= MAX_NESTING_DEPTH`,
+                    // so `self.depth < MAX_NESTING_DEPTH` here and the
+                    // `parse_sub_expression_constraint()` call below enforces
+                    // the cap on every hop (spec/10 rule 19).
+                    #[expect(
+                        clippy::arithmetic_side_effects,
+                        reason = "RCA-EXC-2: self.depth < MAX_NESTING_DEPTH = 100 here"
+                    )]
+                    {
+                        self.depth += 1;
+                    }
+                    self.advance()?;
+                    let attribute = self.parse_sub_expression_constraint()?;
+                    expr = ExpressionConstraint::Dotted {
+                        focus: Box::new(expr),
+                        attribute: Box::new(attribute),
+                    };
+                }
+                Ok(expr)
+            })();
+            self.depth = saved_depth;
+            return result;
         }
 
         match &self.peek().kind {
@@ -270,41 +303,57 @@ impl Parser {
     fn parse_sub_expression_constraint(&mut self) -> Result<ExpressionConstraint, EclError> {
         self.enter_nesting()?;
         let result = self.parse_sub_expression_constraint_inner();
-        self.depth -= 1;
+        self.exit_nesting();
         result
     }
 
     fn parse_sub_expression_constraint_inner(&mut self) -> Result<ExpressionConstraint, EclError> {
-        let mut expr = self.parse_operated_focus()?;
-        // `*(ws (descriptionFilterConstraint / conceptFilterConstraint))`
-        // — filters apply to the focus concept itself, before any `:`
-        // refinement wraps the result (they're part of
-        // subExpressionConstraint, not eclRefinement).
-        while matches!(self.peek().kind, TokenKind::LBrace2) {
-            expr = self.parse_filter_constraint(expr)?;
-        }
-        if matches!(self.peek().kind, TokenKind::Colon) {
-            self.advance()?;
-            let refinement = self.parse_refinement()?;
-            return Ok(ExpressionConstraint::Refined {
-                focus: Box::new(expr),
-                refinement,
-            });
-        }
-        Ok(expr)
+        let (expr, allow_member_filter) = self.parse_operated_focus()?;
+        self.parse_sub_expression_constraint_tail(expr, allow_member_filter)
+    }
+
+    fn parse_sub_expression_constraint_tail(
+        &mut self,
+        mut expr: ExpressionConstraint,
+        allow_member_filter: bool,
+    ) -> Result<ExpressionConstraint, EclError> {
+        let saved_depth = self.depth;
+        let result = (|| {
+            // `*(ws (descriptionFilterConstraint / conceptFilterConstraint))`
+            // — filters apply to the focus concept itself, before any `:`
+            // refinement wraps the result (they're part of
+            // subExpressionConstraint, not eclRefinement).
+            while matches!(self.peek().kind, TokenKind::LBrace2) {
+                self.enter_nesting()?;
+                expr = self.parse_filter_constraint(expr, allow_member_filter)?;
+            }
+            if matches!(self.peek().kind, TokenKind::Colon) {
+                self.advance()?;
+                let refinement = self.parse_refinement()?;
+                return Ok(ExpressionConstraint::Refined {
+                    focus: Box::new(expr),
+                    refinement,
+                });
+            }
+            Ok(expr)
+        })();
+        self.depth = saved_depth;
+        result
     }
 
     /// `[constraintOperator ws] [refsetOperator ws] (eclFocusConcept /
     /// "(" ws expressionConstraint ws ")")` — the head of a
     /// `subExpressionConstraint`, before any trailing filters or
-    /// refinement.
+    /// refinement. Returns `(expr, allow_member_filter)`, where
+    /// `allow_member_filter` is `true` only when the focus was an
+    /// unparenthesized `^`/`^R` expression (spec/10 rule 18).
     ///
     /// The constraint operator is parsed *first* and applied to whatever
     /// follows, which is the official grammar's own order and the reason
     /// `< ^ X` means "the descendants of the members of X" rather than
     /// "the members of the descendants of X" — the latter is spelled
     /// `^ ( < X )` (spec/10 rule 16).
-    fn parse_operated_focus(&mut self) -> Result<ExpressionConstraint, EclError> {
+    fn parse_operated_focus(&mut self) -> Result<(ExpressionConstraint, bool), EclError> {
         let op = self.parse_optional_constraint_operator()?;
 
         // `refsetOperator = memberOf / refsetContainingAny`. `^R` lexes as
@@ -321,29 +370,30 @@ impl Parser {
             } else {
                 ExpressionConstraint::MemberOf { refsets: operand }
             };
-            return Ok(Self::apply_operator(op, expr));
+            return Ok((Self::apply_operator(op, expr), true));
         }
         if matches!(self.peek().kind, TokenKind::LParen) {
             self.advance()?;
             let inner = self.parse_parenthesized_expression_constraint_tail()?;
-            return Ok(Self::apply_operator(op, inner));
+            return Ok((Self::apply_operator(op, inner), false));
         }
-        match op {
+        let expr = match op {
             // A hierarchy operator on a plain focus has its canonical,
             // compact representation inside `Simple`; wrapping it in
             // `Operated` as well would apply the operator twice.
             ConstraintOperator::Hierarchy(op) => {
-                Ok(ExpressionConstraint::Simple(self.parse_focus_concept(op)?))
+                ExpressionConstraint::Simple(self.parse_focus_concept(op)?)
             }
-            ConstraintOperator::None => Ok(ExpressionConstraint::Simple(
-                self.parse_focus_concept(HierarchyOp::SelfOnly)?,
-            )),
+            ConstraintOperator::None => {
+                ExpressionConstraint::Simple(self.parse_focus_concept(HierarchyOp::SelfOnly)?)
+            }
             ConstraintOperator::Top | ConstraintOperator::Bottom => {
                 let inner =
                     ExpressionConstraint::Simple(self.parse_focus_concept(HierarchyOp::SelfOnly)?);
-                Ok(Self::apply_operator(op, inner))
+                Self::apply_operator(op, inner)
             }
-        }
+        };
+        Ok((expr, false))
     }
 
     /// Wraps `inner` in the constraint operator, if there was one.
@@ -401,6 +451,7 @@ impl Parser {
     fn parse_filter_constraint(
         &mut self,
         inner: ExpressionConstraint,
+        allow_member_filter: bool,
     ) -> Result<ExpressionConstraint, EclError> {
         let brace_pos = self.peek().pos;
         self.advance()?; // consume `{{`
@@ -430,7 +481,7 @@ impl Parser {
                 let filters = self.parse_member_filter_list()?;
                 self.expect(TokenKind::RBrace, "`}`")?;
                 self.expect(TokenKind::RBrace, "`}`")?;
-                Self::apply_member_filter(inner, filters, brace_pos)
+                Self::apply_member_filter(inner, filters, brace_pos, allow_member_filter)
             }
             // No marker: the grammar's `descriptionFilterConstraint` has
             // an *optional* `D`, so an unmarked block is a description
@@ -460,13 +511,13 @@ impl Parser {
             "HISTORY-MAX" => HistorySupplement::Maximum,
             "HISTORY" if matches!(self.peek().kind, TokenKind::LParen) => {
                 self.advance()?;
-                if matches!(self.peek().kind, TokenKind::Star) {
-                    self.advance()?;
-                    self.expect(TokenKind::RParen, "`)`")?;
-                    HistorySupplement::Maximum
-                } else {
-                    let refsets = self.parse_parenthesized_expression_constraint_tail()?;
-                    HistorySupplement::Refsets(Box::new(refsets))
+                let refsets = self.parse_parenthesized_expression_constraint_tail()?;
+                match refsets {
+                    ExpressionConstraint::Simple(SimpleExpressionConstraint {
+                        op: HierarchyOp::SelfOnly,
+                        focus: FocusConcept::Wildcard,
+                    }) => HistorySupplement::Maximum,
+                    other => HistorySupplement::Refsets(Box::new(other)),
                 }
             }
             "HISTORY" => HistorySupplement::Maximum,
@@ -514,6 +565,7 @@ impl Parser {
         mut inner: ExpressionConstraint,
         filters: Vec<MemberFilterKind>,
         brace_pos: usize,
+        allow_member_filter: bool,
     ) -> Result<ExpressionConstraint, EclError> {
         enum Wrapper {
             Operated(HierarchyOp),
@@ -540,39 +592,44 @@ impl Parser {
             }
         }
 
-        let mut filtered = match inner {
-            ExpressionConstraint::MemberOf { refsets } => {
-                Ok(ExpressionConstraint::MemberFilter { refsets, filters })
-            }
-            ExpressionConstraint::MemberFilter {
-                refsets,
-                filters: mut existing,
-            } => {
-                existing.extend(filters);
-                Ok(ExpressionConstraint::MemberFilter {
+        let filtered = if allow_member_filter {
+            match inner {
+                ExpressionConstraint::MemberOf { refsets } => {
+                    Some(ExpressionConstraint::MemberFilter { refsets, filters })
+                }
+                ExpressionConstraint::MemberFilter {
                     refsets,
-                    filters: existing,
-                })
-            }
-            ExpressionConstraint::RefsetContaining { concepts } => {
-                Ok(ExpressionConstraint::RefsetContainingFilter { concepts, filters })
-            }
-            ExpressionConstraint::RefsetContainingFilter {
-                concepts,
-                filters: mut existing,
-            } => {
-                existing.extend(filters);
-                Ok(ExpressionConstraint::RefsetContainingFilter {
+                    filters: mut existing,
+                } => {
+                    existing.extend(filters);
+                    Some(ExpressionConstraint::MemberFilter {
+                        refsets,
+                        filters: existing,
+                    })
+                }
+                ExpressionConstraint::RefsetContaining { concepts } => {
+                    Some(ExpressionConstraint::RefsetContainingFilter { concepts, filters })
+                }
+                ExpressionConstraint::RefsetContainingFilter {
                     concepts,
-                    filters: existing,
-                })
+                    filters: mut existing,
+                } => {
+                    existing.extend(filters);
+                    Some(ExpressionConstraint::RefsetContainingFilter {
+                        concepts,
+                        filters: existing,
+                    })
+                }
+                _ => None,
             }
-            _ => Err(EclError::UnexpectedToken {
-                pos: brace_pos,
-                found: "`{{ M`".to_string(),
-                expected: "`{{ M ... }}` directly after `^` or `^R`, per spec/10 rule 18",
-            }),
-        }?;
+        } else {
+            None
+        };
+        let mut filtered = filtered.ok_or_else(|| EclError::UnexpectedToken {
+            pos: brace_pos,
+            found: "`{{ M`".to_string(),
+            expected: "`{{ M ... }}` directly after `^` or `^R`, per spec/10 rule 18",
+        })?;
 
         for wrapper in wrappers.into_iter().rev() {
             filtered = match wrapper {
@@ -1184,7 +1241,7 @@ impl Parser {
                 let tok = self.peek().clone();
                 Err(Self::unexpected(
                     &tok,
-                    "`term`, `type`, `typeId`, or `active`",
+                    "`term`, `type`, `typeId`, `language`, `dialect`, `dialectId`, `active`, `moduleId`, or `effectiveTime`",
                 ))
             }
         }
@@ -1237,11 +1294,11 @@ impl Parser {
                 acceptability,
             });
         }
-        self.expect(TokenKind::RParen, "`)`")?;
         if dialects.is_empty() {
             let tok = self.peek().clone();
             return Err(Self::unexpected(&tok, "a dialect concept reference"));
         }
+        self.expect(TokenKind::RParen, "`)`")?;
         Ok(dialects)
     }
 
@@ -1280,11 +1337,11 @@ impl Parser {
             dialect.acceptability = self.parse_acceptability_set()?;
             dialects.push(dialect);
         }
-        self.expect(TokenKind::RParen, "`)`")?;
         if dialects.is_empty() {
             let token = self.peek().clone();
             return Err(Self::unexpected(&token, "a dialect alias"));
         }
+        self.expect(TokenKind::RParen, "`)`")?;
         Ok(dialects)
     }
 
@@ -1324,7 +1381,6 @@ impl Parser {
                 }
             }
         }
-        self.expect(TokenKind::RParen, "`)`")?;
         if values.is_empty() {
             // `dialectId = X ()` says nothing; the grammar requires at
             // least one token, and silently reading it as "any" would
@@ -1335,6 +1391,7 @@ impl Parser {
                 "`preferred`, `acceptable`, or an acceptability concept reference",
             ));
         }
+        self.expect(TokenKind::RParen, "`)`")?;
         Ok(values)
     }
 
@@ -1470,7 +1527,10 @@ impl Parser {
             }
             _ => {
                 let tok = self.peek().clone();
-                Err(Self::unexpected(&tok, "a supported concept filter (`active`, `definitionStatus`, `moduleId`, `effectiveTime`)"))
+                Err(Self::unexpected(
+                    &tok,
+                    "a supported concept filter (`active`, `definitionStatus`, `definitionStatusId`, `moduleId`, `effectiveTime`)",
+                ))
             }
         }
     }
@@ -1665,7 +1725,7 @@ impl Parser {
     fn parse_sub_refinement(&mut self) -> Result<RefinementConstraint, EclError> {
         self.enter_nesting()?;
         let result = self.parse_sub_refinement_inner();
-        self.depth -= 1;
+        self.exit_nesting();
         result
     }
 
@@ -1684,8 +1744,8 @@ impl Parser {
             let attributes = self.parse_attribute_set()?;
             self.expect(TokenKind::RBrace, "`}`")?;
             return Ok(RefinementConstraint::Group(AttributeGroup {
-                // RCA-IN-3: absent only; ECL grammar default cardinality when none is written (ast::Cardinality).
-                cardinality: cardinality.unwrap_or_default(),
+                // RCA-IN-3: absent only; ECL grammar default cardinality `[1..*]` when none is written (spec/10 rule 7).
+                cardinality: cardinality.unwrap_or(Cardinality { min: 1, max: None }),
                 attributes: Box::new(attributes),
             }));
         }
@@ -1730,7 +1790,7 @@ impl Parser {
     fn parse_sub_attribute_set(&mut self) -> Result<RefinementConstraint, EclError> {
         self.enter_nesting()?;
         let result = self.parse_sub_attribute_set_inner();
-        self.depth -= 1;
+        self.exit_nesting();
         result
     }
 
@@ -1802,12 +1862,14 @@ impl Parser {
         &mut self,
         cardinality: Option<Cardinality>,
     ) -> Result<AttributeConstraint, EclError> {
-        let reverse = if matches!(self.peek().kind, TokenKind::ReverseFlag) {
+        let reverse_pos = if matches!(self.peek().kind, TokenKind::ReverseFlag) {
+            let pos = self.peek().pos;
             self.advance()?;
-            true
+            Some(pos)
         } else {
-            false
+            None
         };
+        let reverse = reverse_pos.is_some();
         // `eclAttributeName = subExpressionConstraint` per the official
         // grammar — any hierarchy expression, not just a plain concept
         // reference (spec/10). Reuses the same parser entry point a
@@ -1816,22 +1878,24 @@ impl Parser {
         // name.
         let attribute = self.parse_sub_expression_constraint()?;
         let comparison = self.parse_attribute_comparison()?;
-        if reverse && !matches!(comparison, AttributeComparison::Expression { .. }) {
-            // Grammatically legal (reverseFlag precedes the whole
-            // comparison choice, not just the expression form) but
-            // semantically empty: a concrete value has no "other
-            // concept" for R to reverse the source/destination roles
-            // of. Rejected explicitly rather than silently evaluating
-            // to an empty/wrong result.
-            return Err(EclError::NotYetImplemented {
-                pos: self.peek().pos,
-                feature: "`R` combined with a numeric or string concrete value comparison",
-            });
+        if let Some(pos) = reverse_pos {
+            if !matches!(comparison, AttributeComparison::Expression { .. }) {
+                // Grammatically legal (reverseFlag precedes the whole
+                // comparison choice, not just the expression form) but
+                // semantically empty: a concrete value has no "other
+                // concept" for R to reverse the source/destination roles
+                // of. Rejected explicitly rather than silently evaluating
+                // to an empty/wrong result.
+                return Err(EclError::NotYetImplemented {
+                    pos,
+                    feature: "`R` combined with a numeric or string concrete value comparison",
+                });
+            }
         }
         Ok(AttributeConstraint {
             attribute: Box::new(attribute),
-            // RCA-IN-3: absent only; ECL grammar default cardinality when none is written (ast::Cardinality).
-            cardinality: cardinality.unwrap_or_default(),
+            // RCA-IN-3: absent only; ECL grammar default cardinality `[1..*]` when none is written (spec/10 rule 7).
+            cardinality: cardinality.unwrap_or(Cardinality { min: 1, max: None }),
             reverse,
             comparison,
         })
@@ -1894,6 +1958,7 @@ impl Parser {
                             Ok(AttributeComparison::String { negated, values })
                         } else {
                             let value = self.parse_parenthesized_expression_constraint_tail()?;
+                            let value = self.parse_sub_expression_constraint_tail(value, false)?;
                             Ok(AttributeComparison::Expression {
                                 negated,
                                 value: Box::new(value),
@@ -3395,7 +3460,7 @@ mod tests {
     /// recursing until the call stack is exhausted (spec/10 rule 19).
     #[test]
     fn rejects_expression_nesting_beyond_the_limit() {
-        let n = MAX_NESTING_DEPTH as usize + 1;
+        let n = usize::try_from(MAX_NESTING_DEPTH).unwrap() + 1;
         let expr = format!("{}404684003{}", "(".repeat(n), ")".repeat(n));
         let err = parse(&expr).unwrap_err();
         assert!(
@@ -3408,7 +3473,7 @@ mod tests {
     /// *beyond* [`MAX_NESTING_DEPTH`], not at it.
     #[test]
     fn parses_expression_nesting_at_the_limit() {
-        let n = MAX_NESTING_DEPTH as usize - 1;
+        let n = usize::try_from(MAX_NESTING_DEPTH).unwrap() - 1;
         let expr = format!("{}404684003{}", "(".repeat(n), ")".repeat(n));
         assert!(parse(&expr).is_ok());
     }
@@ -3418,7 +3483,7 @@ mod tests {
     /// doesn't go through [`Parser::parse_sub_expression_constraint`].
     #[test]
     fn rejects_refinement_nesting_beyond_the_limit() {
-        let n = MAX_NESTING_DEPTH as usize + 1;
+        let n = usize::try_from(MAX_NESTING_DEPTH).unwrap() + 1;
         let expr = format!("404684003: {}116676008 = 1{}", "(".repeat(n), ")".repeat(n));
         let err = parse(&expr).unwrap_err();
         assert!(
@@ -3431,7 +3496,7 @@ mod tests {
     /// eclAttributeSet ")"` alternative), the third recursive path.
     #[test]
     fn rejects_attribute_set_nesting_beyond_the_limit() {
-        let n = MAX_NESTING_DEPTH as usize + 1;
+        let n = usize::try_from(MAX_NESTING_DEPTH).unwrap() + 1;
         let expr = format!(
             "404684003: {{ {}116676008 = 1{} }}",
             "(".repeat(n),
@@ -3895,6 +3960,13 @@ mod tests {
         assert!(matches!(
             parse("404684003 {{ C effectiveTime = \"20191331\" }}"),
             Err(EclError::InvalidEffectiveTime { .. })
+        ));
+        assert!(matches!(
+            parse("404684003 {{ C effectiveTime = \"21000229\" }}"),
+            Err(EclError::InvalidEffectiveTime {
+                source: snomed_core::EffectiveTimeError::Range,
+                ..
+            })
         ));
     }
 
@@ -4874,12 +4946,12 @@ mod tests {
         }
 
         let operated_plain_focus = parse("< 404684003").unwrap();
-        assert!(Parser::apply_member_filter(operated_plain_focus, Vec::new(), 0).is_err());
+        assert!(Parser::apply_member_filter(operated_plain_focus, Vec::new(), 0, true).is_err());
         for wrapped in [
             ExpressionConstraint::Top(Box::new(parse("404684003").unwrap())),
             ExpressionConstraint::Bottom(Box::new(parse("404684003").unwrap())),
         ] {
-            assert!(Parser::apply_member_filter(wrapped, Vec::new(), 0).is_err());
+            assert!(Parser::apply_member_filter(wrapped, Vec::new(), 0, true).is_err());
         }
 
         for input in [
@@ -4894,6 +4966,63 @@ mod tests {
             assert!(
                 parser(input).parse_sub_attribute_set().is_err(),
                 "`{input}`"
+            );
+        }
+    }
+
+    #[test]
+    fn iterative_dotted_and_filter_chains_respect_nesting_limit() {
+        let limit = usize::try_from(MAX_NESTING_DEPTH).unwrap();
+        let dotted = format!("138875005{}", " . 138875005".repeat(limit));
+        assert!(matches!(
+            parse(&dotted),
+            Err(EclError::MaxNestingDepthExceeded { .. })
+        ));
+
+        let filtered = format!("138875005{}", " {{ C active = true }}".repeat(limit));
+        assert!(matches!(
+            parse(&filtered),
+            Err(EclError::MaxNestingDepthExceeded { .. })
+        ));
+    }
+
+    #[test]
+    fn parenthesized_attribute_value_accepts_trailing_filters_and_refinements() {
+        assert!(parse("<< 404684003 : 363698007 = (<< 123037004) {{ C active = true }}").is_ok());
+        assert!(
+            parse("<< 404684003 : 363698007 = (<< 123037004 OR << 91723000) {{ + HISTORY }}")
+                .is_ok()
+        );
+        assert!(parse("<< 404684003 : 363698007 = (<< 123037004) : 272741003 = 7771000").is_ok());
+        assert!(matches!(
+            parse("<< 404684003 : 363698007 = (<< 123037004) {{ M active = true }}"),
+            Err(EclError::UnexpectedToken { .. })
+        ));
+    }
+
+    #[test]
+    fn history_custom_refsets_accept_wildcard_expressions() {
+        let parsed = parse("138875005 {{ + HISTORY (* MINUS 900000000000527005) }}").unwrap();
+        assert!(matches!(
+            parsed,
+            ExpressionConstraint::History {
+                supplement: HistorySupplement::Refsets(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn member_filter_rejected_after_parenthesized_refset_expressions() {
+        for bad in [
+            "(^ 447562003) {{ M active = true }}",
+            "(< ^ 447562003) {{ M active = true }}",
+            "< (^ 447562003) {{ M active = true }}",
+            "(^R 447562003) {{ M active = true }}",
+        ] {
+            assert!(
+                matches!(parse(bad), Err(EclError::UnexpectedToken { .. })),
+                "`{bad}` must fail per spec/10 rule 18"
             );
         }
     }

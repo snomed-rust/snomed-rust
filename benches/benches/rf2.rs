@@ -18,7 +18,12 @@ const ROWS: u64 = 20_000;
 
 fn count_rows<T: Rf2Record>(text: &str) -> usize {
     let reader = Rf2Reader::<_, T>::new(text.as_bytes()).expect("valid header");
-    reader.filter(|row| row.is_ok()).count()
+    let mut count = 0;
+    for row in reader {
+        row.expect("valid synthetic RF2 row");
+        count += 1;
+    }
+    count
 }
 
 fn bench_rf2(c: &mut Criterion) {

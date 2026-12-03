@@ -1,6 +1,8 @@
 //! `CodeSystem/$lookup` (Concept Look Up & Decomposition), per
 //! `spec/11-fhir.md`.
 
+use std::collections::HashSet;
+
 use snomed_classify::{NecessaryNormalForm, NecessaryNormalFormReport};
 use snomed_core::concrete_value::ConcreteValue;
 use snomed_core::constants;
@@ -167,10 +169,9 @@ pub fn lookup(
 
     let display = display_for(store, language_refset, code);
 
-    let definition = store
-        .descriptions_of(code)
-        .find(|d| d.active && d.type_id == constants::TEXT_DEFINITION)
-        .map(|d| d.term.clone());
+    let definition =
+        preferred_description_by_type(store, language_refset, code, constants::TEXT_DEFINITION)
+            .map(|d| d.term.clone());
 
     let designation = designations_for(store, language_refset, code);
 
@@ -184,7 +185,11 @@ pub fn lookup(
     // relationship, and a concept that simply lacks the attribute yields
     // none (a legitimate absence, like `display: None` — not an error).
     let mut property = Vec::with_capacity(requested.len());
+    let mut seen_properties = HashSet::with_capacity(requested.len());
     for &name in requested {
+        if !seen_properties.insert(name) {
+            continue;
+        }
         match name {
             "inactive" => property.push(LookupProperty::Inactive(!concept.active)),
             "moduleId" => property.push(LookupProperty::ModuleId(concept.module_id)),
@@ -222,7 +227,11 @@ pub fn lookup(
             // compute, rejected by name as ever (spec/11 rule 4).
             other => {
                 let type_id = SctId::parse(other)
-                    .map_err(|_| FhirError::UnsupportedProperty(other.to_string()))?;
+                    .ok()
+                    .filter(|id| {
+                        id.component_type() == Some(snomed_core::sctid::ComponentType::Concept)
+                    })
+                    .ok_or_else(|| FhirError::UnsupportedProperty(other.to_string()))?;
                 property.extend(concept_model_attributes(store, code, type_id));
             }
         }
@@ -264,10 +273,9 @@ fn concept_model_attributes(
         .map(|value| LookupProperty::ConceptModelAttribute { type_id, value })
         .collect();
 
-    // Concrete values keep the store's (id-ordered) sequence: `ConcreteValue`
-    // is deliberately not `Ord` — it preserves the literal's text, and
-    // ordering "500" against "1000" would have to pick number-or-string
-    // semantics the RF2 column doesn't declare.
+    // Concrete values keep the store's (id-ordered) sequence rather than
+    // lexicographical `ConcreteValue` order so numeric literals like "500"
+    // and "1000" stay in deterministic RF2 relationship-id order.
     let mut seen: Vec<&ConcreteValue> = Vec::new();
     for row in store.relationship_concrete_values_of(concept) {
         if row.active && row.is_inferred() && row.type_id == type_id && !seen.contains(&&row.value)
@@ -303,9 +311,42 @@ fn normal_form_property(
     Ok(normal_form::render(store, language_refset, nnf, terse))
 }
 
+/// Picks the best active description of `type_id` for `concept_id`: when
+/// `language_refset` is given, prefers a description marked `PREFERRED` in
+/// that refset, then `ACCEPTABLE`, then falls back to the first active
+/// description of that type (lowest description ID).
+fn preferred_description_by_type(
+    store: &SnapshotStore,
+    language_refset: Option<SctId>,
+    concept_id: SctId,
+    type_id: SctId,
+) -> Option<&snomed_core::components::Description> {
+    let mut first = None;
+    let mut acceptable = None;
+    for d in store
+        .descriptions_of(concept_id)
+        .filter(|d| d.active && d.type_id == type_id)
+    {
+        if first.is_none() {
+            first = Some(d);
+        }
+        if let Some(refset) = language_refset {
+            match store.acceptability(refset, d.id) {
+                Some(id) if id == constants::PREFERRED => return Some(d),
+                Some(id) if id == constants::ACCEPTABLE && acceptable.is_none() => {
+                    acceptable = Some(d);
+                }
+                _ => {}
+            }
+        }
+    }
+    acceptable.or(first)
+}
+
 /// The preferred term in `language_refset` if one was given and found,
-/// else the active FSN, else `None`. Shared by `lookup`'s `display` and
-/// `expand`'s per-`contains`-entry display (spec/11).
+/// else the active FSN (preferring `language_refset` when provided), else
+/// `None`. Shared by `lookup`'s `display` and `expand`'s per-`contains`-entry
+/// display (spec/11).
 pub(crate) fn display_for(
     store: &SnapshotStore,
     language_refset: Option<SctId>,
@@ -313,7 +354,14 @@ pub(crate) fn display_for(
 ) -> Option<String> {
     language_refset
         .and_then(|refset| store.preferred_term(concept_id, refset))
-        .or_else(|| store.fsn(concept_id))
+        .or_else(|| {
+            preferred_description_by_type(
+                store,
+                language_refset,
+                concept_id,
+                constants::FULLY_SPECIFIED_NAME,
+            )
+        })
         .map(|d| d.term.clone())
 }
 
@@ -328,7 +376,7 @@ pub(crate) fn designations_for(
 ) -> Vec<Designation> {
     store
         .descriptions_of(concept_id)
-        .filter(|d| d.active && d.type_id != constants::TEXT_DEFINITION)
+        .filter(|d| d.active && (d.is_fsn() || d.is_synonym()))
         .map(|d| Designation {
             language_code: d.language_code.clone(),
             value: d.term.clone(),
@@ -430,6 +478,16 @@ mod tests {
         b.add_description(fsn);
         b.add_description(syn);
         b.add_description(def);
+        let custom_type = SctId::compose(7001, ComponentType::Concept, None).unwrap();
+        b.add_description(description(
+            2004,
+            FINDING,
+            custom_type,
+            "Custom description",
+        ));
+        let mut retired = description(2005, FINDING, constants::SYNONYM, "Retired synonym");
+        retired.active = false;
+        b.add_description(retired);
         b.build()
     }
 
@@ -485,7 +543,7 @@ mod tests {
     }
 
     #[test]
-    fn designation_excludes_text_definition_and_marks_acceptability() {
+    fn lookup_and_expand_return_only_active_fsn_and_synonym_designations() {
         let store = fixture();
         let result = lookup(
             &store,
@@ -510,6 +568,19 @@ mod tests {
             .find(|d| d.value.starts_with("SNOMED CT Concept ("))
             .unwrap();
         assert_eq!(fsn.use_, DesignationUse::Unspecified);
+
+        let expansion = crate::expand(
+            &store,
+            &format!("{SNOMED_CT_SYSTEM}?fhir_vs"),
+            &crate::ExpandOptions {
+                include_designations: true,
+                language_refset: Some(constants::US_ENGLISH_LANGUAGE_REFSET),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(expansion.contains.len(), 1);
+        assert_eq!(expansion.contains[0].designation, result.designation);
     }
 
     #[test]
@@ -908,5 +979,270 @@ mod tests {
             err,
             FhirError::UnsupportedProperty("definitionStatus".to_string())
         );
+
+        // A valid SCTID from a non-concept partition (e.g. description) is
+        // not a concept model attribute type and is rejected as unsupported.
+        let desc_id = SctId::compose(4001, ComponentType::Description, None)
+            .unwrap()
+            .to_string();
+        let err = lookup(
+            &store,
+            SNOMED_CT_SYSTEM,
+            FINDING,
+            None,
+            None,
+            &[&desc_id],
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(err, FhirError::UnsupportedProperty(desc_id));
+    }
+
+    #[test]
+    fn multilingual_definition_and_fsn_fallback_prefer_requested_language_refset() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(FINDING, true));
+        // Lower IDs in French; higher IDs in US English.
+        let fr_fsn = SctId::compose(1001, ComponentType::Description, None).unwrap();
+        let en_fsn = SctId::compose(1002, ComponentType::Description, None).unwrap();
+        let fr_def = SctId::compose(1003, ComponentType::Description, None).unwrap();
+        let en_def_acc = SctId::compose(1004, ComponentType::Description, None).unwrap();
+        let en_def_pref = SctId::compose(1005, ComponentType::Description, None).unwrap();
+        let add_desc = |b: &mut snomed_store::SnapshotStoreBuilder,
+                        id: SctId,
+                        lang: &str,
+                        type_id: SctId,
+                        term: &str| {
+            b.add_description(Description {
+                id,
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                concept_id: FINDING,
+                language_code: lang.to_string(),
+                type_id,
+                term: term.to_string(),
+                case_significance_id: constants::CASE_INSENSITIVE,
+            });
+        };
+        add_desc(
+            &mut b,
+            fr_fsn,
+            "fr",
+            constants::FULLY_SPECIFIED_NAME,
+            "Résultat clinique (résultat)",
+        );
+        add_desc(
+            &mut b,
+            en_fsn,
+            "en",
+            constants::FULLY_SPECIFIED_NAME,
+            "Clinical finding (finding)",
+        );
+        add_desc(
+            &mut b,
+            fr_def,
+            "fr",
+            constants::TEXT_DEFINITION,
+            "Définition FR",
+        );
+        add_desc(
+            &mut b,
+            en_def_acc,
+            "en",
+            constants::TEXT_DEFINITION,
+            "Acceptable EN definition",
+        );
+        add_desc(
+            &mut b,
+            en_def_pref,
+            "en",
+            constants::TEXT_DEFINITION,
+            "Preferred EN definition",
+        );
+        let add_lang = |b: &mut snomed_store::SnapshotStoreBuilder,
+                        uuid: u128,
+                        desc_id: SctId,
+                        acceptability_id: SctId| {
+            b.add_language_member(LanguageRefsetMember {
+                core: RefsetMemberCore {
+                    id: MemberId::from_u128(uuid),
+                    effective_time: EffectiveTime::new_unchecked(20240101),
+                    active: true,
+                    module_id: constants::CORE_MODULE,
+                    refset_id: constants::US_ENGLISH_LANGUAGE_REFSET,
+                    referenced_component_id: desc_id,
+                },
+                acceptability_id,
+            });
+        };
+        add_lang(&mut b, 1, en_fsn, constants::ACCEPTABLE);
+        add_lang(&mut b, 2, en_def_acc, constants::ACCEPTABLE);
+        add_lang(&mut b, 3, en_def_pref, constants::PREFERRED);
+        let store = b.build();
+
+        let res = lookup(
+            &store,
+            SNOMED_CT_SYSTEM,
+            FINDING,
+            None,
+            Some(constants::US_ENGLISH_LANGUAGE_REFSET),
+            &[],
+            None,
+        )
+        .unwrap();
+        assert_eq!(res.display.as_deref(), Some("Clinical finding (finding)"));
+        assert_eq!(res.definition.as_deref(), Some("Preferred EN definition"));
+    }
+
+    #[test]
+    fn duplicate_requested_properties_are_emitted_once() {
+        let store = fixture();
+        let res = lookup(
+            &store,
+            SNOMED_CT_SYSTEM,
+            FINDING,
+            None,
+            None,
+            &["inactive", "moduleId", "inactive", "moduleId"],
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            res.property,
+            vec![
+                LookupProperty::Inactive(false),
+                LookupProperty::ModuleId(constants::CORE_MODULE),
+            ]
+        );
+    }
+
+    #[test]
+    fn concept_model_attributes_skip_inactive_stated_and_deduplicate_concrete_values() {
+        use snomed_core::components::{Relationship, RelationshipConcreteValue};
+        use snomed_core::concrete_value::ConcreteValue;
+
+        let attr = SctId::compose(7701, ComponentType::Concept, None).unwrap();
+        let target = SctId::compose(7702, ComponentType::Concept, None).unwrap();
+        let unknown_acc = SctId::compose(7703, ComponentType::Concept, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(FINDING, true));
+        b.add_concept(concept(target, true));
+
+        // Two ACCEPTABLE FSNs + one FSN and one synonym with an unknown acceptability id.
+        let fsn_unknown = description(
+            7710,
+            FINDING,
+            constants::FULLY_SPECIFIED_NAME,
+            "Unknown acc (finding)",
+        );
+        let fsn_a = description(
+            7711,
+            FINDING,
+            constants::FULLY_SPECIFIED_NAME,
+            "First (finding)",
+        );
+        let fsn_b = description(
+            7712,
+            FINDING,
+            constants::FULLY_SPECIFIED_NAME,
+            "Second (finding)",
+        );
+        let syn_other = description(7713, FINDING, constants::SYNONYM, "Other syn");
+        b.add_language_member(language_member(
+            MemberId::from_u128(7700),
+            fsn_unknown.id,
+            unknown_acc,
+        ));
+        b.add_language_member(language_member(
+            MemberId::from_u128(7701),
+            fsn_a.id,
+            constants::ACCEPTABLE,
+        ));
+        b.add_language_member(language_member(
+            MemberId::from_u128(7702),
+            fsn_b.id,
+            constants::ACCEPTABLE,
+        ));
+        b.add_language_member(language_member(
+            MemberId::from_u128(7703),
+            syn_other.id,
+            unknown_acc,
+        ));
+        b.add_description(fsn_unknown);
+        b.add_description(fsn_a);
+        b.add_description(fsn_b);
+        b.add_description(syn_other);
+
+        // Active inferred + inactive + stated relationships.
+        for (item, active, char_type) in [
+            (7721, true, constants::INFERRED_RELATIONSHIP),
+            (7722, false, constants::INFERRED_RELATIONSHIP),
+            (7723, true, constants::STATED_RELATIONSHIP),
+        ] {
+            b.add_relationship(Relationship {
+                id: SctId::compose(item, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active,
+                module_id: constants::CORE_MODULE,
+                source_id: FINDING,
+                destination_id: target,
+                relationship_group: 1,
+                type_id: attr,
+                characteristic_type_id: char_type,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+        }
+        // Duplicate active inferred concrete values + inactive + stated.
+        for (item, active, char_type) in [
+            (7731, true, constants::INFERRED_RELATIONSHIP),
+            (7732, true, constants::INFERRED_RELATIONSHIP),
+            (7733, false, constants::INFERRED_RELATIONSHIP),
+            (7734, true, constants::STATED_RELATIONSHIP),
+        ] {
+            b.add_relationship_concrete_value(RelationshipConcreteValue {
+                id: SctId::compose(item, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active,
+                module_id: constants::CORE_MODULE,
+                source_id: FINDING,
+                value: ConcreteValue::Number("500".to_string()),
+                relationship_group: 1,
+                type_id: attr,
+                characteristic_type_id: char_type,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+        }
+        let store = b.build();
+
+        let attr_str = attr.to_string();
+        let res = lookup(
+            &store,
+            SNOMED_CT_SYSTEM,
+            FINDING,
+            None,
+            Some(constants::US_ENGLISH_LANGUAGE_REFSET),
+            &[attr_str.as_str()],
+            None,
+        )
+        .unwrap();
+        assert_eq!(res.display.as_deref(), Some("First (finding)"));
+        assert_eq!(
+            res.property,
+            vec![
+                LookupProperty::ConceptModelAttribute {
+                    type_id: attr,
+                    value: target,
+                },
+                LookupProperty::ConceptModelConcreteValue {
+                    type_id: attr,
+                    value: ConcreteValue::Number("500".to_string()),
+                },
+            ]
+        );
+        assert!(res
+            .designation
+            .iter()
+            .any(|d| d.value == "Other syn" && d.use_ == DesignationUse::Unspecified));
     }
 }

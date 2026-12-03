@@ -43,9 +43,10 @@ fn markdown_and_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        // Skip build output and the verbatim archives, whose citations
-        // were correct when written and are history now.
-        if name == "target" || name == ".git" || name.contains("archive") {
+        // Skip build output, frontend dependencies, and the verbatim archives,
+        // whose citations were correct when written and are history now.
+        if name == "target" || name == ".git" || name == "node_modules" || name.contains("archive")
+        {
             continue;
         }
         if path.is_dir() {
@@ -99,6 +100,14 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
         if path.extension().and_then(|e| e.to_str()) == Some("md") {
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
             specs.insert(name, numbered_items(&fs::read_to_string(&path).unwrap()));
+        } else if path.is_dir() {
+            let index = path.join("index.md");
+            if index.is_file() {
+                let dir_name = path.file_name().unwrap().to_string_lossy().into_owned();
+                let rules = numbered_items(&fs::read_to_string(&index).unwrap());
+                specs.insert(format!("{dir_name}/index.md"), rules.clone());
+                specs.insert(dir_name, rules);
+            }
         }
     }
     assert!(specs.len() > 10, "found {} spec files", specs.len());
@@ -116,9 +125,9 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
             let tail = &text[index + 5..];
             let token: String = tail
                 .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.')
+                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.' || *c == '/')
                 .collect();
-            let token = token.trim_end_matches('.').to_string();
+            let token = token.trim_end_matches(['.', '/']).to_string();
             let window: String = tail.chars().take(token.len() + 30).collect();
             let Some(rule_at) = window.find(" rule ") else {
                 continue;
@@ -139,16 +148,20 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
             checked += 1;
             match resolve(&token, &specs) {
                 None => problems.push(format!("{}: unknown spec `{token}`", file.display())),
-                // Rule 0 exists in spec/10 and sorts before 1.
-                Some(name) if rule != 0 && !specs[name].contains(&rule) => problems.push(format!(
-                    "{}: cites `spec/{token} rule {rule}`, but {name} defines rules {:?}",
-                    file.display(),
-                    {
-                        let mut v: Vec<_> = specs[name].iter().copied().collect();
-                        v.sort_unstable();
-                        v
-                    }
-                )),
+                // Rule 0 exists only in spec/10 and sorts before 1.
+                Some(name)
+                    if !(rule == 0 && name == "10-ecl.md") && !specs[name].contains(&rule) =>
+                {
+                    problems.push(format!(
+                        "{}: cites `spec/{token} rule {rule}`, but {name} defines rules {:?}",
+                        file.display(),
+                        {
+                            let mut v: Vec<_> = specs[name].iter().copied().collect();
+                            v.sort_unstable();
+                            v
+                        }
+                    ))
+                }
                 _ => {}
             }
         }

@@ -22,6 +22,7 @@ fn concept_file() -> String {
     s
 }
 
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn description_file(preferred: &str) -> String {
     let mut s = String::from(
         "id\teffectiveTime\tactive\tmoduleId\tconceptId\tlanguageCode\ttypeId\tterm\tcaseSignificanceId\n",
@@ -47,6 +48,7 @@ fn description_file(preferred: &str) -> String {
     s
 }
 
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn relationship_file() -> String {
     let mut s = String::from(
         "id\teffectiveTime\tactive\tmoduleId\tsourceId\tdestinationId\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId\n",
@@ -69,6 +71,7 @@ fn relationship_file() -> String {
     s
 }
 
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn language_file(refset: SctId) -> String {
     // Mark description item 1002 preferred in the supplied refset.
     let desc = SctId::compose(1002, ComponentType::Description, None).unwrap();

@@ -168,6 +168,10 @@ fn bench_ecl(c: &mut Criterion) {
     group.sample_size(20);
     for (name, text) in &refinements {
         let expr = parse(text).expect("benchmark refinement parses");
+        assert!(
+            !evaluate(&expr, &store).is_empty(),
+            "`{text}` matches nothing, so `{name}` would measure an empty refinement"
+        );
         group.bench_function(*name, |b| {
             b.iter(|| black_box(evaluate(black_box(&expr), black_box(&store)).len()))
         });
@@ -199,6 +203,10 @@ fn bench_ecl(c: &mut Criterion) {
     group.sample_size(20);
     for (name, text) in &filters {
         let expr = parse(text).expect("benchmark filter parses");
+        assert!(
+            !evaluate(&expr, &store).is_empty(),
+            "`{text}` matches nothing, so `{name}` would measure an empty filter"
+        );
         group.bench_function(*name, |b| {
             b.iter(|| black_box(evaluate(black_box(&expr), black_box(&store)).len()))
         });

@@ -81,11 +81,12 @@ chain, each seeing only what the previous one let through.
   authoritative parser's error, don't invent a new one" pattern as
   malformed SCTIDs (rule 1).
 - `effectiveTime = ("20200101" "20210101")` (a `timeValueSet`) matches
-  if `operator` holds against *any* value in the set — e.g. `effectiveTime
-  <= ("20200101" "20100101")` matches whenever the concept's
-  `effectiveTime` is on or before *either* date, which collapses to "on
-  or before the later of the two" but is expressed as an OR across the
-  set, same interpretation as `concreteStringSet`/`definitionStatusTokenSet`.
+  if `operator` holds against *any* value in the set for `=`/`<=`/`<`/`>=`/`>`
+  — e.g. `effectiveTime <= ("20200101" "20100101")` matches whenever the
+  concept's `effectiveTime` is on or before *either* date — and for `!=`
+  matches when `effectiveTime` equals *none* of the listed dates (the
+  negation of the set OR, consistent with `concreteStringSet`,
+  `definitionStatusTokenSet`, `typeTokenSet`, and `languageCodeSet`).
 - A comma inside `{{ }}` (`conceptFilter *(ws "," ws conceptFilter)`)
   lexes as `TokenKind::And` — the same alternate-AND-spelling token used
   everywhere else in this lexer — so multiple filters in one block need

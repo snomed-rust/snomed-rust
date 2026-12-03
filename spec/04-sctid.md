@@ -65,4 +65,7 @@ Generation: process the payload (id without check digit) right to left with
    short to contain a partition identifier. Such an id reports partition
    `99` — a value no valid SCTID uses — and therefore `None` for
    `component_type()`/`namespace()`, `false` for `is_long_format()`, and `0`
-   for `item_identifier()`.
+   for `item_identifier()`. When an unchecked id contains two partition
+   digits outside the six defined values, `partition()` returns those
+   digits. The component type and namespace are `None`, the long-format
+   flag is `false`, and the item identifier is `0`.

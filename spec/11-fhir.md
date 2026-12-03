@@ -271,15 +271,15 @@ such, not claimed to be feature-complete text search.
 5. Implicit value set URI parsing MUST reuse `snomed-ecl`'s parser for the
    `ecl/` form and `SnapshotStore`'s existing hierarchy/membership queries
    for `isa/`/`refset/` — never a bespoke re-implementation of either.
-6. `$expand` MUST return only concept codes: for the bare `refset`,
-   `refset/`, and `ecl/` forms, a result identifier that is not a concept
-   in the snapshot (e.g. a refset id whose concept is not loaded, a
-   description id from a language refset, or any other referenced
-   component) MUST be dropped before `total` is computed and the page is sliced. The
-   store and ECL keep raw membership (spec/08, spec/10); only the FHIR
-   boundary narrows it, because a FHIR `code` that does not resolve as a
-   concept is not a SNOMED CT code. An inactive concept stays eligible
-   (`activeOnly` is a separate filter).
+6. Every `$expand` form MUST resolve each candidate to a concept in the
+   snapshot before computing `total` and slicing the page. A partial release
+   can contain an IS-A relationship or a refset identifier whose concept
+   row is missing. A language refset can reference a description. Omit
+   those unresolved codes from the expansion. Apply this rule after the
+   store or ECL query so that loaded descendants reachable through a missing
+   intermediate concept stay eligible. The store and ECL continue to expose
+   raw membership (spec/08, spec/10). A loaded inactive concept stays eligible
+   unless `activeOnly` is set.
 7. Each `$expand` `contains` entry MUST carry `inactive`
    (`ValueSet.expansion.contains.inactive`), `true` exactly when the concept
    is inactive in the snapshot, so a host that expands with `activeOnly`

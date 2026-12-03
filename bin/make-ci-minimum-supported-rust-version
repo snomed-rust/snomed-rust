@@ -11,8 +11,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-# libFuzzer sub-crates (*-fuzz, fuzz) are skipped: they need nightly.
-msrv="$(grep -rhm1 --include=Cargo.toml --exclude-dir=target --exclude-dir=node_modules -E '^rust-version *= *"1\.[0-9]+' . | head -1 | sed -E 's/.*"(1\.[0-9]+).*/\1/')"
+# Read the MSRV deterministically from the root Cargo.toml.
+msrv="$(sed -nE 's/^rust-version *= *"(1\.[0-9]+).*/\1/p' Cargo.toml | head -1)"
 if [[ ! "${msrv}" =~ ^1\.([0-9]+)$ ]]; then
   echo "could not find a rust-version in any Cargo.toml (got '${msrv}')" >&2
   exit 2

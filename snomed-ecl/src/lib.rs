@@ -7,10 +7,9 @@
 //! `spec/10-ecl.md`.
 //!
 //! What remains unimplemented (boolean concrete comparisons, unknown
-//! future `memberFieldFilter` columns without a typed RF2 row, the
-//! `dialect` alias form, the history supplement,
-//! alternate identifiers, …) is listed in
-//! `spec/10-ecl-unimplemented.md`. Recognized omissions return
+//! future `memberFieldFilter` columns without a typed RF2 row, `regex:`
+//! search terms, `^ [A, B]` field selection, alternate identifiers, …) is
+//! listed in `spec/10-ecl-unimplemented.md`. Recognized omissions return
 //! [`EclError::NotYetImplemented`]; encountering any omission is a parse
 //! error, never a silently incomplete result (spec/10 rule 9).
 //!

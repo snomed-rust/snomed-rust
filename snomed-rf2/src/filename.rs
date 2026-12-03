@@ -42,6 +42,9 @@ pub enum FileNameError {
     Extension,
     /// Not five underscore-separated elements.
     Structure,
+    /// A required naming element or a subtag in the language suffix is empty
+    /// (spec/03 rules 1 and 3).
+    EmptyElement(&'static str),
     /// Unrecognized FileType element.
     FileType(String),
     /// ContentSubType does not end in Full/Snapshot/Delta.
@@ -61,6 +64,9 @@ impl fmt::Display for FileNameError {
                 )
             }
             FileNameError::FileType(s) => write!(f, "unrecognized file type `{s}`"),
+            FileNameError::EmptyElement(element) => {
+                write!(f, "empty {element} in release file name")
+            }
             FileNameError::ReleaseType(s) => {
                 write!(
                     f,
@@ -108,9 +114,18 @@ impl ReleaseFileName {
             "der2" => FileType::Der2,
             other => return Err(FileNameError::FileType(other.to_string())),
         };
+        if content_type.is_empty() {
+            return Err(FileNameError::EmptyElement("ContentType"));
+        }
+        if country_namespace.is_empty() {
+            return Err(FileNameError::EmptyElement("CountryNamespace"));
+        }
 
         // ContentSubType = [Summary]ReleaseType[-LanguageCode]
         let (head, language_code) = match content_sub_type.split_once('-') {
+            Some((_, lang)) if lang.split('-').any(str::is_empty) => {
+                return Err(FileNameError::EmptyElement("language subtag"));
+            }
             Some((head, lang)) => (head, Some(lang.to_string())),
             None => (*content_sub_type, None),
         };
@@ -138,8 +153,7 @@ impl ReleaseFileName {
         let language = self
             .language_code
             .as_deref()
-            .map(|code| format!("-{code}"))
-            .unwrap_or_default();
+            .map_or_else(String::new, |code| format!("-{code}"));
         format!(
             "{}_{}_{}{}{}_{}_{}",
             self.file_type.as_str(),
@@ -201,6 +215,34 @@ mod tests {
     }
 
     #[test]
+    fn rejects_empty_naming_elements_and_language_subtags() {
+        for (name, element) in [
+            ("sct2__Snapshot_INT_20190731.txt", "ContentType"),
+            ("sct2_Concept_Snapshot__20190731.txt", "CountryNamespace"),
+            (
+                "sct2_Description_Snapshot-_INT_20190731.txt",
+                "language subtag",
+            ),
+            (
+                "sct2_Description_Snapshot--en_INT_20190731.txt",
+                "language subtag",
+            ),
+            (
+                "sct2_Description_Snapshot-en-_INT_20190731.txt",
+                "language subtag",
+            ),
+            (
+                "sct2_Description_Snapshot-en--GB_INT_20190731.txt",
+                "language subtag",
+            ),
+        ] {
+            let error = ReleaseFileName::parse(name).unwrap_err();
+            assert_eq!(error, FileNameError::EmptyElement(element));
+            assert!(error.to_string().contains(element), "{name}: {error}");
+        }
+    }
+
+    #[test]
     fn rejects_malformed_names() {
         assert_eq!(
             ReleaseFileName::parse("sct2_Concept_Full_INT_20190731.csv"),
@@ -221,6 +263,10 @@ mod tests {
         assert_eq!(
             ReleaseFileName::parse("sct2_Concept_Full_INT_2019073.txt"),
             Err(FileNameError::VersionDate("2019073".to_string()))
+        );
+        assert_eq!(
+            ReleaseFileName::parse("sct2_Concept_Full_INT_20230229.txt"),
+            Err(FileNameError::VersionDate("20230229".to_string()))
         );
     }
 

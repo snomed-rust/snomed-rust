@@ -61,14 +61,14 @@ def check_target(path, text, match):
     target = match.group(1)
     if SCHEME.match(target) or target.startswith(("//", "#")):
         return
-    bare = urllib.parse.unquote(target.split("#")[0])
+    bare = urllib.parse.unquote(target.split("#", 1)[0].split("?", 1)[0])
     if not bare:
         return
     if bare.startswith("/"):
         resolved = bare.lstrip("/")  # repository-root-relative
     else:
         resolved = os.path.normpath(os.path.join(os.path.dirname(path), bare))
-    if not os.path.lexists(resolved):
+    if not os.path.exists(resolved):
         line = text[: match.start()].count("\n") + 1
         problems.append(f"{path}:{line}: broken relative link -> {target}")
 
@@ -78,7 +78,11 @@ tracked = subprocess.run(
     capture_output=True,
     check=True,
 ).stdout.decode()
-files = [p for p in sorted(tracked.split("\0")) if p and not os.path.islink(p)]
+files = [
+    p
+    for p in sorted(tracked.split("\0"))
+    if p and os.path.exists(p) and not os.path.islink(p)
+]
 
 for path in files:
     size = os.path.getsize(path)

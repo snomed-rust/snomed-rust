@@ -51,10 +51,12 @@
       "items": [
         { "title": "spec/rust-msrv-n-minus-2/index.md", "url": "spec/rust-msrv-n-minus-2/index.md", "description": "Minimum Supported Rust Version, current stable minus two" },
         { "title": "spec/rust-no-unsafe/index.md", "url": "spec/rust-no-unsafe/index.md", "description": "no unsafe anywhere, forbid(unsafe_code) at every crate root" },
+        { "title": "spec/rust-checked-arithmetic/index.md", "url": "spec/rust-checked-arithmetic/index.md", "description": "checked arithmetic, conversions, and overflow guards" },
         { "title": "spec/rust-api-stability.md", "url": "spec/rust-api-stability.md", "description": "which public enums are non_exhaustive, and why the ASTs are not" },
         { "title": "spec/rust-fuzz.md", "url": "spec/rust-fuzz.md", "description": "fuzz targets, the no-panic invariant, seed corpora" },
         { "title": "spec/rust-bench.md", "url": "spec/rust-bench.md", "description": "criterion benchmarks — what is measured and how" },
         { "title": "spec/docs-budget-and-links/index.md", "url": "spec/docs-budget-and-links/index.md", "description": "40 KB per-document budget, link integrity" },
+        { "title": "spec/licenses/index.md", "url": "spec/licenses/index.md", "description": "multi-license terms" },
         { "title": "spec/professionalization/index.md", "url": "spec/professionalization/index.md", "description": "verified plans, accurate special files, CI-backed claims, trademark notice presence" },
         { "title": "spec/llms-json-and-llms-txt/index.md", "url": "spec/llms-json-and-llms-txt/index.md", "description": "this file and llms.txt — purpose, size budget, and link-target rule" }
       ]
@@ -65,8 +67,8 @@
         { "title": "plan.md", "url": "plan.md", "description": "roadmap by phase, with the why behind non-obvious decisions" },
         { "title": "tasks.md", "url": "tasks.md", "description": "execution checklist, more granular than plan.md" },
         { "title": "CHANGELOG.md", "url": "CHANGELOG.md", "description": "what changed per published release" },
-        { "title": ".claude/skills/snomed-skill/SKILL.md", "url": ".claude/skills/snomed-skill/SKILL.md", "description": "Claude Code skill for everyday SNOMED CT tasks (CLI, library, ECL)" },
-        { "title": ".claude/skills/snomed-rust-maintainer-skill/SKILL.md", "url": ".claude/skills/snomed-rust-maintainer-skill/SKILL.md", "description": "Claude Code skill for changing this repository's own code" }
+        { "title": "skills/snomed-rust-skill/SKILL.md", "url": "skills/snomed-rust-skill/SKILL.md", "description": "agent skill for everyday SNOMED CT tasks (CLI, library, ECL)" },
+        { "title": "skills/snomed-rust-maintainer-skill/SKILL.md", "url": "skills/snomed-rust-maintainer-skill/SKILL.md", "description": "agent skill for changing this repository's own code" }
       ]
     },
     {

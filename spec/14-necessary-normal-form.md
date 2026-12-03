@@ -65,19 +65,25 @@ implementation does:
 1. **First pass**: compute every concept's form using rules 1 and 2 only.
 2. Build one directed graph per *traversable* property (any property that
    appears as some chain's destination `s`), with an edge
-   `concept --s--> filler` for each such attribute in the first pass's
-   forms. This is the reference's `NodeGraph`.
+   `concept --s--> filler` for each ungrouped (`group == 0`) attribute
+   whose type is `s` or a subproperty of `s` in the first pass's forms.
+   This is the reference's `NodeGraph`. Role-grouped attributes sit inside
+   `Role group` and do not compose with an outer chain.
 3. **Second pass**: re-normalize the concepts Rule 3 could possibly
    affect — those holding an attribute whose type is, or is a subtype of,
    some chain's source type `t`. Every other concept would recompute to
    the identical form, so it is skipped. A re-normalized concept's
-   *inherited* fragments still come from its ancestors' first-pass forms,
-   which is what the reference does too.
+   *inherited* fragments still come from its ancestors' frozen first-pass
+   forms, never from partially updated second-pass state, so the pass is
+   order-independent (spec/09 rule 5).
 
-Reachability is transitive and closes upward over concept subsumption:
-`D` reaches `C` via `s` if `C` is `D` itself, or any concept reachable
-from `D` by following `s` one or more times, or a subsumer of any of
-those (the reference's `getPropertyChainTransitiveClosure`).
+Reachability requires at least one `s`-edge and closes upward over concept
+subsumption: `D` reaches `C` via `s` when `C` is a concept reachable from
+`D` by following `s` (one hop for a general chain `t ∘ s ⊑ r`, or one or
+more hops when the chain is right-recursive `r ⊑ t` or `s` is transitive),
+or a subsumer of any concept so reached. Zero-hop self-reachability is
+excluded so a chain `t ∘ s ⊑ r` with `t ⋢ r` cannot falsely eliminate
+`∃r.D` when `D` has no `s`-edges.
 
 Chains longer than two operands are not collected. `snomed-classify`
 normalizes them for *classification* by introducing fresh intermediate
@@ -121,17 +127,17 @@ What generation does for one concept `C`, within either whole-run pass
 above (the word "pass" means the whole-run kind everywhere else in this
 file; these are steps):
 
-1. **Proximal parents**: from `Classification::subsumers(C)` (spec/13's
-   full transitive closure), keep only the parents `P` for which no other
-   entailed supertype `Q` of `C` has `Q ⊑ P` — i.e. drop any parent
-   implied by a more specific one already in the set.
-2. **Attribute groups**: recursively (memoized, cycle-guarded — never
-   infinite-loops on a degenerate `EquivalentClasses` cycle between two
-   distinct named concepts) combine `C`'s own stated attribute groups
-   (extracted directly from the axioms that name `C` as their subject —
-   see "Stated profile extraction" below) with each proximal parent's
-   *already-reduced* attribute groups, then eliminate redundancy across
-   the combined set.
+1. **Proximal parents**: from the **strict** entailed supertypes of `C`
+   (`Classification::subsumers(C)` excluding concepts equivalent to `C`),
+   keep only the parents `P` for which no other strict entailed supertype
+   `Q` of `C` has `Q ⊑ P` — i.e. drop any parent implied by a more
+   specific one already in the set.
+2. **Attribute groups**: recursively (memoized) combine `C`'s equivalence
+   class's own stated attribute groups (extracted directly from the axioms
+   that name any member of the class as their subject — see "Stated
+   profile extraction" below) with each strict proximal parent's
+   *already-reduced* attribute groups, reducing both intra-group and
+   inter-group redundancy.
 
 Redundancy elimination, precisely (porting `RelationshipFragment`/
 `Group`/`GroupSet`'s `isSameOrStrongerThan`/`add` from the Java reference,
@@ -176,11 +182,17 @@ normalization) and classify each:
 
 - `Concept(P)` → a stated parent.
 - `ObjectSomeValuesFrom(:609096000, filler)` → a role group; `filler` is
-  either a single `ObjectSomeValuesFrom(r, v)` or an `ObjectIntersectionOf`
-  of such — each `(r, v)` becomes one attribute in the group. `v` MUST be
-  a plain `Concept`; anything else (nested existential, `DataHasValue`) is
-  **not modeled** — reported via `SkippedConstruct::UnmodeledAttributeShape`,
-  never silently dropped, same philosophy as spec/13.
+  either a single `ObjectSomeValuesFrom(r, v)` or a non-empty
+  `ObjectIntersectionOf` containing one or more `ObjectSomeValuesFrom(r, v)`
+  attributes (optionally alongside `DataHasValue` conjuncts, as in
+  Clinical Drug strength groups). Each `(r, v)` becomes one attribute in
+  the group (`v` MUST be a plain `Concept`), while any `DataHasValue`
+  conjunct in a mixed group is reported via
+  `SkippedConstruct::ConcreteValue` without dropping the group's object
+  attributes; any other shape (nested existential, empty group, or a bare
+  `DataHasValue` filler) is reported via
+  `SkippedConstruct::UnmodeledAttributeShape`, never silently dropped,
+  same philosophy as spec/13.
 - `ObjectSomeValuesFrom(r, v)` (`r ≠ 609096000`) → an ungrouped attribute
   `(r, v)`. Same `v`-must-be-plain requirement; a non-plain `v` is also
   `SkippedConstruct::UnmodeledAttributeShape`.
@@ -228,15 +240,15 @@ normalization) and classify each:
    numbered groups — never special-cased out of comparison — per the
    Java reference implementation.
 3. Recursive group computation MUST be cycle-safe and order-independent.
-   Equivalent named concepts are each other's proximal parents, the only
-   way a concept reaches itself via proximal-parent edges. They MUST be
+   Proximal parents are strictly more general than the concept — concepts
+   equivalent to `C` are excluded from `is_a` so equivalent concepts stay
+   attached to their strict parents instead of forming a disconnected
+   IS-A cycle (spec/07 rule 2). Equivalent named concepts MUST still be
    computed together as one class: the union of every member's stated
-   groups plus the groups of every member's proximal parents outside the
-   class, giving every member the same groups. Computing one member alone
-   would meet the other mid-computation, and the member visited second
-   would lose inherited groups depending on iteration order (spec/09
-   rules 5-6). The recursion then follows only strictly more general
-   parents, and strict subsumption is acyclic, so it terminates.
+   groups plus the groups of every member's strict proximal parents,
+   giving every member the same groups deterministically (spec/09
+   rules 5-6). Because every parent followed is strictly more general and
+   strict subsumption is acyclic, recursion terminates cleanly.
 4. Every stated-axiom shape this module recognizes but can't turn into a
    `(type, value)` attribute pair MUST be reported via
    `SkippedConstruct`, never silently dropped — spec/13's "skip and

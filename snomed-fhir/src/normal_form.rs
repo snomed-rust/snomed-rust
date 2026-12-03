@@ -113,9 +113,10 @@ fn render_attribute_set(
 
 /// `sctid ["|" term "|"]` — the term is omitted entirely for `terse`, and
 /// omitted (bare SCTID, no empty `||`) when `store` has no locatable
-/// description for `id` even in the non-terse case, mirroring `$lookup`'s
-/// own `display: None` convention (spec/11) rather than treating a
-/// missing term as an error.
+/// description for `id` — or when the term itself contains `|` (which
+/// would break Compositional Grammar `|term|` delimiters) — mirroring
+/// `$lookup`'s own `display: None` convention (spec/11) rather than
+/// treating an unusable term as an error.
 fn render_concept_ref(
     store: &SnapshotStore,
     language_refset: Option<SctId>,
@@ -126,8 +127,8 @@ fn render_concept_ref(
         return id.to_string();
     }
     match display_for(store, language_refset, id) {
-        Some(term) => format!("{id} |{term}|"),
-        None => id.to_string(),
+        Some(term) if !term.contains('|') => format!("{id} |{term}|"),
+        _ => id.to_string(),
     }
 }
 
@@ -287,6 +288,20 @@ mod tests {
             render(&store, None, &nnf, false),
             no_description.to_string()
         );
+    }
+
+    #[test]
+    fn a_term_containing_a_pipe_renders_bare_to_keep_valid_grammar() {
+        let pipe_concept = id(1098);
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(pipe_concept));
+        b.add_description(fsn(9098, pipe_concept, "A | B (finding)"));
+        let store = b.build();
+        let nnf = NecessaryNormalForm {
+            is_a: vec![pipe_concept],
+            attributes: vec![],
+        };
+        assert_eq!(render(&store, None, &nnf, false), pipe_concept.to_string());
     }
 
     #[test]

@@ -139,7 +139,7 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 			<Separator label="End of overview" />
 			<div class="card-grid">
 				<Card heading="Read the docs" headingLevel={3} href="https://github.com/snomed-rust/snomed-rust/blob/main/index.md">
-					<p>Documentation map: spec / crate-README / AGENTS layers, plus a worked example spanning four crates.</p>
+					<p>Documentation map: spec / crate-README / AGENTS layers, plus a worked example spanning five crates.</p>
 				</Card>
 				<Card heading="Follow the tutorial" headingLevel={3} href="https://github.com/snomed-rust/snomed-rust/blob/main/docs/tutorial.md">
 					<p>A guided, runnable, six-step walkthrough you can run with <code>cargo run --example tutorial -p snomed</code>.</p>

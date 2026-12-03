@@ -56,9 +56,12 @@ pub fn check_digit(payload: &str) -> Option<char> {
     let mut c: u8 = 0;
     for (i, b) in payload.bytes().rev().enumerate() {
         let digit = b.checked_sub(b'0').filter(|d| *d < 10)?;
-        // `i` is an enumerate index over a string, so `i < isize::MAX` and `i + 1` cannot
-        // overflow (RCA-EXC-2: bound controlled by the allocation limit, not by input value).
-        c = D[usize::from(c)][usize::from(P[(i + 1) % 8][usize::from(digit)])];
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: enumerate index i < isize::MAX, so i + 1 cannot overflow"
+        )]
+        let slot = (i + 1) % 8;
+        c = D[usize::from(c)][usize::from(P[slot][usize::from(digit)])];
     }
     // `INV` holds the digits 0..=9, so `from_digit` always returns `Some`.
     char::from_digit(u32::from(INV[usize::from(c)]), 10)

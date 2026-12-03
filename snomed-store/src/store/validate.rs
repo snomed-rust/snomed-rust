@@ -22,7 +22,8 @@ use super::SnapshotStore;
 pub struct ValidationReport {
     /// Description ids whose `conceptId` isn't a known concept.
     pub dangling_description_concepts: Vec<SctId>,
-    /// Relationship ids whose `sourceId` isn't a known concept.
+    /// Relationship ids (including concrete-value relationships) whose
+    /// `sourceId` isn't a known concept.
     pub dangling_relationship_sources: Vec<SctId>,
     /// Relationship ids whose `destinationId` isn't a known concept.
     pub dangling_relationship_destinations: Vec<SctId>,
@@ -59,12 +60,17 @@ impl ValidationReport {
 
     /// Total finding count across every category.
     pub fn issue_count(&self) -> usize {
-        self.dangling_description_concepts.len()
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: each Vec stores >= 8-byte ids so sum of 6 lengths fits in usize"
+        )]
+        let total = self.dangling_description_concepts.len()
             + self.dangling_relationship_sources.len()
             + self.dangling_relationship_destinations.len()
             + self.cyclic_concepts.len()
             + self.rootless_concepts.len()
-            + self.unsatisfied_module_dependencies.len()
+            + self.unsatisfied_module_dependencies.len();
+        total
     }
 }
 
@@ -99,6 +105,11 @@ impl SnapshotStore {
                 report.dangling_relationship_destinations.push(r.id);
             }
         }
+        for r in self.relationship_concrete_values.values() {
+            if !self.concepts.contains_key(&r.source_id) {
+                report.dangling_relationship_sources.push(r.id);
+            }
+        }
 
         // spec/07 rule 2. `parents` is already exactly the active inferred
         // IS-A edges (spec/07's hierarchy definition), so "no parents" is
@@ -116,6 +127,7 @@ impl SnapshotStore {
 
         report.dangling_description_concepts.sort_unstable();
         report.dangling_relationship_sources.sort_unstable();
+        report.dangling_relationship_sources.dedup();
         report.dangling_relationship_destinations.sort_unstable();
         report
     }
@@ -146,6 +158,17 @@ impl SnapshotStore {
         }
         for r in self.relationships.values() {
             note(r.module_id, r.effective_time);
+        }
+        for r in self.relationship_concrete_values.values() {
+            note(r.module_id, r.effective_time);
+        }
+        for row in self.member_rows.values().flatten() {
+            note(row.module_id, row.effective_time);
+        }
+        for by_id in self.alternate_identifiers.values() {
+            for alt in by_id.values() {
+                note(alt.module_id, alt.effective_time);
+            }
         }
         for row in self.module_dependency_members.values().flatten() {
             note(row.core.module_id, row.source_effective_time);
@@ -206,7 +229,13 @@ impl SnapshotStore {
                         component.push(child);
                     }
                 }
-                index += 1;
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "RCA-EXC-2: index < component.len() <= isize::MAX"
+                )]
+                {
+                    index += 1;
+                }
             }
             if component.len() > 1 || self.parents(start).binary_search(&start).is_ok() {
                 cyclic.extend_from_slice(&component);
@@ -243,7 +272,12 @@ mod tests {
 
     fn is_a(item: u64, source: SctId, destination: SctId) -> Relationship {
         Relationship {
-            id: SctId::compose(1000 + item, ComponentType::Relationship, None).unwrap(),
+            id: SctId::compose(
+                1000_u64.checked_add(item).unwrap(),
+                ComponentType::Relationship,
+                None,
+            )
+            .unwrap(),
             effective_time: EffectiveTime::new_unchecked(20190731),
             active: true,
             module_id: constants::CORE_MODULE,
@@ -262,6 +296,17 @@ mod tests {
         for c in [ROOT, FINDING, DISEASE] {
             b.add_concept(concept(c));
         }
+        b.add_description(Description {
+            id: SctId::compose(2000, ComponentType::Description, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            concept_id: ROOT,
+            language_code: "en".to_string(),
+            type_id: constants::FULLY_SPECIFIED_NAME,
+            term: "SNOMED CT Concept (SNOMED RT+CTV3)".to_string(),
+            case_significance_id: constants::CASE_INSENSITIVE,
+        });
         b.add_relationship(is_a(1, FINDING, ROOT));
         b.add_relationship(is_a(2, DISEASE, FINDING));
         let report = b.build().validate();
@@ -309,8 +354,45 @@ mod tests {
         b.add_concept(concept(ROOT));
         b.add_relationship(is_a(1, FINDING, ROOT));
         let report = b.build().validate();
+        assert!(!report.is_clean());
         assert_eq!(report.dangling_relationship_sources.len(), 1);
         assert!(report.dangling_relationship_destinations.is_empty());
+    }
+
+    #[test]
+    fn concrete_relationships_supply_source_references_and_module_dates() {
+        use snomed_core::components::RelationshipConcreteValue;
+        use snomed_core::concrete_value::ConcreteValue;
+
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT));
+        let valid = RelationshipConcreteValue {
+            id: SctId::compose(3030, ComponentType::Relationship, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20200131),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            source_id: ROOT,
+            value: ConcreteValue::Number("1".into()),
+            relationship_group: 0,
+            type_id: MI,
+            characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+            modifier_id: constants::EXISTENTIAL_MODIFIER,
+        };
+        let orphan = RelationshipConcreteValue {
+            id: SctId::compose(3031, ComponentType::Relationship, None).unwrap(),
+            active: false,
+            source_id: FINDING,
+            ..valid.clone()
+        };
+        let orphan_id = orphan.id;
+        b.add_relationship_concrete_value(valid);
+        b.add_relationship_concrete_value(orphan);
+        let extension = SctId::new_unchecked(11000003104);
+        b.add_module_dependency_member(dependency(1, extension, constants::CORE_MODULE, 20200131));
+        let report = b.build().validate();
+        assert_eq!(report.dangling_relationship_sources, vec![orphan_id]);
+        assert!(report.unsatisfied_module_dependencies.is_empty());
+        assert_eq!(report.issue_count(), 1);
     }
 
     #[test]
@@ -358,7 +440,7 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            builder.add_relationship(is_a(i as u64, from, to));
+            builder.add_relationship(is_a(u64::try_from(i).unwrap(), from, to));
         }
         assert_eq!(builder.build().validate().cyclic_concepts, [a, b, c, d]);
     }
@@ -465,5 +547,83 @@ mod tests {
         assert!(build(Some(20200131), 20190731).is_empty());
         assert_eq!(build(Some(20180131), 20190731).len(), 1);
         assert_eq!(build(None, 20190731).len(), 1);
+
+        // Refset members and alternate identifiers also supply a target
+        // module's loaded version (spec/08 rule 5).
+        let mut refset_only = SnapshotStore::builder();
+        refset_only.add_simple_member(snomed_rf2::refset::SimpleRefsetMember {
+            core: snomed_rf2::refset::RefsetMemberCore {
+                id: MemberId::from_u128(99),
+                effective_time: EffectiveTime::new_unchecked(20250131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: ROOT,
+                referenced_component_id: ROOT,
+            },
+        });
+        refset_only.add_module_dependency_member(dependency(
+            2,
+            ext,
+            constants::CORE_MODULE,
+            20250131,
+        ));
+        assert!(refset_only
+            .build()
+            .validate()
+            .unsatisfied_module_dependencies
+            .is_empty());
+
+        let mut alt_only = SnapshotStore::builder();
+        alt_only.add_alternate_identifier(snomed_core::components::AlternateIdentifier {
+            alternate_identifier: "ALT-1".to_string(),
+            effective_time: EffectiveTime::new_unchecked(20250131),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            identifier_scheme_id: ROOT,
+            referenced_component_id: ROOT,
+        });
+        alt_only.add_module_dependency_member(dependency(3, ext, constants::CORE_MODULE, 20250131));
+        assert!(alt_only
+            .build()
+            .validate()
+            .unsatisfied_module_dependencies
+            .is_empty());
+
+        // `is_clean` must detect a finding when only dangling destinations exist.
+        let mut dest_only = SnapshotStore::builder();
+        let src = SctId::compose(9301, ComponentType::Concept, None).unwrap();
+        let missing = SctId::compose(9302, ComponentType::Concept, None).unwrap();
+        dest_only.add_concept(concept(ROOT));
+        dest_only.add_concept(concept(src));
+        dest_only.add_relationship(is_a(1, src, ROOT));
+        dest_only.add_relationship(Relationship {
+            id: SctId::compose(9303, ComponentType::Relationship, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            source_id: src,
+            destination_id: missing,
+            relationship_group: 0,
+            type_id: SctId::compose(9304, ComponentType::Concept, None).unwrap(),
+            characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+            modifier_id: constants::EXISTENTIAL_MODIFIER,
+        });
+        let report = dest_only.build().validate();
+        assert!(!report.is_clean());
+        assert_eq!(report.issue_count(), 1);
+
+        // `is_clean` when only cyclic_concepts is non-empty (both cycle nodes
+        // still reach ROOT, so no dangling or rootless findings exist).
+        let mut cycle_only = SnapshotStore::builder();
+        cycle_only.add_concept(concept(ROOT));
+        cycle_only.add_concept(concept(src));
+        cycle_only.add_concept(concept(missing));
+        cycle_only.add_relationship(is_a(10, src, ROOT));
+        cycle_only.add_relationship(is_a(11, src, missing));
+        cycle_only.add_relationship(is_a(12, missing, src));
+        let cycle_report = cycle_only.build().validate();
+        assert!(!cycle_report.is_clean());
+        assert_eq!(cycle_report.cyclic_concepts, vec![src, missing]);
+        assert!(cycle_report.rootless_concepts.is_empty());
     }
 }

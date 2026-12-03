@@ -65,7 +65,7 @@ Supporting documents:
   and questions, answered.
 - [`spec/`](spec/README.md) — project-local distillation of the official
   [RF2 Release File Specification](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-release-file-specification);
-  the normative reference for this codebase. It also holds seventeen project
+  the normative reference for this codebase. It also holds twenty project
   policies that bind the same way — the full table, kept current, is in
   [`spec/README.md`](spec/README.md); the ones most worth knowing up front
   are
@@ -177,7 +177,7 @@ cargo run -p snomed-cli -- nnf ./SnomedCT_InternationalRF2_PRODUCTION_20250801/S
 cargo test                    # unit + integration + doctests
 cargo clippy --all-targets    # kept warning-free
 cargo fmt
-cargo llvm-cov --workspace --summary-only --fail-under-regions 95 --fail-under-functions 95 --fail-under-lines 95
+cargo +nightly-2026-11-13 llvm-cov --workspace --branch --json --output-path coverage.json --ignore-filename-regex '(^|/)tests/' && bin/check-production-coverage coverage.json
 
 cargo bench --manifest-path benches/Cargo.toml          # criterion benchmarks
 cargo +nightly fuzz run ecl_parse                       # from fuzz/, needs cargo-fuzz
@@ -210,12 +210,14 @@ doesn't exist, so renumbering a spec can't silently leave stale pointers
 behind. See [`plan.md`](plan.md) for the roadmap by phase and
 [`tasks.md`](tasks.md) for what's currently scoped next.
 
-**Using Claude Code against this repository?** Two project-scoped skills
-codify the two workflows above: `.claude/skills/snomed-skill/` for
-everyday SNOMED CT tasks (the CLI, the crates as a library, ECL), and
-`.claude/skills/snomed-rust-maintainer-skill/` for changing this
-repository's own code — the spec-first cadence, the grammar-confirmation
-step, the verification checklist, and cutting a release.
+**Using an AI coding assistant against this repository?** Two project-scoped
+skills codify the two workflows above (canonical in `skills/`, symlinked
+from `.claude/skills/`): [`skills/snomed-rust-skill/`](skills/snomed-rust-skill/SKILL.md)
+for everyday SNOMED CT tasks (the CLI, the crates as a library, ECL), and
+[`skills/snomed-rust-maintainer-skill/`](skills/snomed-rust-maintainer-skill/SKILL.md)
+for changing this repository's own code — the spec-first cadence, the
+grammar-confirmation step, the verification checklist, and cutting a
+release.
 
 ## License
 

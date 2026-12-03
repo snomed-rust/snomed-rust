@@ -160,3 +160,6 @@ Also out of scope, not merely unimplemented:
    `snomed-classify` (spec/13), a separate crate consuming this one's
    output — don't grow reasoning into *this* crate; reasoning changes
    belong there.
+5. Parsing MUST cap class-expression nesting depth (`100` levels) and
+   return `OwlError::MaxNestingDepthExceeded` rather than overflowing the
+   call stack on pathologically nested input.

@@ -61,10 +61,12 @@ Release date, `YYYYMMDD`.
 
 ## Parsing rules (normative for `snomed-rf2::filename`)
 
-1. Strip the extension; split the stem on `_`; exactly 5 elements MUST result.
+1. Strip the extension and split the stem on `_`. Exactly five nonempty
+   elements MUST result.
 2. FileType MUST be a known value (`sct2`, `der2`); others are an error the
    caller can choose to ignore.
 3. In ContentSubType, split an optional `-language` suffix, then the remainder
    MUST end in `Full`, `Snapshot`, or `Delta`; the prefix (possibly empty) is
-   the summary.
+   the summary. When the language suffix is present, each hyphen-separated
+   subtag MUST be nonempty.
 4. VersionDate MUST parse as `YYYYMMDD`.

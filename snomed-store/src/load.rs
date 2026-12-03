@@ -1,6 +1,7 @@
 //! Loading an unzipped RF2 release directory into a [`SnapshotStoreBuilder`],
 //! per `spec/02-release-types.md#loading-a-release-directory`.
 
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::BufReader;
@@ -170,47 +171,42 @@ pub(crate) fn parse_release_path(path: &Path) -> Result<ReleaseFileName, String>
 /// Recursively lists every `.txt` file under `dir`. Shared with
 /// `history::HistoryStoreBuilder::load_release_dir`.
 pub(crate) fn collect_txt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), LoadError> {
-    collect_txt_files_with(dir, out, filesystem_entries)
+    collect_txt_files_with(dir, out, |path| fs::read_dir(path))
 }
 
-type EntryIterator = Box<dyn Iterator<Item = std::io::Result<fs::DirEntry>>>;
-
-fn filesystem_entries(dir: &Path) -> std::io::Result<EntryIterator> {
-    Ok(Box::new(fs::read_dir(dir)?))
-}
-
-fn collect_txt_files_with(
+fn collect_txt_files_with<I>(
     dir: &Path,
     out: &mut Vec<PathBuf>,
-    read_entries: fn(&Path) -> std::io::Result<EntryIterator>,
-) -> Result<(), LoadError> {
-    let mut pending = vec![dir.to_path_buf()];
-    while let Some(current) = pending.pop() {
-        let mut entries = match read_entries(&current) {
-            Ok(entries) => entries,
-            Err(error) => return Err(LoadError::io(&current, error)),
-        };
-        collect_txt_entries(&current, &mut pending, out, &mut entries)?;
-    }
-    Ok(())
-}
-
-fn collect_txt_entries(
-    current: &Path,
-    pending: &mut Vec<PathBuf>,
-    out: &mut Vec<PathBuf>,
-    entries: &mut dyn Iterator<Item = std::io::Result<fs::DirEntry>>,
-) -> Result<(), LoadError> {
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(error) => return Err(LoadError::io(current, error)),
-        };
-        let path = entry.path();
-        if path.is_dir() {
-            pending.push(path);
-        } else if path.extension().and_then(|e| e.to_str()) == Some("txt") {
-            out.push(path);
+    read_entries: impl Fn(&Path) -> std::io::Result<I>,
+) -> Result<(), LoadError>
+where
+    I: Iterator<Item = std::io::Result<fs::DirEntry>>,
+{
+    // Keep the first path to each directory and file stable when several
+    // links reach it.
+    let mut pending = BTreeSet::from([dir.to_path_buf()]);
+    let mut visited_dirs = HashSet::new();
+    let mut visited_files = HashSet::new();
+    while let Some(current) = pending.pop_first() {
+        let resolved = fs::canonicalize(&current).map_err(|e| LoadError::io(&current, e))?;
+        if !visited_dirs.insert(resolved) {
+            continue;
+        }
+        let mut children = Vec::new();
+        let entries = read_entries(&current).map_err(|e| LoadError::io(&current, e))?;
+        for entry in entries {
+            children.push(entry.map_err(|e| LoadError::io(&current, e))?.path());
+        }
+        children.sort();
+        for path in children {
+            let canonical = fs::canonicalize(&path).map_err(|e| LoadError::io(&path, e))?;
+            if canonical.is_dir() {
+                pending.insert(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("txt")
+                && visited_files.insert(canonical)
+            {
+                out.push(path);
+            }
         }
     }
     Ok(())
@@ -372,15 +368,14 @@ mod tests {
 
     #[test]
     fn directory_entry_errors_retain_the_directory_path() {
-        fn failing_entries(_: &Path) -> std::io::Result<EntryIterator> {
-            Ok(Box::new(std::iter::once(Err(std::io::Error::other(
+        let release = TempDir::new("entry-error");
+        let error = collect_txt_files_with(release.path(), &mut Vec::new(), |_| {
+            Ok(std::iter::once(Err(std::io::Error::other(
                 "synthetic entry failure",
-            )))))
-        }
-
-        let current = Path::new("release/Snapshot");
-        let error = collect_txt_files_with(current, &mut Vec::new(), failing_entries).unwrap_err();
-        assert!(matches!(error, LoadError::Io { path, .. } if path == current));
+            ))))
+        })
+        .unwrap_err();
+        assert!(matches!(error, LoadError::Io { path, .. } if path == release.path()));
     }
 
     #[test]
@@ -846,6 +841,8 @@ mod tests {
             "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n",
         );
         write(root, "Snapshot/readme.txt", "not an RF2 file\n");
+        let missing_namespace = "Snapshot/sct2_Concept_Snapshot__20190731.txt";
+        write(root, missing_namespace, "invalid header\n");
         write(
             root,
             "Full/Terminology/sct2_Concept_Full_INT_20190731.txt",
@@ -860,6 +857,15 @@ mod tests {
         let full_files = list_release_files(root, ReleaseType::Full).unwrap();
         assert_eq!(full_files.len(), 1, "{full_files:?}");
         assert_eq!(full_files[0].1.release_type, ReleaseType::Full);
+
+        let report = SnapshotStoreBuilder::new()
+            .load_release_dir(root, ReleaseType::Snapshot)
+            .unwrap();
+        let malformed = root.join(missing_namespace);
+        assert!(report
+            .skipped
+            .iter()
+            .any(|(path, reason)| { path == &malformed && reason.contains("CountryNamespace") }));
     }
 
     #[test]
@@ -876,6 +882,12 @@ mod tests {
         assert!(std::error::Error::source(&rf2).is_some());
 
         let missing = TempDir::new("missing-load-dir");
+        let file = missing.path().join("regular-file");
+        fs::write(&file, "").unwrap();
+        assert!(matches!(
+            list_release_files(&file, ReleaseType::Snapshot),
+            Err(LoadError::Io { path, .. }) if path == file
+        ));
         let path = missing.path().join("does-not-exist");
         let mut builder = SnapshotStoreBuilder::new();
         assert!(matches!(

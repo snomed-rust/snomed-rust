@@ -289,6 +289,13 @@ pub enum RowSpec {
         inferred: bool,
         group: u8,
     },
+    SimpleMember {
+        id: u8,
+        refset: u8,
+        component: u8,
+        time: u8,
+        active: bool,
+    },
 }
 
 /// A generated id: `item` is offset past 1000 so composed short-format ids
@@ -419,6 +426,28 @@ impl RowSpec {
             _ => None,
         }
     }
+
+    pub fn simple_member(&self) -> Option<SimpleRefsetMember> {
+        match *self {
+            RowSpec::SimpleMember {
+                id,
+                refset,
+                component,
+                time,
+                active,
+            } => Some(SimpleRefsetMember {
+                core: RefsetMemberCore {
+                    id: MemberId::from_u128(u128::from(id) + 1),
+                    effective_time: generated_time(time),
+                    active,
+                    module_id: constants::CORE_MODULE,
+                    refset_id: generated_id(refset, ComponentType::Concept),
+                    referenced_component_id: generated_id(component, ComponentType::Concept),
+                },
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// Builds a snapshot from `rows` in the order given.
@@ -436,6 +465,9 @@ pub fn snapshot_from(rows: &[RowSpec]) -> SnapshotStore {
         }
         if let Some(v) = row.concrete_value() {
             b.add_relationship_concrete_value(v);
+        }
+        if let Some(m) = row.simple_member() {
+            b.add_simple_member(m);
         }
     }
     b.build()
@@ -456,6 +488,9 @@ pub fn history_from(rows: &[RowSpec]) -> HistoryStore {
         }
         if let Some(v) = row.concrete_value() {
             b.add_relationship_concrete_value(v);
+        }
+        if let Some(m) = row.simple_member() {
+            b.add_simple_member(m);
         }
     }
     b.build()

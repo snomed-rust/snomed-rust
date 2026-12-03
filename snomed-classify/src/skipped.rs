@@ -35,6 +35,11 @@ pub enum SkippedConstruct {
     /// number (RCA-NONE-2: refused, not renumbered or truncated). Its
     /// necessary normal form is omitted.
     UnnumberableGroups { concept: SctId },
+    /// A hand-built class expression nested deeper than the normalizer's
+    /// recursion bound (`spec/13` rule 1): replaced by an opaque atom on
+    /// the left (sound) or skipped on the right so normalization never
+    /// overflows the call stack.
+    ExcessiveNesting { limit: usize },
 }
 
 impl fmt::Display for SkippedConstruct {
@@ -70,6 +75,12 @@ impl fmt::Display for SkippedConstruct {
                     "a stated attribute of :{concept} has an unmodeled shape (not a plain concept filler) and was dropped from its necessary normal form"
                 )
             }
+            SkippedConstruct::ExcessiveNesting { limit } => {
+                write!(
+                    f,
+                    "a class expression exceeded the {limit}-level nesting limit and was treated as opaque"
+                )
+            }
         }
     }
 }
@@ -96,5 +107,8 @@ mod tests {
             assert!(message.contains(&id.to_string()));
             assert!(!message.is_empty());
         }
+        assert!(SkippedConstruct::ExcessiveNesting { limit: 100 }
+            .to_string()
+            .contains("100"));
     }
 }

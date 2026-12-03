@@ -69,6 +69,9 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
 1. A loader MUST accept a root directory and a requested `ReleaseType`, and
    MUST recurse into subdirectories to find `.txt` files regardless of the
    folder names above — folder names are conventional, not normative.
+   Follow directory symlinks and visit each canonical directory path once.
+   Visit pending paths in ascending path order so reports consistently use
+   the same alias when multiple paths reach a directory.
 2. A loader MUST skip (not error on) any file whose name does not parse as a
    `ReleaseFileName`, and MUST skip any file whose `release_type` does not
    match the requested type.

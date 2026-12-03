@@ -35,9 +35,10 @@ test = false
 doc = false
 bench = false
 
-# Prevent this from interfering with workspace builds.
+# Prevent this from interfering with workspace builds; RCA-ENF-4 backstop.
 [profile.release]
 debug = 1
+overflow-checks = true
 
 [[bin]]
 name = "sctid_parse"

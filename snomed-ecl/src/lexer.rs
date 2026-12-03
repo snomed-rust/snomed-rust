@@ -261,6 +261,10 @@ impl Lexer {
         matches!(prefix.last(), Some(' ' | '\t' | '\r' | '\n')) || prefix.ends_with(&['*', '/'])
     }
 
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "RCA-EXC-2: cursor self.pos < self.chars.len() <= isize::MAX"
+    )]
     pub fn next_token(&mut self) -> Result<Token, EclError> {
         loop {
             match self.chars.get(self.pos) {
@@ -474,10 +478,23 @@ impl Lexer {
             // upper/lower alternation, e.g. `("a"/"A")` for the first
             // letter of AND) — "and", "AND", and "And" all lex the same.
             'A'..='Z' | 'a'..='z' => {
+                // Scan the full identifier run (letters, digits, hyphens)
+                // before matching keywords so hyphenated dialect aliases
+                // like `or-in`, alternate identifiers like `C1#123`, and
+                // missing-whitespace runs like `OR404684003` are never split
+                // on a keyword prefix.
                 let mut s = String::new();
-                while self.pos < self.chars.len() && self.chars[self.pos].is_ascii_alphabetic() {
+                while self.pos < self.chars.len()
+                    && (self.chars[self.pos].is_ascii_alphanumeric() || self.chars[self.pos] == '-')
+                {
                     s.push(self.chars[self.pos]);
                     self.pos += 1;
+                }
+                if self.chars.get(self.pos) == Some(&'#') {
+                    return Err(EclError::NotYetImplemented {
+                        pos: start,
+                        feature: "alternate identifiers (`A#B`)",
+                    });
                 }
                 match s.to_ascii_uppercase().as_str() {
                     "AND" => TokenKind::And,
@@ -507,43 +524,7 @@ impl Lexer {
                     "FSN" => TokenKind::FsnToken,
                     "SYN" => TokenKind::SynToken,
                     "DEF" => TokenKind::DefToken,
-                    _ => {
-                        // Could this be the start of an `A#B` alternate
-                        // identifier (`altIdentifierSchemeAlias "#" ...`)?
-                        // The scheme-alias grammar allows trailing
-                        // digits/dashes after the initial alpha run —
-                        // check for those, then for a following `#`,
-                        // before treating this as an ordinary word.
-                        let mut lookahead = self.pos;
-                        while lookahead < self.chars.len()
-                            && (self.chars[lookahead].is_ascii_alphanumeric()
-                                || self.chars[lookahead] == '-')
-                        {
-                            lookahead += 1;
-                        }
-                        if self.chars.get(lookahead) == Some(&'#') {
-                            return Err(EclError::NotYetImplemented {
-                                pos: start,
-                                feature: "alternate identifiers (`A#B`)",
-                            });
-                        }
-                        // Not a keyword this grammar knows — but the lexer
-                        // is the wrong place to decide that's an error.
-                        // Some positions legitimately take an arbitrary
-                        // word (a `languageFilter`'s `en`), and the parser
-                        // is what knows which position it is in; it
-                        // rejects a word it can't use with the same
-                        // `UnexpectedKeyword` this branch used to raise.
-                        let mut word = s;
-                        while self.pos < self.chars.len()
-                            && (self.chars[self.pos].is_ascii_alphanumeric()
-                                || self.chars[self.pos] == '-')
-                        {
-                            word.push(self.chars[self.pos]);
-                            self.pos += 1;
-                        }
-                        TokenKind::Word(word)
-                    }
+                    _ => TokenKind::Word(s),
                 }
             }
             other => {
@@ -926,6 +907,23 @@ mod tests {
                 feature: "alternate identifiers (`A#B`)",
             })
         );
+        // Keyword prefixes inside hyphenated/alphanumeric aliases must not
+        // split the identifier (e.g. `C1#123`, `or-in`, `OR404684003`).
+        assert_eq!(
+            lex("C1#123"),
+            Err(EclError::NotYetImplemented {
+                pos: 0,
+                feature: "alternate identifiers (`A#B`)",
+            })
+        );
+        assert_eq!(
+            kinds("or-in"),
+            vec![TokenKind::Word("or-in".to_string()), TokenKind::Eof]
+        );
+        assert_eq!(
+            kinds("OR404684003"),
+            vec![TokenKind::Word("OR404684003".to_string()), TokenKind::Eof]
+        );
         // A word with no `#` after it is not the lexer's problem: it
         // becomes a `Word` token, and the parser decides whether the
         // position accepts one (`crate::parser::Parser::unexpected`).
@@ -967,6 +965,19 @@ mod tests {
         assert_eq!(
             lex("404684003 @"),
             Err(EclError::UnexpectedChar { pos: 10, ch: '@' })
+        );
+        assert_eq!(
+            lex("404684003 / 64572001"),
+            Err(EclError::UnexpectedChar { pos: 10, ch: '/' })
+        );
+        let tokens: Vec<TokenKind> = lex("/* * */ 404684003")
+            .unwrap()
+            .into_iter()
+            .map(|t| t.kind)
+            .collect();
+        assert_eq!(
+            tokens,
+            vec![TokenKind::Digits("404684003".to_string()), TokenKind::Eof]
         );
         // An unknown word is a token, not a lex error — see
         // `alternate_identifier_shape_is_a_named_not_yet_implemented_error`.

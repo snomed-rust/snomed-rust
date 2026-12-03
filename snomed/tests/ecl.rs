@@ -20,9 +20,15 @@ fn concept(id: SctId) -> Concept {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn is_a(item: u64, source: SctId, destination: SctId) -> Relationship {
     Relationship {
-        id: SctId::compose(1000 + item, ComponentType::Relationship, None).unwrap(),
+        id: SctId::compose(
+            1000_u64.checked_add(item).unwrap(),
+            ComponentType::Relationship,
+            None,
+        )
+        .unwrap(),
         effective_time: EffectiveTime::new_unchecked(20190731),
         active: true,
         module_id: constants::CORE_MODULE,

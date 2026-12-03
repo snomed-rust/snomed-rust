@@ -17,6 +17,9 @@
 //! snomed-store`. Override the concept count with the
 //! `SNOMED_BENCH_CONCEPTS` environment variable.
 
+#![forbid(unsafe_code)]
+// Per spec/rust-no-unsafe/index.md.
+
 use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -50,7 +53,7 @@ impl Rng {
 
     /// A value in `0..bound`. `bound` must be nonzero.
     fn below(&mut self, bound: u64) -> u64 {
-        self.next_u64() % bound
+        self.next_u64().checked_rem(bound).unwrap_or(0)
     }
 }
 
@@ -58,14 +61,12 @@ struct TempDir(PathBuf);
 
 impl TempDir {
     fn new() -> std::io::Result<Self> {
-        let dir = std::env::temp_dir().join(format!(
-            "snomed-store-bench-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?
+            .as_nanos();
+        let dir = std::env::temp_dir()
+            .join(format!("snomed-store-bench-{}-{nanos}", std::process::id(),));
         fs::create_dir_all(&dir)?;
         Ok(TempDir(dir))
     }
@@ -82,11 +83,8 @@ impl Drop for TempDir {
 }
 
 fn synthetic_uuid(n: u64) -> String {
-    format!(
-        "{:08x}-0000-4000-8000-{:012x}",
-        (n >> 32) as u32,
-        n & 0xFFFF_FFFF_FFFF
-    )
+    let high = u32::try_from(n >> 32).unwrap_or(0);
+    format!("{high:08x}-0000-4000-8000-{:012x}", n & 0xFFFF_FFFF_FFFF)
 }
 
 struct GeneratedStats {
@@ -155,10 +153,13 @@ fn generate_release(root: &Path, concept_count: u64) -> Result<GeneratedStats, B
     let mut relationship_item = 100_000u64;
     let mut uuid_counter = 0u64;
 
-    let mut concept_ids = Vec::with_capacity(concept_count as usize);
+    let concept_capacity = usize::try_from(concept_count)?;
+    let mut concept_ids = Vec::with_capacity(concept_capacity);
 
     for i in 0..concept_count {
-        concept_item += 1;
+        concept_item = concept_item
+            .checked_add(1)
+            .ok_or("concept item counter overflow")?;
         let concept_id = SctId::compose(concept_item, ComponentType::Concept, None)?;
         concept_ids.push(concept_id);
 
@@ -167,21 +168,25 @@ fn generate_release(root: &Path, concept_count: u64) -> Result<GeneratedStats, B
             "{concept_id}\t{DATE}\t1\t{CORE_MODULE}\t{PRIMITIVE}"
         )?;
 
-        description_item += 1;
+        description_item = description_item
+            .checked_add(1)
+            .ok_or("description item counter overflow")?;
         let fsn_id = SctId::compose(description_item, ComponentType::Description, None)?;
         writeln!(
             descriptions_out,
             "{fsn_id}\t{DATE}\t1\t{CORE_MODULE}\t{concept_id}\ten\t{FSN_TYPE}\tSynthetic concept {i} (finding)\t{CASE_INSENSITIVE}"
         )?;
 
-        description_item += 1;
+        description_item = description_item
+            .checked_add(1)
+            .ok_or("description item counter overflow")?;
         let synonym_id = SctId::compose(description_item, ComponentType::Description, None)?;
         writeln!(
             descriptions_out,
             "{synonym_id}\t{DATE}\t1\t{CORE_MODULE}\t{concept_id}\ten\t{SYNONYM_TYPE}\tSynthetic concept {i} alias\t{CASE_INSENSITIVE}"
         )?;
 
-        uuid_counter += 1;
+        uuid_counter = uuid_counter.checked_add(1).ok_or("uuid counter overflow")?;
         writeln!(
             language_out,
             "{}\t{DATE}\t1\t{CORE_MODULE}\t{US_ENGLISH}\t{synonym_id}\t{PREFERRED}",
@@ -189,9 +194,11 @@ fn generate_release(root: &Path, concept_count: u64) -> Result<GeneratedStats, B
         )?;
 
         if i > 0 {
-            let parent_index = rng.below(i);
-            let parent_id = concept_ids[parent_index as usize];
-            relationship_item += 1;
+            let parent_index = usize::try_from(rng.below(i))?;
+            let parent_id = concept_ids[parent_index];
+            relationship_item = relationship_item
+                .checked_add(1)
+                .ok_or("relationship item counter overflow")?;
             let rel_id = SctId::compose(relationship_item, ComponentType::Relationship, None)?;
             writeln!(
                 relationships_out,
@@ -207,23 +214,39 @@ fn generate_release(root: &Path, concept_count: u64) -> Result<GeneratedStats, B
 
     Ok(GeneratedStats {
         concepts: concept_count,
-        descriptions: concept_count * 2,
-        relationships: concept_count.saturating_sub(1),
+        descriptions: concept_count
+            .checked_mul(2)
+            .ok_or("description count overflow")?,
+        relationships: concept_count
+            .checked_sub(1)
+            .ok_or("concept_count must be at least 1")?,
         language_members: concept_count,
         concept_ids,
     })
 }
 
-fn time_query<F: FnMut() -> usize>(label: &str, sample_len: usize, mut f: F) -> (Duration, usize) {
+fn time_query<F: FnMut(SctId) -> usize>(
+    label: &str,
+    sample: &[SctId],
+    mut f: F,
+) -> (Duration, usize) {
     let start = Instant::now();
     let mut total = 0usize;
-    for _ in 0..sample_len {
-        total += f();
+    for &id in sample {
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: synthetic benchmark aggregate counter"
+        )]
+        {
+            total += f(id);
+        }
     }
     let elapsed = start.elapsed();
+    let divisor = u32::try_from(sample.len()).unwrap_or(u32::MAX);
+    let avg = elapsed.checked_div(divisor).unwrap_or(Duration::ZERO);
     println!(
-        "  {label:<28} {sample_len:>6} calls in {elapsed:>10.2?}  ({:>8.2?} avg, {total} total results)",
-        elapsed / sample_len as u32,
+        "  {label:<28} {:>6} calls in {elapsed:>10.2?}  ({avg:>8.2?} avg, {total} total results)",
+        sample.len(),
     );
     (elapsed, total)
 }
@@ -237,6 +260,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             .parse()
             .map_err(|e| format!("SNOMED_BENCH_CONCEPTS `{s}`: {e}"))?,
     };
+    if concept_count == 0 {
+        return Err("SNOMED_BENCH_CONCEPTS must be at least 1".into());
+    }
 
     println!(
         "Synthetic release benchmark: {concept_count} concepts (fictional data, structurally \
@@ -261,14 +287,24 @@ fn main() -> Result<(), Box<dyn Error>> {
     let load_start = Instant::now();
     let report = builder.load_release_dir(tmp.path(), ReleaseType::Snapshot)?;
     let load_elapsed = load_start.elapsed();
-    let total_rows =
-        stats.concepts + stats.descriptions + stats.relationships + stats.language_members;
+    let total_rows = stats
+        .concepts
+        .checked_add(stats.descriptions)
+        .and_then(|n| n.checked_add(stats.relationships))
+        .and_then(|n| n.checked_add(stats.language_members))
+        .ok_or("total row count overflow")?;
+    #[expect(
+        clippy::as_conversions,
+        clippy::cast_precision_loss,
+        clippy::float_arithmetic,
+        reason = "RCA-EXC-2: human-readable rows/sec for benchmark stdout"
+    )]
+    let rows_per_sec = total_rows as f64 / load_elapsed.as_secs_f64();
     println!(
-        "load_release_dir: {} files loaded, {} skipped, in {:.2?} ({:.0} rows/sec)",
+        "load_release_dir: {} files loaded, {} skipped, in {:.2?} ({rows_per_sec:.0} rows/sec)",
         report.loaded.len(),
         report.skipped.len(),
         load_elapsed,
-        total_rows as f64 / load_elapsed.as_secs_f64()
     );
 
     let build_start = Instant::now();
@@ -285,40 +321,30 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut rng = Rng::new(0xdeca_deca_deca_decau64);
     let sample_len = (stats.concept_ids.len()).min(2000);
-    let sample: Vec<SctId> = (0..sample_len)
-        .map(|_| stats.concept_ids[rng.below(stats.concept_ids.len() as u64) as usize])
-        .collect();
+    let bound = u64::try_from(stats.concept_ids.len())?;
+    let mut sample = Vec::with_capacity(sample_len);
+    for _ in 0..sample_len {
+        let index = usize::try_from(rng.below(bound))?;
+        sample.push(stats.concept_ids[index]);
+    }
     let root_id = stats.concept_ids[0];
 
     println!("\nQuery benchmarks ({sample_len} random concepts):");
-    let mut sample_iter = sample.iter();
-    time_query("ancestors()", sample_len, || {
-        store.ancestors(*sample_iter.next().unwrap()).len()
+    time_query("ancestors()", &sample, |id| store.ancestors(id).len());
+    time_query("descendants()", &sample, |id| store.descendants(id).len());
+    time_query("subsumes(root, x)", &sample, |id| {
+        usize::from(store.subsumes(root_id, id))
     });
-    let mut sample_iter = sample.iter();
-    time_query("descendants()", sample_len, || {
-        store.descendants(*sample_iter.next().unwrap()).len()
+    time_query("is_active()", &sample, |id| {
+        usize::from(store.is_active(id))
     });
-    let mut sample_iter = sample.iter();
-    time_query("subsumes(root, x)", sample_len, || {
-        store.subsumes(root_id, *sample_iter.next().unwrap()) as usize
-    });
-    let mut sample_iter = sample.iter();
-    time_query("is_active()", sample_len, || {
-        store.is_active(*sample_iter.next().unwrap()) as usize
-    });
-    let mut sample_iter = sample.iter();
-    time_query("fsn()", sample_len, || {
-        store.fsn(*sample_iter.next().unwrap()).is_some() as usize
-    });
-    let mut sample_iter = sample.iter();
-    time_query("preferred_term()", sample_len, || {
-        store
-            .preferred_term(
-                *sample_iter.next().unwrap(),
-                snomed_core::constants::US_ENGLISH_LANGUAGE_REFSET,
-            )
-            .is_some() as usize
+    time_query("fsn()", &sample, |id| usize::from(store.fsn(id).is_some()));
+    time_query("preferred_term()", &sample, |id| {
+        usize::from(
+            store
+                .preferred_term(id, snomed_core::constants::US_ENGLISH_LANGUAGE_REFSET)
+                .is_some(),
+        )
     });
 
     Ok(())

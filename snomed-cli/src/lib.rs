@@ -30,7 +30,7 @@ mod json;
 use std::error::Error;
 use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::io::BufReader;
+use std::io::{self, BufReader, BufWriter};
 use std::path::Path;
 use std::time::Instant;
 
@@ -55,8 +55,8 @@ use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
 use snomed_owl::Axiom;
 
 /// Dispatches on `args[0]` (the subcommand name) and returns the formatted
-/// output. `args` excludes the program name (pass `std::env::args().skip(1)`
-/// collected into a `Vec`, or an equivalent slice in tests).
+/// output. Pass the command and its arguments as Unicode strings, omitting
+/// the program name.
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     let Some((cmd, rest)) = args.split_first() else {
         return Ok(usage());
@@ -121,14 +121,17 @@ fn usage() -> String {
     }
     let _ = writeln!(
         out,
-        "\n<release-dir> is an unzipped RF2 release directory. `load`/`lookup`/`ecl`\n\
-         read its Snapshot view by default; `load --full` reads the Full view."
+        "\n<release-dir> is an unzipped RF2 release directory. Commands read its\n\
+         Snapshot view by default; pass `--full` to `load`, `validate`,\n\
+         `classify`, `nnf`, or directory `export` to read the Full view."
     );
     out
 }
 
 fn cmd_sctid(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let raw = args.first().ok_or("usage: sctid <id>")?;
+    let [raw] = args else {
+        return Err("usage: sctid <id>".into());
+    };
     let id = SctId::parse(raw)?;
 
     let mut out = String::new();
@@ -160,23 +163,34 @@ fn component_type_label(id: SctId) -> String {
     }
 }
 
-fn parse_load_args<'a>(
+fn parse_flag_args<'a>(
     args: &'a [String],
     usage_msg: &'static str,
-) -> Result<(&'a str, ReleaseType), Box<dyn Error>> {
-    let mut dir = None;
+) -> Result<(Vec<&'a str>, ReleaseType), Box<dyn Error>> {
+    let mut positional = Vec::new();
     let mut release_type = ReleaseType::Snapshot;
     for a in args {
         match a.as_str() {
             "--full" => release_type = ReleaseType::Full,
-            other if dir.is_none() => dir = Some(other),
-            other => {
-                return Err(format!("unexpected argument `{other}`\nusage: {usage_msg}").into())
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option `{other}`\nusage: {usage_msg}").into());
             }
+            other => positional.push(other),
         }
     }
-    let dir = dir.ok_or_else(|| format!("usage: {usage_msg}"))?;
-    Ok((dir, release_type))
+    Ok((positional, release_type))
+}
+
+fn parse_load_args<'a>(
+    args: &'a [String],
+    usage_msg: &'static str,
+) -> Result<(&'a str, ReleaseType), Box<dyn Error>> {
+    let (positional, release_type) = parse_flag_args(args, usage_msg)?;
+    match positional.as_slice() {
+        [dir] => Ok((dir, release_type)),
+        [] => Err(format!("usage: {usage_msg}").into()),
+        [_, extra, ..] => Err(format!("unexpected argument `{extra}`\nusage: {usage_msg}").into()),
+    }
 }
 
 fn load(dir: &str, release_type: ReleaseType) -> Result<(SnapshotStore, String), Box<dyn Error>> {
@@ -234,11 +248,11 @@ fn cmd_validate(args: &[String]) -> Result<String, Box<dyn Error>> {
     let (store, mut out) = load(dir, release_type)?;
     let report = store.validate();
 
-    if store.concept_count() == 0 {
-        let _ = writeln!(out, "no concepts loaded: nothing to validate");
-        return Err(Box::new(ValidationFailed { report: out }));
-    }
     if report.is_clean() {
+        if store.concept_count() == 0 {
+            let _ = writeln!(out, "no concepts loaded: nothing to validate");
+            return Err(Box::new(ValidationFailed { report: out }));
+        }
         let _ = writeln!(
             out,
             "no issues found ({} concepts checked)",
@@ -296,6 +310,18 @@ fn write_ids(out: &mut String, label: &str, ids: &[SctId]) {
     }
 }
 
+fn parse_classification_args<'a>(
+    args: &'a [String],
+    usage: &'static str,
+) -> Result<(&'a str, Option<SctId>, ReleaseType), Box<dyn Error>> {
+    let (positional, release_type) = parse_flag_args(args, usage)?;
+    match positional.as_slice() {
+        [dir] => Ok((dir, None, release_type)),
+        [dir, id] => Ok((dir, Some(SctId::parse(id)?), release_type)),
+        _ => Err(usage.into()),
+    }
+}
+
 /// Parses every active OWLExpression refset member in the loaded release
 /// and runs `snomed-classify`'s EL completion over the result. With a
 /// `concept-id`, shows that concept's entailed supertypes (spec/13);
@@ -304,20 +330,8 @@ fn write_ids(out: &mut String, label: &str, ids: &[SctId]) {
 /// same "don't let one bad row block everything else" philosophy as
 /// `load`/`validate`, not a hard error.
 fn cmd_classify(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let usage = "usage: classify <release-dir> [concept-id] [--full]";
-    let mut positional: Vec<&str> = Vec::new();
-    let mut release_type = ReleaseType::Snapshot;
-    for a in args {
-        match a.as_str() {
-            "--full" => release_type = ReleaseType::Full,
-            other => positional.push(other),
-        }
-    }
-    let (dir, concept_id) = match positional.as_slice() {
-        [dir] => (*dir, None),
-        [dir, id] => (*dir, Some(*id)),
-        _ => return Err(usage.into()),
-    };
+    let (dir, concept_id, release_type) =
+        parse_classification_args(args, "usage: classify <release-dir> [concept-id] [--full]")?;
 
     let (store, mut out) = load(dir, release_type)?;
     let axioms = load_owl_axioms(&store, &mut out);
@@ -333,8 +347,7 @@ fn cmd_classify(args: &[String]) -> Result<String, Box<dyn Error>> {
     }
 
     match concept_id {
-        Some(id_str) => {
-            let id = SctId::parse(id_str)?;
+        Some(id) => {
             let mut supers: Vec<SctId> = report.classification.subsumers(id).collect();
             supers.sort();
             let _ = writeln!(
@@ -351,7 +364,13 @@ fn cmd_classify(args: &[String]) -> Result<String, Box<dyn Error>> {
             let concepts: Vec<SctId> = report.classification.concepts().collect();
             let mut total_pairs = 0usize;
             for &concept in &concepts {
-                total_pairs += report.classification.subsumers(concept).count();
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "RCA-EXC-2: total entailed pairs in-memory fits in usize"
+                )]
+                {
+                    total_pairs += report.classification.subsumers(concept).count();
+                }
             }
             let _ = writeln!(
                 out,
@@ -394,20 +413,8 @@ fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Vec<Axiom> {
 /// classification, one layer up from `classify` itself. With a
 /// `concept-id`, shows that concept's form; without one, a summary.
 fn cmd_nnf(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let usage = "usage: nnf <release-dir> [concept-id] [--full]";
-    let mut positional: Vec<&str> = Vec::new();
-    let mut release_type = ReleaseType::Snapshot;
-    for a in args {
-        match a.as_str() {
-            "--full" => release_type = ReleaseType::Full,
-            other => positional.push(other),
-        }
-    }
-    let (dir, concept_id) = match positional.as_slice() {
-        [dir] => (*dir, None),
-        [dir, id] => (*dir, Some(*id)),
-        _ => return Err(usage.into()),
-    };
+    let (dir, concept_id, release_type) =
+        parse_classification_args(args, "usage: nnf <release-dir> [concept-id] [--full]")?;
 
     let (store, mut out) = load(dir, release_type)?;
     let axioms = load_owl_axioms(&store, &mut out);
@@ -423,43 +430,46 @@ fn cmd_nnf(args: &[String]) -> Result<String, Box<dyn Error>> {
     }
 
     match concept_id {
-        Some(id_str) => {
-            let id = SctId::parse(id_str)?;
-            match report.forms.get(&id) {
-                Some(form) => {
-                    let _ = writeln!(out, "{id} necessary normal form:");
-                    let _ = writeln!(out, "  is-a ({}):", form.is_a.len());
-                    for &parent in &form.is_a {
-                        let _ = writeln!(out, "    {parent}  {}", concept_name(&store, parent));
-                    }
-                    let _ = writeln!(out, "  attributes ({}):", form.attributes.len());
-                    for attr in &form.attributes {
-                        let _ = writeln!(
-                            out,
-                            "    group {}: {} ({})  =  {} ({})",
-                            attr.group,
-                            attr.type_id,
-                            concept_name(&store, attr.type_id),
-                            attr.destination_id,
-                            concept_name(&store, attr.destination_id)
-                        );
-                    }
+        Some(id) => match report.forms.get(&id) {
+            Some(form) => {
+                let _ = writeln!(out, "{id} necessary normal form:");
+                let _ = writeln!(out, "  is-a ({}):", form.is_a.len());
+                for &parent in &form.is_a {
+                    let _ = writeln!(out, "    {parent}  {}", concept_name(&store, parent));
                 }
-                None => {
+                let _ = writeln!(out, "  attributes ({}):", form.attributes.len());
+                for attr in &form.attributes {
                     let _ = writeln!(
                         out,
-                        "{id}: no necessary normal form (not named by any input axiom)"
+                        "    group {}: {} ({})  =  {} ({})",
+                        attr.group,
+                        attr.type_id,
+                        concept_name(&store, attr.type_id),
+                        attr.destination_id,
+                        concept_name(&store, attr.destination_id)
                     );
                 }
             }
-        }
+            None => {
+                let _ = writeln!(
+                    out,
+                    "{id}: no necessary normal form (not named by any input axiom)"
+                );
+            }
+        },
         None => {
             let concept_count = report.forms.len();
             let mut total_parents = 0usize;
             let mut total_attributes = 0usize;
             for form in report.forms.values() {
-                total_parents += form.is_a.len();
-                total_attributes += form.attributes.len();
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "RCA-EXC-2: total in-memory parent and attribute counts fit in usize"
+                )]
+                {
+                    total_parents += form.is_a.len();
+                    total_attributes += form.attributes.len();
+                }
             }
             let _ = writeln!(
                 out,
@@ -548,9 +558,8 @@ fn cmd_ecl(args: &[String]) -> Result<String, Box<dyn Error>> {
         [dir, expr] => (dir.as_str(), expr.as_str()),
         _ => return Err("usage: ecl <release-dir> <expression> (quote the expression)".into()),
     };
-    let (store, _) = load(dir, ReleaseType::Snapshot)?;
-
     let expr = snomed_ecl::parse(expr_str)?;
+    let (store, _) = load(dir, ReleaseType::Snapshot)?;
     let matches = snomed_ecl::evaluate(&expr, &store);
     let mut sorted: Vec<SctId> = matches.into_iter().collect();
     sorted.sort();
@@ -571,8 +580,8 @@ fn cmd_ecl(args: &[String]) -> Result<String, Box<dyn Error>> {
 fn cmd_export(args: &[String]) -> Result<String, Box<dyn Error>> {
     let usage =
         "usage: export <rf2-file> [output-file] | export <release-dir> <output-dir> [--full]";
-    let first = args.first().ok_or(usage)?;
-    if Path::new(first).is_dir() {
+    let first_positional = args.iter().find(|a| a.as_str() != "--full").ok_or(usage)?;
+    if Path::new(first_positional).is_dir() || args.iter().any(|a| a == "--full") {
         cmd_export_dir(args)
     } else {
         cmd_export_file(args)
@@ -592,24 +601,18 @@ fn cmd_export_file(args: &[String]) -> Result<String, Box<dyn Error>> {
     let path = Path::new(input);
     let file_name = utf8_file_name(path)?;
     let parsed = ReleaseFileName::parse(file_name)?;
-    let ndjson = match export_to_ndjson(path, &parsed)? {
-        Some(ndjson) => ndjson,
-        None => {
-            return Err(format!(
-                "content type `{}` (summary `{}`) is not yet exportable",
-                parsed.content_type, parsed.summary
-            )
-            .into())
-        }
-    };
+    let export = exporter_for(&parsed)?;
 
     match output {
         Some(out_path) => {
-            let line_count = ndjson.lines().count();
-            fs::write(out_path, &ndjson)?;
+            let line_count = export(path, ExportTarget::File(Path::new(out_path)))?;
             Ok(format!("wrote {line_count} line(s) to {out_path}\n"))
         }
-        None => Ok(ndjson),
+        None => {
+            let mut ndjson = String::new();
+            export(path, ExportTarget::Buffer(&mut ndjson))?;
+            Ok(ndjson)
+        }
     }
 }
 
@@ -618,62 +621,49 @@ fn cmd_export_file(args: &[String]) -> Result<String, Box<dyn Error>> {
 /// than duplicating directory-walking/release-view-filtering logic here —
 /// that's real domain logic and belongs in `snomed-store` (see
 /// `agents/cli-engineer.md`). One `<file-stem>.ndjson` is written per
-/// exported file, flattened into `out_dir` (release file names are unique
-/// within one release view, so no collisions). Unsupported content types
+/// exported file, flattened into `out_dir`. Duplicate output names are
+/// rejected before writing any files. Unsupported content types
 /// are skipped and reported, same as `load`; malformed data in a
 /// recognized file is a hard error, same as `load`.
 fn cmd_export_dir(args: &[String]) -> Result<String, Box<dyn Error>> {
     let usage = "usage: export <release-dir> <output-dir> [--full]";
-    let mut positional = Vec::new();
-    let mut release_type = ReleaseType::Snapshot;
-    for a in args {
-        match a.as_str() {
-            "--full" => release_type = ReleaseType::Full,
-            other => positional.push(other),
-        }
-    }
+    let (positional, release_type) = parse_flag_args(args, usage)?;
     let (dir, out_dir) = match positional.as_slice() {
         [dir, out_dir] => (*dir, *out_dir),
         _ => return Err(usage.into()),
     };
 
     let files = snomed_store::list_release_files(Path::new(dir), release_type)?;
-    fs::create_dir_all(out_dir)?;
-
-    // Two inputs with the same stem (the same file in two subdirectories)
-    // would write the same output path, and the second would silently
-    // replace the first while both counted as exported. Refuse before
-    // writing anything.
-    let mut outputs: std::collections::BTreeMap<String, &Path> = std::collections::BTreeMap::new();
+    let mut jobs = Vec::new();
+    let mut skipped = Vec::new();
+    let mut outputs = std::collections::BTreeMap::new();
     for (path, parsed) in &files {
-        if let Some(first) = outputs.insert(parsed.file_stem(), path) {
+        let export = match exporter_for(parsed) {
+            Ok(export) => export,
+            Err(reason) => {
+                skipped.push((path, reason));
+                continue;
+            }
+        };
+        let name = format!("{}.ndjson", parsed.file_stem());
+        let destination = Path::new(out_dir).join(&name);
+        // Compare ASCII-lowercased filenames so case-differing stems do not
+        // overwrite each other on case-insensitive filesystems (macOS/Windows).
+        if let Some(first) = outputs.insert(name.to_ascii_lowercase(), path) {
             return Err(format!(
-                "{} and {} would both export to {}.ndjson",
+                "{} and {} would both export to {name}",
                 first.display(),
                 path.display(),
-                parsed.file_stem()
             )
             .into());
         }
+        jobs.push((path, destination, export));
     }
 
-    let mut exported = 0usize;
-    let mut skipped: Vec<(std::path::PathBuf, String)> = Vec::new();
-    for (path, parsed) in &files {
-        match export_to_ndjson(path, parsed)? {
-            Some(ndjson) => {
-                let stem = parsed.file_stem();
-                fs::write(Path::new(out_dir).join(format!("{stem}.ndjson")), &ndjson)?;
-                exported += 1;
-            }
-            None => skipped.push((
-                path.clone(),
-                format!(
-                    "content type `{}` (summary `{}`) is not yet exportable",
-                    parsed.content_type, parsed.summary
-                ),
-            )),
-        }
+    fs::create_dir_all(out_dir)?;
+    let exported = jobs.len();
+    for (path, destination, export) in jobs {
+        export(path, ExportTarget::File(&destination))?;
     }
 
     let mut out = String::new();
@@ -698,15 +688,18 @@ fn utf8_file_name(path: &Path) -> Result<&str, Box<dyn Error>> {
     }
 }
 
-/// `Ok(None)` means the (content type, summary) combination isn't wired up
-/// for export yet — a skip, not an error (mirrors `load.rs::dispatch`'s
-/// `Ok(Some(reason))` shape for the same distinction). `Err` is reserved
-/// for genuine I/O/RF2-parsing failure on a file this function recognized.
-fn export_to_ndjson(path: &Path, f: &ReleaseFileName) -> Result<Option<String>, Box<dyn Error>> {
-    let mut out = String::new();
+enum ExportTarget<'a> {
+    Buffer(&'a mut String),
+    File(&'a Path),
+}
+
+type Exporter = fn(&Path, ExportTarget<'_>) -> Result<usize, Box<dyn Error>>;
+
+/// Selects the typed exporter from the file name before opening any files.
+fn exporter_for(f: &ReleaseFileName) -> Result<Exporter, String> {
     macro_rules! export {
         ($record:ty, $to_json:path) => {
-            return finish_export(export_rows::<$record, _>(path, &mut out, $to_json), out)
+            Ok(|path, target| export_rows::<$record, _>(path, target, $to_json))
         };
     }
     match (f.content_type.as_str(), f.summary.as_str()) {
@@ -792,32 +785,69 @@ fn export_to_ndjson(path: &Path, f: &ReleaseFileName) -> Result<Option<String>, 
                 json::member_annotation_refset_to_json
             )
         }
-        (_, _) => Ok(None),
+        (_, _) => Err(format!(
+            "content type `{}` (summary `{}`) is not yet exportable",
+            f.content_type, f.summary
+        )),
     }
 }
 
-fn finish_export(
-    result: Result<(), Box<dyn Error>>,
-    out: String,
-) -> Result<Option<String>, Box<dyn Error>> {
-    match result {
-        Ok(()) => Ok(Some(out)),
-        Err(error) => Err(error),
+fn write_stream<T, F>(
+    reader: Rf2Reader<BufReader<File>, T>,
+    writer: &mut dyn io::Write,
+    to_json: F,
+) -> Result<usize, Box<dyn Error>>
+where
+    T: Rf2Record,
+    F: Fn(&T) -> String,
+{
+    let mut count = 0usize;
+    for row in reader {
+        writeln!(writer, "{}", to_json(&row?))?;
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: row count increments once per streamed RF2 row"
+        )]
+        {
+            count += 1;
+        }
     }
+    writer.flush()?;
+    Ok(count)
 }
 
-fn export_rows<T, F>(path: &Path, out: &mut String, to_json: F) -> Result<(), Box<dyn Error>>
+fn export_rows<T, F>(
+    path: &Path,
+    target: ExportTarget<'_>,
+    to_json: F,
+) -> Result<usize, Box<dyn Error>>
 where
     T: Rf2Record,
     F: Fn(&T) -> String,
 {
     let file = File::open(path)?;
     let reader = Rf2Reader::<_, T>::new(BufReader::new(file))?;
-    for row in reader {
-        out.push_str(&to_json(&row?));
-        out.push('\n');
+    match target {
+        ExportTarget::Buffer(out) => {
+            let mut count = 0usize;
+            for row in reader {
+                out.push_str(&to_json(&row?));
+                out.push('\n');
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "RCA-EXC-2: each row appends >= 2 bytes to in-memory buffer"
+                )]
+                {
+                    count += 1;
+                }
+            }
+            Ok(count)
+        }
+        ExportTarget::File(destination) => {
+            let mut writer = BufWriter::new(File::create(destination)?);
+            write_stream(reader, &mut writer, to_json)
+        }
     }
-    Ok(())
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -1131,5 +1161,88 @@ mod tests {
         let failures = std::array::from_fn::<_, 6, _>(|_| (id, "bad axiom".to_string()));
         write_capped(&mut out, &failures, write_parse_failure);
         assert_eq!(concept_name(&SnapshotStore::builder().build(), id), "?");
+    }
+
+    #[test]
+    fn streaming_export_propagates_write_and_flush_errors() {
+        struct FailOnWrite;
+        impl io::Write for FailOnWrite {
+            fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+                Err(io::Error::other("write failed"))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        struct FailOnFlush;
+        impl io::Write for FailOnFlush {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::Error::other("flush failed"))
+            }
+        }
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("snomed-cli-stream-{}-{nanos}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("sct2_Concept_Snapshot_INT_20190731.txt");
+        fs::write(
+            &input,
+            "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+             138875005\t20190731\t1\t900000000000207008\t900000000000074008\n",
+        )
+        .unwrap();
+        let reader =
+            || Rf2Reader::<_, Concept>::new(BufReader::new(File::open(&input).unwrap())).unwrap();
+        assert!(write_stream(reader(), &mut FailOnWrite, json::concept_to_json).is_err());
+        assert!(write_stream(reader(), &mut FailOnFlush, json::concept_to_json).is_err());
+
+        let bad_row = dir.join("sct2_Concept_Snapshot_INT_20190732.txt");
+        fs::write(
+            &bad_row,
+            "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+             not-an-id\t20190731\t1\t900000000000207008\t900000000000074008\n",
+        )
+        .unwrap();
+        let bad_reader =
+            Rf2Reader::<_, Concept>::new(BufReader::new(File::open(&bad_row).unwrap())).unwrap();
+        assert!(write_stream(bad_reader, &mut Vec::new(), json::concept_to_json).is_err());
+
+        // `export --full` with a non-directory path still routes through directory export
+        // (exercising the `--full` branch of `cmd_export`), and `lookup` skips inactive synonyms.
+        let missing_dir = dir.join("does-not-exist");
+        let out_dir = dir.join("out");
+        assert!(run(&[
+            "export".into(),
+            "--full".into(),
+            missing_dir.display().to_string(),
+            out_dir.display().to_string(),
+        ])
+        .is_err());
+
+        let desc_id =
+            SctId::compose(9901, snomed_core::sctid::ComponentType::Description, None).unwrap();
+        fs::write(
+            dir.join("sct2_Description_Snapshot-en_INT_20190731.txt"),
+            format!(
+                "id\teffectiveTime\tactive\tmoduleId\tconceptId\tlanguageCode\ttypeId\tterm\tcaseSignificanceId\n\
+                 {desc_id}\t20190731\t0\t900000000000207008\t138875005\ten\t900000000000013009\tRetired synonym\t900000000000448009\n"
+            ),
+        )
+        .unwrap();
+        let lookup_out = run(&[
+            "lookup".into(),
+            dir.display().to_string(),
+            "138875005".into(),
+        ])
+        .unwrap();
+        assert!(!lookup_out.contains("Retired synonym"));
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

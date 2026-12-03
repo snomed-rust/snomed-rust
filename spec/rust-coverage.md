@@ -6,13 +6,15 @@ tool is installed by CI and is not a Cargo dependency of any published crate.
 
 ## Rules
 
-1. CI MUST run the complete workspace test suite under LLVM source coverage
-   and fail when any production region, function, or line is uncovered.
+1. CI MUST run the complete workspace test suite under LLVM source and branch
+   coverage and fail when any production region, function, line, or branch
+   outcome is uncovered.
 2. Exact coverage is keyed by production source coordinates. Identical regions
-   emitted into the `cfg(test)` library, integration-test library, or generic
-   object copies MUST be unioned before the 100% threshold is applied. Counting
-   an unexecuted duplicate object as different source code is forbidden; an
-   uncovered source coordinate still fails regardless of how many copies exist.
+   and branches emitted into the `cfg(test)` library, integration-test library,
+   or generic object copies MUST be unioned before the 100% threshold is
+   applied. Counting an unexecuted duplicate object as different source code is
+   forbidden; an uncovered source coordinate still fails regardless of how many
+   copies exist.
 3. New behavior MUST still receive focused assertions for its success,
    boundary, malformed-input, and deterministic-order paths where applicable.
    Passing the aggregate threshold does not excuse an untested feature.
@@ -24,19 +26,20 @@ tool is installed by CI and is not a Cargo dependency of any published crate.
    but uses nightly Rust's `coverage(off)` on inline `#[cfg(test)]` modules and
    ignores integration-test source paths. The nightly toolchain MUST be pinned
    when this report becomes a CI gate. These exclusions affect only test code;
-   no production file, function, line, or region may be excluded.
+   no production file, function, line, region, or branch may be excluded.
 
 The local equivalent of the CI gate is:
 
 ```sh
-cargo +nightly-2026-11-13 llvm-cov --workspace --json \
+cargo +nightly-2026-11-13 llvm-cov --workspace --branch --json \
   --output-path coverage.json --ignore-filename-regex '(^|/)tests/'
 bin/check-production-coverage coverage.json
 ```
 
 The checker rejects malformed or empty reports, considers only Rust files in
 workspace crate `src/` trees, excludes test sources, and unions only regions
-whose complete file/start/end coordinates are identical. It reports the raw
-deduplicated denominators so a toolchain instrumentation change is visible.
-Its deterministic smoke suite (`bin/check-production-coverage --self-test`)
-MUST pass in CI before the measured report is accepted.
+and branches whose complete file/start/end coordinates are identical. It
+reports the raw deduplicated denominators so a toolchain instrumentation change
+is visible. Its deterministic smoke suite
+(`bin/check-production-coverage --self-test`) MUST pass in CI before the
+measured report is accepted.

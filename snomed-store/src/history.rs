@@ -242,11 +242,18 @@ impl HistoryStoreBuilder {
             map
         }
 
-        // Refset members sort by their core's effectiveTime; every type
-        // embeds `RefsetMemberCore`, so one helper covers all eighteen.
-        fn sort_members<T: RefsetMember>(map: &mut HashMap<MemberId, Vec<T>>) {
+        // Refset members sort by their core's effectiveTime, breaking
+        // equal-effectiveTime ties by full content `Ord` so history order
+        // and point-in-time reconstruction never depend on arrival order
+        // (spec/09 rules 3 and 5).
+        fn sort_members<T: RefsetMember + Ord>(map: &mut HashMap<MemberId, Vec<T>>) {
             for versions in map.values_mut() {
-                versions.sort_by_key(|m| m.core().effective_time.as_u32());
+                versions.sort_by(|left, right| {
+                    left.core()
+                        .effective_time
+                        .cmp(&right.core().effective_time)
+                        .then_with(|| left.cmp(right))
+                });
             }
         }
         let mut refsets = self.refsets;
@@ -1175,5 +1182,28 @@ mod tests {
             .is_empty());
         // Member types keep separate histories from each other.
         assert!(store.simple_member_history(uuid).is_empty());
+
+        // Equal-effectiveTime refset rows break ties by full content `Ord`,
+        // independent of insertion order (spec/09 rules 3 and 5).
+        let inactive_tie = member(20250131, constants::ACCEPTABLE, false);
+        let active_tie = member(20250131, constants::PREFERRED, true);
+        let mut forward = HistoryStore::builder();
+        forward.add_language_member(inactive_tie.clone());
+        forward.add_language_member(active_tie.clone());
+        let forward = forward.build();
+
+        let mut reverse = HistoryStore::builder();
+        reverse.add_language_member(active_tie);
+        reverse.add_language_member(inactive_tie);
+        let reverse = reverse.build();
+
+        assert_eq!(
+            forward.language_member_history(uuid),
+            reverse.language_member_history(uuid)
+        );
+        assert_eq!(
+            forward.language_member_at(uuid, EffectiveTime::new_unchecked(20250131)),
+            reverse.language_member_at(uuid, EffectiveTime::new_unchecked(20250131))
+        );
     }
 }

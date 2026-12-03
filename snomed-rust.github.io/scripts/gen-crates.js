@@ -9,7 +9,7 @@
 // Only the [package] section of each Cargo.toml is read, so a `name` or
 // `description` under [dependencies] can't be picked up by mistake.
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,8 +17,13 @@ const siteRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 // This directory is a subtree of the snomed-rust workspace, so the default
 // root is its parent. CI passes an explicit path instead: `git subtree push`
 // sends only this directory to the pages repo, so Cargo.toml does not travel
-// with it and the workflow checks the public monorepo out separately.
-const root = process.argv[2] ?? join(siteRoot, '..');
+// with it and the workflow checks the public monorepo out separately into
+// `.monorepo`. Fall back to `.monorepo` automatically when `../Cargo.toml`
+// is absent.
+const defaultRoot = existsSync(join(siteRoot, '..', 'Cargo.toml'))
+	? join(siteRoot, '..')
+	: join(siteRoot, '.monorepo');
+const root = process.argv[2] ?? defaultRoot;
 const out = join(siteRoot, 'src/lib/generated/crates.json');
 
 /** Return the body of `[section]` up to the next top-level table header. */
@@ -46,7 +51,11 @@ const crates = members.map((path) => {
 	const manifest = readFileSync(join(root, path, 'Cargo.toml'), 'utf8');
 	const pkg = section(manifest, 'package');
 	const name = str(pkg, 'name');
-	const purpose = str(pkg, 'description');
+	// Cargo.toml descriptions carry the full trademark notice for crates.io;
+	// strip the repeated suffix on the website table, where the footer displays
+	// the verbatim notice once.
+	const rawPurpose = str(pkg, 'description') ?? '';
+	const purpose = rawPurpose.replace(/\s*SNOMED®,\s*SNOMED CT®[\s\S]*$/, '').trim();
 	if (!name) throw new Error(`${path}/Cargo.toml has no [package] name`);
 	if (!purpose) throw new Error(`${path}/Cargo.toml has no [package] description`);
 	return { name, path, purpose };

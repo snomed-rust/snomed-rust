@@ -49,12 +49,16 @@ pub fn subsumes(
 
     Ok(if code_a == code_b {
         SubsumeOutcome::Equivalent
-    } else if store.subsumes(code_a, code_b) {
-        SubsumeOutcome::Subsumes
-    } else if store.subsumes(code_b, code_a) {
-        SubsumeOutcome::SubsumedBy
     } else {
-        SubsumeOutcome::NotSubsumed
+        match (
+            store.subsumes(code_a, code_b),
+            store.subsumes(code_b, code_a),
+        ) {
+            (true, true) => SubsumeOutcome::Equivalent,
+            (true, false) => SubsumeOutcome::Subsumes,
+            (false, true) => SubsumeOutcome::SubsumedBy,
+            (false, false) => SubsumeOutcome::NotSubsumed,
+        }
     })
 }
 
@@ -83,7 +87,12 @@ mod tests {
 
     fn is_a(item: u64, source: SctId, destination: SctId) -> Relationship {
         Relationship {
-            id: SctId::compose(1000 + item, ComponentType::Relationship, None).unwrap(),
+            id: SctId::compose(
+                1000_u64.checked_add(item).unwrap(),
+                ComponentType::Relationship,
+                None,
+            )
+            .unwrap(),
             effective_time: EffectiveTime::new_unchecked(20190731),
             active: true,
             module_id: constants::CORE_MODULE,
@@ -170,5 +179,24 @@ mod tests {
         assert_eq!(SubsumeOutcome::Subsumes.as_fhir_code(), "subsumes");
         assert_eq!(SubsumeOutcome::SubsumedBy.as_fhir_code(), "subsumed-by");
         assert_eq!(SubsumeOutcome::NotSubsumed.as_fhir_code(), "not-subsumed");
+    }
+
+    #[test]
+    fn mutual_subsumption_on_cyclic_hierarchy_reports_equivalent() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(FINDING));
+        b.add_concept(concept(DISEASE));
+        b.add_relationship(is_a(1, DISEASE, FINDING));
+        b.add_relationship(is_a(2, FINDING, DISEASE));
+        let store = b.build();
+
+        assert_eq!(
+            subsumes(&store, SNOMED_CT_SYSTEM, FINDING, DISEASE).unwrap(),
+            SubsumeOutcome::Equivalent
+        );
+        assert_eq!(
+            subsumes(&store, SNOMED_CT_SYSTEM, DISEASE, FINDING).unwrap(),
+            SubsumeOutcome::Equivalent
+        );
     }
 }

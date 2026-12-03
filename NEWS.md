@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.56.0**, released 2026-09-13 |
+| Version | **0.57.0**, released 2026-11-17 |
 | Crates | nine, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -19,16 +19,10 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.56.0 extends the ECL `{{ M ... }}` member filter constraint's
-`value` column to `MemberAnnotationRefsetMember`'s own column of that
-name — a distinct row from `ComponentAnnotationRefsetMember`'s,
-sharing only the RF2 field name. No new `MemberFilterKind` variant,
-and not even a new row-set check: `languageDialectCode`'s own
-earlier extension to this type already put the machinery in place.
-Completes `MemberAnnotationRefsetMember`'s column coverage but for
-`referencedMemberId`. Purely additive: no public API removed or
-changed, existing code compiles unmodified. Full detail is in the
-[changelog](CHANGELOG.md).
+0.57.0 raises the MSRV from Rust 1.96 to 1.98 under the rolling
+current-stable-minus-two policy, with no API changes (following 0.56.1's
+maintenance dependency refresh and 0.56.0's `MemberAnnotationRefsetMember`
+`value` filter). Full detail is in the [changelog](CHANGELOG.md).
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
 adoption:** a minor version bump may include breaking API changes. The

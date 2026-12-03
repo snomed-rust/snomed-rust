@@ -38,14 +38,24 @@ def production_path(raw, root):
 def analyze(report, root):
     """Return deduplicated maps for regions, functions, and lines."""
     try:
-        functions = report["data"][0]["functions"]
-    except (KeyError, IndexError, TypeError) as error:
+        entries = report["data"]
+    except (KeyError, TypeError) as error:
         raise CoverageError("input is not an LLVM coverage JSON export") from error
-    if not isinstance(functions, list):
-        raise CoverageError("LLVM coverage `functions` must be a list")
+    if not isinstance(entries, list) or not entries:
+        raise CoverageError("input is not an LLVM coverage JSON export")
+
+    functions = []
+    for entry in entries:
+        if not isinstance(entry, dict) or "functions" not in entry:
+            raise CoverageError("input is not an LLVM coverage JSON export")
+        entry_functions = entry["functions"]
+        if not isinstance(entry_functions, list):
+            raise CoverageError("LLVM coverage `functions` must be a list")
+        functions.extend(entry_functions)
 
     regions = {}
     source_functions = {}
+    branches = {}
 
     for function in functions:
         if not isinstance(function, dict):
@@ -70,6 +80,25 @@ def analyze(report, root):
             regions[key] = max(regions.get(key, 0), count)
             function_regions.append(key)
             function_count = max(function_count, count)
+        for branch in function.get("branches", []):
+            if not isinstance(branch, list) or len(branch) < 7:
+                continue
+            file_id = branch[6]
+            if not isinstance(file_id, int) or not 0 <= file_id < len(filenames):
+                continue
+            path = production_path(filenames[file_id], root)
+            if path is None:
+                continue
+            coordinates = branch[0:4]
+            true_count, false_count = branch[4], branch[5]
+            if not all(
+                isinstance(value, int) for value in [*coordinates, true_count, false_count]
+            ):
+                raise CoverageError("LLVM coverage branch coordinates must be integers")
+            true_key = (path, *coordinates, "true")
+            false_key = (path, *coordinates, "false")
+            branches[true_key] = max(branches.get(true_key, 0), true_count)
+            branches[false_key] = max(branches.get(false_key, 0), false_count)
         if function_regions:
             # The region-coordinate set is the stable source identity shared
             # by cfg(test), integration, and generic object copies.
@@ -85,7 +114,7 @@ def analyze(report, root):
             key = (path, line)
             lines[key] = max(lines.get(key, 0), count)
 
-    return regions, source_functions, lines
+    return regions, source_functions, lines, branches
 
 
 def uncovered(maps):
@@ -116,9 +145,66 @@ def self_test():
 
     if any(uncovered(analyze(report(0, 3), root))):
         raise AssertionError("a covered duplicate did not cover its source coordinate")
+    multi_data = {
+        "data": [
+            {
+                "functions": [
+                    {
+                        "filenames": ["/workspace/crate/src/lib.rs"],
+                        "regions": [[10, 1, 10, 8, 0, 0, 0, 0]],
+                    }
+                ]
+            },
+            {
+                "functions": [
+                    {
+                        "filenames": ["/workspace/crate/src/lib.rs"],
+                        "regions": [[10, 1, 10, 8, 2, 0, 0, 0]],
+                    }
+                ]
+            },
+        ]
+    }
+    if any(uncovered(analyze(multi_data, root))):
+        raise AssertionError("coverage across multiple `data` entries was not unioned")
     missing = uncovered(analyze(report(0, 0), root))
-    if [len(items) for items in missing] != [1, 1, 1]:
+    if [len(items) for items in missing] != [1, 1, 1, 0]:
         raise AssertionError("an uncovered coordinate was not reported in every metric")
+    branched = {
+        "data": [
+            {
+                "functions": [
+                    {
+                        "filenames": ["/workspace/crate/src/lib.rs"],
+                        "regions": [[10, 1, 10, 8, 1, 0, 0, 0]],
+                        "branches": [[10, 4, 10, 8, 1, 0, 0, 0, 4]],
+                    },
+                    {
+                        "filenames": ["/workspace/crate/src/lib.rs"],
+                        "regions": [[10, 1, 10, 8, 1, 0, 0, 0]],
+                        "branches": [[10, 4, 10, 8, 0, 2, 0, 0, 4]],
+                    },
+                ]
+            }
+        ]
+    }
+    if any(uncovered(analyze(branched, root))):
+        raise AssertionError("a covered duplicate branch did not cover its source coordinate")
+    branched_missing = {
+        "data": [
+            {
+                "functions": [
+                    {
+                        "filenames": ["/workspace/crate/src/lib.rs"],
+                        "regions": [[10, 1, 10, 8, 1, 0, 0, 0]],
+                        "branches": [[10, 4, 10, 8, 2, 0, 0, 0, 4]],
+                    }
+                ]
+            }
+        ]
+    }
+    if [len(items) for items in uncovered(analyze(branched_missing, root))] != [0, 0, 0, 1]:
+        raise AssertionError("an uncovered branch half was not reported")
     try:
         analyze({"data": []}, root)
     except CoverageError:
@@ -148,25 +234,33 @@ def main():
         print(f"Exact production coverage failed: {error}")
         return 1
 
-    uncovered_regions, uncovered_functions, uncovered_lines = uncovered(maps)
-    if uncovered_regions or uncovered_functions or uncovered_lines:
+    uncovered_regions, uncovered_functions, uncovered_lines, uncovered_branches = uncovered(maps)
+    if uncovered_regions or uncovered_functions or uncovered_lines or uncovered_branches:
+        branch_summary = (
+            f", and {len(uncovered_branches)} branch(es)" if maps[3] else ""
+        )
         print(
             "Exact production coverage failed: "
             f"{len(uncovered_regions)} region(s), "
-            f"{len(uncovered_functions)} function(s), and "
-            f"{len(uncovered_lines)} line(s) uncovered."
+            f"{len(uncovered_functions)} function(s), "
+            f"{len(uncovered_lines)} line(s){branch_summary} uncovered."
         )
         for path, start_line, start_col, end_line, end_col in uncovered_regions[:20]:
             print(f"  {path}:{start_line}:{start_col}-{end_line}:{end_col}")
+        for path, start_line, start_col, end_line, end_col, side in uncovered_branches[:20]:
+            print(f"  branch {path}:{start_line}:{start_col}-{end_line}:{end_col} ({side})")
         return 1
 
-    regions, source_functions, lines = maps
+    regions, source_functions, lines, branches = maps
+    branch_summary = (
+        f", and {len(branches)}/{len(branches)} branches" if branches else ""
+    )
     print(
         "Exact production coverage passed: "
         f"{len(regions)}/{len(regions)} regions, "
-        f"{len(source_functions)}/{len(source_functions)} functions, and "
-        f"{len(lines)}/{len(lines)} lines (100.00% each; equivalent LLVM object "
-        "copies unioned by source coordinate)."
+        f"{len(source_functions)}/{len(source_functions)} functions, "
+        f"{len(lines)}/{len(lines)} lines{branch_summary} (100.00% each; "
+        "equivalent LLVM object copies unioned by source coordinate)."
     )
     return 0
 

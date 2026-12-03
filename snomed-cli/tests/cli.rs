@@ -10,6 +10,7 @@ use snomed_core::sctid::{ComponentType, SctId};
 struct TempDir(PathBuf);
 
 impl TempDir {
+    #[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
     fn new(label: &str) -> Self {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -34,6 +35,7 @@ impl Drop for TempDir {
     }
 }
 
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn write(dir: &Path, relative: &str, contents: &str) {
     let path = dir.join(relative);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -41,6 +43,7 @@ fn write(dir: &Path, relative: &str, contents: &str) {
 }
 
 /// A tiny Snapshot release: root -> finding -> disease, each with an FSN.
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn write_synthetic_release(root: &Path) {
     write(
         root,
@@ -79,6 +82,29 @@ fn write_synthetic_release(root: &Path) {
 }
 
 #[test]
+#[cfg(any(unix, windows))]
+fn binary_reports_position_of_non_unicode_argument() {
+    #[cfg(unix)]
+    let invalid = {
+        use std::os::unix::ffi::OsStrExt;
+        std::ffi::OsStr::from_bytes(b"release-\xff")
+    };
+    #[cfg(windows)]
+    let invalid = {
+        use std::os::windows::ffi::OsStringExt;
+        std::ffi::OsString::from_wide(&[0xd800])
+    };
+    let output = Command::new(env!("CARGO_BIN_EXE_snomed-cli"))
+        .arg("load")
+        .arg(invalid)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    assert_eq!(output.stderr, b"error: argument 2 is not valid Unicode\n");
+}
+
+#[test]
 fn binary_entry_point_prints_success_and_error_results() {
     let binary = env!("CARGO_BIN_EXE_snomed-cli");
     let help = Command::new(binary).arg("help").output().unwrap();
@@ -94,6 +120,15 @@ fn binary_entry_point_prints_success_and_error_results() {
         .output()
         .unwrap();
     assert!(sctid.status.success());
+    let extra = Command::new(binary)
+        .args(["sctid", "138875005", "404684003"])
+        .output()
+        .unwrap();
+    assert_eq!(extra.status.code(), Some(1));
+    assert!(extra.stdout.is_empty());
+    assert!(String::from_utf8(extra.stderr)
+        .unwrap()
+        .contains("usage: sctid <id>"));
 
     let tmp = TempDir::new("binary-classify-skipped");
     write_synthetic_release(tmp.path());
@@ -333,11 +368,11 @@ fn export_dir_skips_content_it_cannot_export_and_reports_it() {
     // Component's real pattern is `iRefset` (spec/08) — deliberately
     // mismatched, mirroring `snomed-store::load.rs`'s own test fixture
     // for the same "recognized name, unrecognized dispatch" shape.
-    write(
-        tmp.path(),
-        "Snapshot/Refset/Ordered/der2_cRefset_OrderedComponentSnapshot_INT_20190731.txt",
-        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\torderId\n",
-    );
+    let name = "der2_cRefset_OrderedComponentSnapshot_INT_20190731.txt";
+    let dirs = [tmp.path().join("A"), tmp.path().join("B")];
+    for dir in &dirs {
+        write(dir, name, "unsupported content\n");
+    }
     let out_dir = tmp.path().join("ndjson-out");
 
     let summary = snomed_cli::run(&[
@@ -348,17 +383,23 @@ fn export_dir_skips_content_it_cannot_export_and_reports_it() {
     .unwrap();
 
     assert!(
-        summary.contains("exported 3 file(s), skipped 1"),
+        summary.contains("exported 3 file(s), skipped 2"),
         "{summary}"
     );
-    assert!(summary.contains("is not yet exportable"), "{summary}");
+    let skipped: Vec<_> = summary.lines().skip(1).collect();
+    assert_eq!(skipped.len(), 2);
+    for (line, dir) in skipped.iter().zip(dirs) {
+        assert!(line.contains(dir.join(name).to_str().unwrap()), "{line}");
+        assert!(line.contains("is not yet exportable"), "{line}");
+    }
+    assert_eq!(fs::read_dir(out_dir).unwrap().count(), 3);
 }
 
 #[test]
 fn export_covers_the_mrcm_and_ordered_annotation_refset_types() {
     // The 8 refset types added to snomed-rf2/snomed-store after `export`
     // first shipped (4 MRCM, 4 Ordered/Annotation) were never wired into
-    // export_to_ndjson's dispatch until now — this proves two of the
+    // the CLI's export dispatch until now — this proves two of the
     // eight (one MRCM, one Ordered) actually export, not just parse.
     let tmp = TempDir::new("export-mrcm-ordered");
     let mrcm_file = tmp
@@ -653,14 +694,19 @@ fn command_error_boundaries_propagate_in_the_integration_build() {
         "not-an-id".to_string(),
     ])
     .is_err());
-    assert!(snomed_cli::run(&["ecl".to_string(), dir.to_string(), "<<<".to_string(),]).is_err());
+    let absent = tmp.path().join("absent-release");
+    let absent = absent.to_str().unwrap();
+    let error = snomed_cli::run(&["ecl".into(), absent.into(), "<<<".into()]).unwrap_err();
+    assert!(error.is::<snomed_ecl::EclError>(), "{error}");
     for command in ["classify", "nnf"] {
-        assert!(snomed_cli::run(&[
-            command.to_string(),
-            dir.to_string(),
-            "not-an-id".to_string(),
+        let error = snomed_cli::run(&[
+            command.into(),
+            "--full".into(),
+            absent.into(),
+            "not-an-id".into(),
         ])
-        .is_err());
+        .unwrap_err();
+        assert!(error.is::<snomed_core::SctIdError>(), "{command}: {error}");
     }
 
     let missing = tmp.path().join("sct2_Concept_Snapshot_INT_20190731.txt");
@@ -728,6 +774,35 @@ fn export_dir_reads_the_full_view_with_the_full_flag() {
     assert!(out_dir
         .join("sct2_Concept_Full_INT_20190731.ndjson")
         .exists());
+
+    // Leading `--full` also routes to directory export, and unknown flags
+    // fail cleanly without creating output directories named after the flag.
+    let out_dir_leading = tmp.path().join("ndjson-leading");
+    let leading = snomed_cli::run(&[
+        "export".to_string(),
+        "--full".to_string(),
+        tmp.path().to_str().unwrap().to_string(),
+        out_dir_leading.to_str().unwrap().to_string(),
+    ])
+    .unwrap();
+    assert!(
+        leading.contains("exported 1 file(s), skipped 0"),
+        "{leading}"
+    );
+
+    let err = snomed_cli::run(&[
+        "export".to_string(),
+        tmp.path().to_str().unwrap().to_string(),
+        "--bogus".to_string(),
+    ])
+    .unwrap_err();
+    assert!(
+        err.to_string().contains("unknown option `--bogus`"),
+        "{err}"
+    );
+    assert!(!Path::new("--bogus").exists());
+    assert!(snomed_cli::run(&["load".to_string(), "--bogus".to_string()]).is_err());
+    assert!(snomed_cli::run(&["classify".to_string(), "--bogus".to_string()]).is_err());
 }
 
 #[test]
@@ -1056,6 +1131,34 @@ fn validate_binary_exits_non_zero_on_findings_and_prints_the_report() {
 }
 
 #[test]
+fn validate_binary_reports_dangling_sources_when_no_concepts_were_loaded() {
+    let tmp = TempDir::new("validate-concrete-only");
+    let id = SctId::compose(4001, ComponentType::Relationship, None).unwrap();
+    write(
+        tmp.path(),
+        "sct2_RelationshipConcreteValues_Snapshot_INT_20190731.txt",
+        &format!(
+            "id\teffectiveTime\tactive\tmoduleId\tsourceId\tvalue\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId\n\
+             {id}\t20190731\t1\t900000000000207008\t138875005\t#1\t0\t404684003\t900000000000011006\t900000000000451002\n"
+        ),
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_snomed-cli"))
+        .arg("validate")
+        .arg(tmp.path())
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("1 issue(s) found"), "{stdout}");
+    assert!(
+        stdout.contains(&format!(
+            "dangling relationship source references (1):\n    {id}\n"
+        )),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn export_dir_refuses_inputs_that_would_share_an_output_file() {
     let tmp = TempDir::new("export-dir-collision");
     let concept = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
@@ -1120,4 +1223,49 @@ fn validate_reports_an_unsatisfied_module_dependency() {
         "{out}"
     );
     assert!(out.contains(member), "{out}");
+}
+
+#[test]
+fn cli_usage_lookup_without_fsn_and_export_full_non_dir_errors() {
+    let usage = snomed_cli::run(&[]).unwrap();
+    assert!(usage.contains("snomed-cli"), "{usage}");
+
+    let tmp = TempDir::new("cli-lookup-no-fsn");
+    write(
+        tmp.path(),
+        "Snapshot/Terminology/sct2_Concept_Snapshot_INT_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+         138875005\t20190731\t1\t900000000000207008\t900000000000074008\n",
+    );
+    let desc_id = SctId::compose(4010, ComponentType::Description, None).unwrap();
+    write(
+        tmp.path(),
+        "Snapshot/Terminology/sct2_Description_Snapshot-en_INT_20190731.txt",
+        &format!(
+            "id\teffectiveTime\tactive\tmoduleId\tconceptId\tlanguageCode\ttypeId\tterm\tcaseSignificanceId\n\
+             {desc_id}\t20190731\t0\t900000000000207008\t138875005\ten\t900000000000013009\tRetired synonym\t900000000000448009\n"
+        ),
+    );
+
+    let out = snomed_cli::run(&[
+        "lookup".to_string(),
+        tmp.path().to_str().unwrap().to_string(),
+        "138875005".to_string(),
+    ])
+    .unwrap();
+    assert!(out.contains("138875005  active=true"), "{out}");
+    assert!(!out.contains("FSN:"), "{out}");
+    assert!(!out.contains("Retired synonym"), "{out}");
+
+    let concept_file = tmp
+        .path()
+        .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20190731.txt");
+    let out_dir = tmp.path().join("full-out");
+    assert!(snomed_cli::run(&[
+        "export".to_string(),
+        "--full".to_string(),
+        concept_file.to_str().unwrap().to_string(),
+        out_dir.to_str().unwrap().to_string(),
+    ])
+    .is_err());
 }

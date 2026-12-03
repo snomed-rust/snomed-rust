@@ -44,22 +44,26 @@ fuzz_target!(|data: &str| {
         }
     }
 
-    // spec/14 rules 1 and 5: the normal form's parents are entailed
-    // subsumers, mutually non-redundant, and never empty for a concept
-    // that has any entailed subsumer at all — an equivalence class must
-    // not eliminate itself.
+    // spec/14 rules 1, 3, and 5: the normal form's parents are strict
+    // entailed subsumers (never equivalent concepts), mutually
+    // non-redundant, and never empty for a concept that has any strict
+    // entailed subsumer — an equivalence class of parents must not
+    // eliminate itself.
     let nnf = necessary_normal_form(&axioms);
     for (&concept, form) in &nnf.forms {
-        let subsumers: HashSet<_> = classification.subsumers(concept).collect();
+        let strict_subsumers: HashSet<_> = classification
+            .subsumers(concept)
+            .filter(|&sup| !classification.is_subsumed_by(sup, concept))
+            .collect();
         for &parent in &form.is_a {
             assert!(
-                subsumers.contains(&parent),
-                "a normal form parent must be an entailed subsumer"
+                strict_subsumers.contains(&parent),
+                "a normal form parent must be a strict entailed subsumer"
             );
         }
         assert!(
-            subsumers.is_empty() == form.is_a.is_empty(),
-            "a concept with entailed subsumers must keep at least one parent"
+            strict_subsumers.is_empty() == form.is_a.is_empty(),
+            "a concept with strict entailed subsumers must keep at least one parent"
         );
         for &p in &form.is_a {
             for &q in &form.is_a {
@@ -72,5 +76,35 @@ fuzz_target!(|data: &str| {
                 }
             }
         }
+        // spec/14: attributes are sorted, deduplicated within each group, and
+        // numbered contiguously (optional 0, then 1..=k with no gaps).
+        assert!(
+            form.attributes.windows(2).all(|w| {
+                (w[0].group, w[0].type_id, w[0].destination_id)
+                    < (w[1].group, w[1].type_id, w[1].destination_id)
+            }),
+            "normal form attributes must be strictly ordered with no duplicates"
+        );
+        let mut expected_group = 0u32;
+        for attr in &form.attributes {
+            if attr.group != expected_group {
+                assert_eq!(
+                    attr.group,
+                    expected_group + 1,
+                    "role groups must be numbered contiguously starting at 1"
+                );
+                expected_group = attr.group;
+            }
+        }
     }
+
+    // spec/09 rule 5 & spec/14: necessary normal form generation is
+    // deterministic regardless of input axiom order.
+    let mut reversed = axioms;
+    reversed.reverse();
+    let nnf_reversed = necessary_normal_form(&reversed);
+    assert_eq!(
+        nnf.forms, nnf_reversed.forms,
+        "necessary normal form must be independent of axiom order"
+    );
 });

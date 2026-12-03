@@ -43,6 +43,13 @@ pub enum OwlError {
     TrailingInput {
         pos: usize,
     },
+    /// Class expressions nested deeper than the parser's recursion limit
+    /// (`spec/12 rule 5`). Caps recursion so pathologically nested input
+    /// returns an error instead of exhausting the call stack.
+    MaxNestingDepthExceeded {
+        pos: usize,
+        limit: usize,
+    },
 }
 
 impl fmt::Display for OwlError {
@@ -78,6 +85,12 @@ impl fmt::Display for OwlError {
             }
             OwlError::TrailingInput { pos } => {
                 write!(f, "unexpected trailing input at position {pos}")
+            }
+            OwlError::MaxNestingDepthExceeded { pos, limit } => {
+                write!(
+                    f,
+                    "nesting depth exceeded limit of {limit} at position {pos}"
+                )
             }
         }
     }
@@ -119,6 +132,7 @@ mod tests {
                 keyword: "ObjectUnionOf".to_owned(),
             },
             OwlError::TrailingInput { pos: 7 },
+            OwlError::MaxNestingDepthExceeded { pos: 8, limit: 100 },
         ];
         for error in &cases {
             assert!(!error.to_string().is_empty());

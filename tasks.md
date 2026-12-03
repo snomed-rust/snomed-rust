@@ -85,9 +85,180 @@ live in
 2026-09-13 for the 40 KB budget. Search both files for earlier work.
 
 Completed work from 2026-11-19 onward through release 0.56.0 is in
-[`docs/tasks-archive-58.md`](docs/tasks-archive-58.md).
+[`docs/tasks-archive-58.md`](docs/tasks-archive-58.md); the completed ECL
+`memberFieldFilter` column coverage map through 0.57.0 is in
+[`docs/tasks-archive-59.md`](docs/tasks-archive-59.md).
 
 ## Next up
+
+### High-priority audit fixes (2026-11-30)
+
+- [x] **`snomed-classify` NNF equivalence-class parents, Rule 2 soundness, intra-group reduction, and Pass 2 determinism.**
+      Exclude concepts equivalent to `c` from `proximal_parents` so
+      equivalent concepts stay attached to strict parents and inherit
+      parent attributes (`spec/14` rule 3); reduce intra-group redundancy
+      and duplicates; restrict Rule 2 `NodeGraphs` to ungrouped attributes
+      (closing over subproperties), forbid zero-hop self-reachability, and
+      bound multi-hop traversal to right-recursive chains or transitive
+      properties (`spec/14` rule 6); keep Pass 1 cache immutable and visit
+      affected concepts in sorted order during Pass 2.
+- [x] **`snomed-store` language acceptability precedence and `HistoryStore` refset tie-breaking.**
+      Order language-acceptability tie-breaking `(effective_time, id,
+      acceptability_id)` so newer `effectiveTime` wins before UUID
+      (`spec/09` rule 2); tie-break equal-`effectiveTime` refset rows in
+      `HistoryStoreBuilder::build` by full `Ord` (`spec/09` rules 3 and 5);
+      add `SnapshotStore::member_refset_ids` for inactive-inclusive
+      wildcard member queries.
+- [x] **`snomed-ecl` filter, wildcard, parser nesting, and grammar fixes.**
+      Fix `EffectiveTimeFilter` `!=` over date sets (negated set OR,
+      matching every other set filter; `spec/10-ecl-filters.md`); fix
+      `wild_matches` `*` precedence when the target term contains literal
+      `*`; cap iterative `Dotted` and `{{ ... }}` chains under
+      `MAX_NESTING_DEPTH` (`spec/10` rule 19); support trailing filters and
+      refinements after parenthesized attribute values; support `HISTORY (*
+      ...)` custom refset expressions starting with `*`; reject `{{ M }}`
+      after parenthesized refset expressions (`spec/10` rule 18); use
+      `member_refset_ids` for `^ * {{ M active = false }}`.
+- [x] **`snomed-owl` nesting depth guard.** Add `MAX_NESTING_DEPTH = 100`
+      and `OwlError::MaxNestingDepthExceeded` (`spec/12` rule 5).
+- [x] **CI, website deploy, `PHI.md`, `SECURITY.md`, and `tasks.md` budget.**
+      Pass `--ignore-scripts` to `pnpm install` in
+      `snomed-rust.github.io/.github/workflows/deploy.yml` and fall back to
+      `.monorepo` in `gen-crates.js`; correct `PHI.md` file-writing claim
+      for `snomed-cli export`; update `SECURITY.md` supported version to
+      `0.57.x`; add `permissions: contents: read`, fix empty `Cargo.lock`
+      cache keys, remove `|| true` install masking, and align toolchains in
+      `.github/workflows/ci.yml`; archive the completed ECL
+      `memberFieldFilter` map to `docs/tasks-archive-59.md`.
+- [x] **Medium-priority audit follow-ups (2026-11-30).**
+      Guard all 23 `Rf2Record::parse_fields` impls against wrong slice
+      lengths; tighten `ConcreteValue::parse` decimal literals and
+      `Rf2Reader` BOM/CR stripping; consume typed refset maps by value in
+      `SnapshotStoreBuilder::build` (eliminating 3× peak build RAM); report
+      broken symlinks and deduplicate canonical `.txt` file symlinks in
+      `load_release_dir`; preserve object attributes in mixed
+      `DataHasValue` role groups (`snomed-classify`, `spec/14`); report
+      `OwlError::UnknownKeyword` before missing `(`; add early-exit BFS for
+      ECL `Top`/`Bottom` and active-refset filtering for `HISTORY`; prefer
+      requested `language_refset` for multilingual `$lookup` `definition`
+      and FSN fallback; support leading `--full`, reject unknown flags, and
+      check case-insensitive output collisions in `snomed-cli`; add
+      `#![forbid(unsafe_code)]` to the three remaining workspace examples
+      and `overflow-checks = true` to `fuzz/Cargo.toml`; skip `node_modules`
+      in `spec_citations.rs`; include `simple_members` in `benches/store.rs`;
+      harmonize `CHANGELOG.md`, `NEWS.md`, `RFC.md`, `README.md`,
+      `spec/README.md`, `spec/licenses/README.md`, `spec/rust-api-stability.md`,
+      `spec/rust-fuzz.md`, and `snomed-rust.github.io/`.
+- [x] **Additional hardening & polish (2026-11-30).**
+      Cap class-expression normalization recursion in `snomed-classify`
+      (`SkippedConstruct::ExcessiveNesting`, `spec/13` rule 1); include all
+      18 refset types (`member_rows`) and `alternate_identifiers` in
+      `validate()` module-version checks (`spec/08` rule 5); scan full
+      alphanumeric/hyphenated identifiers before ECL keyword matching
+      (`or-in`, `C1#123`, `OR404684003`); fix ECL empty dialect/acceptability
+      set diagnostics and `R`-with-concrete-value error position; align
+      `spec/10-ecl-set-operators.md` with `spec/10` rule 21; handle cyclic
+      mutual subsumption as `Equivalent` in `snomed-fhir` `$subsumes` and
+      reject non-concept SCTIDs in `$lookup` properties; reject empty `()`
+      semantic tags in `Description::semantic_tag`; expand `snomed::prelude`
+      with the newer refset types and common types; stream `snomed-cli`
+      NDJSON file/directory export via `BufWriter`; guard `ecl_parse` static
+      fuzz assertions with `Once`; add non-empty/checked assertions in
+      `benches/`; read root `Cargo.toml` deterministically in
+      `bin/make-ci-minimum-supported-rust-version` and harmonize
+      `spec/rust-msrv-n-minus-2/index.md`.
+- [x] **Workspace lints, edge-case hardening, and fuzzer/checker expansion (2026-11-30).**
+      Enable clean `RCA-ENF-1` `[workspace.lints.clippy]` guards in root
+      `Cargo.toml` and complete `RCA-ENF-2` `clippy.toml` bans
+      (`Option::unwrap_or_default`, `Ord::clamp`, test allowances); replace
+      remaining `unwrap_or_default` / `as char` / dead `#[allow]` uses;
+      reject nested `)` inside `Description::semantic_tag`; eliminate
+      per-lookup `String` allocation in `SnapshotStore::alternate_identifier`;
+      align ECL `Dotted` with `* : R a = A` on partial stores (`spec/10`
+      rule 15); deduplicate repeated `$lookup` property requests and guard
+      Compositional Grammar `normalForm` against `|` inside terms; expand
+      `classify_axioms` and `history_point_in_time` fuzz targets with NNF
+      structural/determinism invariants and description/relationship/concrete/
+      simple-member timelines; handle multi-entry `data` in
+      `bin/check-production-coverage`, `?query` stripping in `bin/check-docs`,
+      and `spec/*/index.md` indexing in `snomed/tests/spec_citations.rs`;
+      add `rust-checked-arithmetic` and `licenses` specs to `llms.{txt,json}`.
+- [x] **Multi-source ECL BFS, full `RCA-ENF-1` Clippy lints, benchmark/skills refresh, and 100% exact branch coverage gate (2026-11-30).**
+      Replace quadratic per-seed `ExpressionConstraint::Operated` closures
+      with a linear `O(|V| + |E|)` multi-source BFS preserving exact cycle
+      semantics (`spec/10` rule 16); enable the remaining `RCA-ENF-1`
+      workspace Clippy lints (`arithmetic_side_effects`, `integer_division`,
+      `modulo_arithmetic`, `as_conversions`, `unwrap_used`, `expect_used`,
+      `panic`, `unreachable`) cleanly across `--all-targets`; symlink
+      `.claude/skills/` to canonical `skills/` and update doc/llms pointers;
+      clean untracked `audits/` and `snomed-rust.github.io/.vscode/`;
+      re-run Criterion benchmarks on `rustc 1.100.0` and refresh
+      `BENCHMARKS.md` (adding `store_validate/acyclic_release`); refactor
+      `typed_field_row_matches`, add targeted branch-coverage tests, and
+      upgrade `bin/check-production-coverage`, `.github/workflows/ci.yml`,
+      and `spec/rust-coverage.md` to enforce 100.00% exact coverage across
+      all four metrics (`7965/7965` regions, `795/795` functions,
+      `7065/7065` lines, and `874/874` branches; `99.71%` / `100.00%` /
+      `99.96%` / `99.89%` raw before duplicate-object unioning).
+
+### RF2 file names (2026-11-28)
+
+- [x] Reject empty content types, country namespaces, and language subtags during release discovery.
+
+### Release directory links (2026-11-28)
+
+- [x] Visit linked directories once and choose paths deterministically in
+      file listings and both release loaders (spec/02 rule 1).
+
+### CLI argument validation (2026-11-28)
+
+- [x] Report the position of a non-Unicode command-line argument and exit
+      with status 1.
+- [x] Parse ECL expressions and classification concept IDs before loading
+      the release. Make `sctid` reject surplus arguments with a usage error.
+
+### RF2 reader (2026-11-28)
+
+- [x] Count physical lines before UTF-8 decoding. Test row diagnostics
+      after encoding errors and continued iteration.
+- [x] Fuzz all 23 record types with a valid seed for each schema.
+
+### Effective date validation (2026-11-28)
+
+- [x] Reject impossible month/day combinations in the shared date parser.
+      Tests cover every month end, century leap years, RF2 field and filename
+      errors, and ECL date filters.
+
+### Strict ancestry on cyclic paths (2026-11-28)
+
+- [x] Make `is_ancestor_of` agree with `ancestors` for self-loops and
+      multi-concept cycles. The regression and snapshot fuzzer check strict
+      ancestry and reflexive subsumption.
+
+### SCTID partition accessors (2026-11-28)
+
+- [x] Classify unchecked SCTIDs using both partition digits. Extract fields
+      directly from the integer, test all 100 partition values, and check
+      the accessors against decimal text in the unchecked-id fuzz target.
+
+### Concrete-value relationship validation (2026-11-28)
+
+- [x] Check concrete relationship source references and include these rows
+      when determining the loaded module version. The CLI prints validation
+      findings even when the release contains no concept rows.
+
+### FHIR lookup and expansion (2026-11-28)
+
+- [x] Resolve candidates before paging every `$expand` form (spec/11 rule 6).
+      Test page totals for a missing intermediate concept with a loaded
+      inactive descendant.
+- [x] Limit designations in both operations to active FSNs and synonyms.
+
+### CLI directory export (2026-11-28)
+
+- [x] Check output-name collisions only for exportable files. A regression
+      test verifies that two unsupported inputs with the same name are both
+      reported as skipped and the supported files are written.
 
 ### Production readiness audit follow-ups (2026-11-26)
 
@@ -225,358 +396,15 @@ Discord, video) — none adopted. The two GPT audits were source-verified.
       active-only for new entry vs. preserving original codes for history,
       and ECL history-profile / assertion-status caveats for cohort queries.
 
-### ECL member-filter backlog (supported typed rows complete)
+### Open decisions and remaining gaps
 
-- [x] State as of 2026-11-19: **0.57.0 released** and the next additive
-      change implemented locally,
-      `ComponentAnnotationRefsetMember`'s column coverage complete,
-      `typeId`/`value` extended to `MemberAnnotationRefsetMember` —
-      and `referencedMemberId` now completes that type —
-      `mapTarget`
-      (0.15.0),
-      `correlationId` (0.16.0), `mapGroup` (0.17.0), `mapPriority`
-      (0.18.0), `mapRule` (0.19.0), `mapAdvice` plus the `ecl_parse`
-      fuzz-caught recursion-depth guard (spec/10 rule 19, 0.20.0),
-      `mapCategoryId` (0.21.0), `targetComponentId` (0.22.0),
-      `valueId` (0.23.0), `owlExpression` (0.24.0), `order`
-      (0.25.0), `targetComponentId`/`order` extending to
-      `OrderedAssociationRefsetMember` (0.26.0, zero new variants,
-      reusing both existing filter kinds), `mrcmRuleRefsetId`
-      (0.27.0, first genuinely new variant since `targetComponentId`,
-      on `MrcmModuleScopeRefsetMember`), `attributeDescription`
-      (0.28.0, second genuinely new variant in a row, on
-      `RefsetDescriptorRefsetMember`), `attributeType` (0.29.0,
-      `RefsetDescriptorRefsetMember`'s second column, another
-      genuinely new variant but needing no new row-set check since
-      both columns share one row), and `attributeOrder` (0.30.0,
-      `RefsetDescriptorRefsetMember`'s third and last column, back on
-      the numeric shape, another genuinely new variant, again needing
-      no new row-set check), `descriptionFormat` (0.31.0
-      — the eighth refset type outside the two map types, back on the
-      concept-reference shape, another genuinely new variant, and a
-      genuinely new tenth row-set check since it's the first filterable
-      column on `DescriptionTypeRefsetMember`), `descriptionLength`
-      (0.32.0 — `DescriptionTypeRefsetMember`'s second and
-      last column, back on the numeric shape, another genuinely new
-      variant, no new row-set check since both columns share one row),
-      `domainConstraint` (0.33.0 — the ninth refset
-      type outside the two map types, the string-search shape this
-      time, another genuinely new variant, and a genuinely new eleventh
-      row-set check since it's the first filterable column on
-      `MrcmDomainRefsetMember`), `parentDomain` (0.34.0
-      — `MrcmDomainRefsetMember`'s second column, another genuinely
-      new variant, no new row-set check since both columns share one
-      row), `proximalPrimitiveConstraint` (0.35.0 —
-      `MrcmDomainRefsetMember`'s third column, another genuinely new
-      variant, no new row-set check since all three columns share one
-      row), `proximalPrimitiveRefinement` (0.36.0 —
-      `MrcmDomainRefsetMember`'s fourth column, another genuinely new
-      variant, no new row-set check since all four columns share one
-      row), `domainTemplateForPrecoordination` (0.37.0 —
-      `MrcmDomainRefsetMember`'s fifth column, another genuinely new
-      variant, no new row-set check since all five columns share one
-      row), `domainTemplateForPostcoordination` (0.38.0 —
-      `MrcmDomainRefsetMember`'s sixth column, another genuinely new
-      variant, no new row-set check since all six columns share one
-      row), `guideURL` (0.39.0 —
-      `MrcmDomainRefsetMember`'s seventh and last column, another
-      genuinely new variant, no new row-set check since all seven
-      columns share one row — completing that type's column coverage,
-      the third refset type outside the two map types to reach it),
-      `domainId` (0.40.0 — the first column on
-      `MrcmAttributeDomainRefsetMember`, a tenth refset type outside
-      the two map types, another genuinely new variant, and a
-      genuinely new twelfth row-set check since it's that type's first
-      filterable column), `ruleStrengthId` (0.41.0 —
-      `MrcmAttributeDomainRefsetMember`'s second column, another
-      genuinely new variant, no new row-set check since both columns
-      share one row), `contentTypeId` (0.42.0 —
-      `MrcmAttributeDomainRefsetMember`'s third column, another
-      genuinely new variant, no new row-set check since all three
-      columns share one row), `grouped` (0.43.0 — the
-      first `memberFieldFilter` column on the boolean shape,
-      `MrcmAttributeDomainRefsetMember`'s fourth column, again no new
-      row-set check since all four columns share one row), and
-      `attributeCardinality` (0.44.0 — back on the
-      string-search shape, `MrcmAttributeDomainRefsetMember`'s fifth
-      column, again no new row-set check since all five columns share
-      one row), `attributeInGroupCardinality` (0.45.0 —
-      still the string-search shape,
-      `MrcmAttributeDomainRefsetMember`'s sixth and last column, again
-      no new row-set check since all six columns share one row,
-      completing that type's column coverage), and
-      `sourceEffectiveTime` (0.46.0 — the time shape's first
-      implemented column, `ModuleDependencyRefsetMember`'s first
-      filterable column, an eleventh refset type outside the two map
-      types, and — unusually — no new `snomed-store` change needed
-      even though it's that type's first filterable column, since the
-      accessor was already present), `targetEffectiveTime` (0.47.0 —
-      still the time shape,
-      `ModuleDependencyRefsetMember`'s second and last column, again
-      no new row-set check since both columns share one row,
-      completing that type's column coverage), `rangeConstraint`
-      (0.49.0 — back on the string-search shape,
-      `MrcmAttributeRangeRefsetMember`'s first column of its own,
-      again no new row-set check since all four columns implemented
-      so far share one row), and `attributeRule` (see Done above —
-      still the string-search shape,
-      `MrcmAttributeRangeRefsetMember`'s second and last column,
-      again no new row-set check since all five columns share one
-      row, completing that type's column coverage), and
-      `languageDialectCode` (0.51.0 —
-      back to needing a genuinely new type,
-      `ComponentAnnotationRefsetMember`'s first column, a genuinely
-      new fifteenth row-set check since it's that type's first
-      filterable column, but the accessor itself was already present
-      in the store; extended 2026-09-12 to
-      `MemberAnnotationRefsetMember`'s own column of the same name,
-      see Done above — no second variant, a genuinely new sixteenth
-      row-set check), `typeId` (0.53.0 —
-      back on the concept-reference shape,
-      `ComponentAnnotationRefsetMember`'s second column, again no new
-      row-set check since it shares `languageDialectCode`'s row; the
-      first `memberFieldFilter` parser arm on a dedicated token kind
-      rather than `Word`, and the increment that caught the
-      `member_row_matches` dispatch-list omission bug), and `value`
-      (0.54.0 —
-      back on the string-search shape,
-      `ComponentAnnotationRefsetMember`'s third and last column, again
-      no new row-set check since all three share one row, completing
-      that type's column coverage — the seventh refset type outside
-      the two map types to reach it); `typeId` then extended (0.55.0)
-      to `MemberAnnotationRefsetMember`'s own column of the same
-      name — no second variant, and not even a new row-set check this
-      time, since `languageDialectCode`'s own earlier extension
-      already put a `member_annotation_member_rows` block there for
-      this column to join; and `value` extended (see Done above) the
-      same way, completing `MemberAnnotationRefsetMember`'s column
-      coverage but for `referencedMemberId`,
-      all after both `^` and
-      `^R`.
-      Together `mapAdvice`/`mapCategoryId` complete `ExtendedMap`'s
-      column coverage entirely — every column that type has is now a
-      filterable `memberFieldFilter` kind — and `targetComponentId`/
-      `valueId`/`owlExpression`/`order`/`mrcmRuleRefsetId`/
-      `attributeDescription`/`attributeType`/`attributeOrder`/
-      `descriptionFormat`/`descriptionLength`/`domainConstraint`/
-      `parentDomain`/`proximalPrimitiveConstraint`/
-      `proximalPrimitiveRefinement`/`domainTemplateForPrecoordination`/
-      `domainTemplateForPostcoordination`/`guideURL`/`domainId`/`ruleStrengthId`/`contentTypeId`/`grouped`/`attributeCardinality`/`attributeInGroupCardinality`/`sourceEffectiveTime`/`targetEffectiveTime`/`rangeConstraint`/`attributeRule`/`languageDialectCode`/`typeId`,
-      and `value`
-      are the
-      first thirty columns
-      implemented
-      outside the two map types
-      (`AssociationRefsetMember`/`AttributeValueRefsetMember`/
-      `OwlExpressionRefsetMember`/`OrderedComponentRefsetMember`/
-      `MrcmModuleScopeRefsetMember`/`RefsetDescriptorRefsetMember`/
-      `DescriptionTypeRefsetMember`/`MrcmDomainRefsetMember`/
-      `MrcmAttributeDomainRefsetMember`/`ModuleDependencyRefsetMember`/
-      `MrcmAttributeRangeRefsetMember`/`ComponentAnnotationRefsetMember`,
-      plus
-      `OrderedAssociationRefsetMember` as a tenth type reusing the
-      first two of those columns, and `MemberAnnotationRefsetMember`
-      as an eleventh reusing `languageDialectCode`) —
-      `RefsetDescriptorRefsetMember`,
-      `DescriptionTypeRefsetMember`, `MrcmDomainRefsetMember`,
-      `MrcmAttributeDomainRefsetMember`, `ModuleDependencyRefsetMember`,
-      `MrcmAttributeRangeRefsetMember`, and
-      `ComponentAnnotationRefsetMember`
-      each carry every column they have, the first seven refset types
-      outside the two map types with full column coverage. `grouped`
-      is also the first `memberFieldFilter` column on the boolean
-      shape (`booleanComparisonOperator ws booleanValue`, confirmed
-      against the official ABNF), and `sourceEffectiveTime`/
-      `targetEffectiveTime` the first and second on the time shape
-      (`timeComparisonOperator ws (timeValue | timeValueSet)`),
-      confirming the store retention and dispatch pattern generalizes
-      to every shape, not just concept-reference.
-      `{{ M ... }}` after `^`
-      (0.13.0), after `^R` (0.14.0), and its `memberFieldFilter`
-      alternative (0.15.0-0.56.0),
-      all decided and executed under
-      `spec/ai-release-authority/`'s criteria rather than a fresh
-      per-release maintainer go-ahead (see `CHANGELOG.md`). Current verified
-      totals are recorded above. Commit/tag signing passed on all three forges —
-      see the Done sections above for how Codeberg's part closed. Every
-      gap `spec/` documents as missing is closed, reclassified, or
-      blocked on a decision below.
-- [x] **`{{ M ... }}` member filters, supported typed-row scope complete** (`snomed-ecl`) —
-      the `moduleId`/`effectiveTime`/`active` kinds are done after both
-      `^` (2026-09-01) and `^R` (2026-09-02); the fourth grammar
-      alternative, `memberFieldFilter`, now has its store-retention
-      decided and all thirty-eight supported columns done after both `^`
-      and `^R`:
-      `mapTarget`, `correlationId`, `mapGroup` (2026-09-03),
-      `mapPriority`, `mapRule`, `mapAdvice` (2026-09-04), `mapCategoryId`
-      (2026-09-05, completes `ExtendedMap`'s column coverage),
-      `targetComponentId` (2026-09-05, the first column outside the two
-      map types), `valueId` (2026-09-06, the second),
-      `owlExpression` (2026-09-06, the third, the first of those three
-      on the string-search shape), and `order` (2026-09-06 — the fourth,
-      back on the numeric shape). `targetComponentId`/`order` both then
-      extended to `OrderedAssociationRefsetMember` (2026-09-06 — zero
-      new variants, since both filter kinds already
-      existed and one row carries both columns), `mrcmRuleRefsetId`
-      (2026-09-06 — the sixth column outside the two map
-      types, and the first genuinely new variant since `targetComponentId`,
-      on `MrcmModuleScopeRefsetMember`), `attributeDescription`
-      (2026-09-06 — the seventh column
-      outside the two map types, another genuinely new variant, on
-      `RefsetDescriptorRefsetMember`, needing no `snomed-store` change
-      since that type was already retained), `attributeType`
-      (2026-09-06 — `RefsetDescriptorRefsetMember`'s
-      second column, another genuinely new variant, but needing no new
-      row-set check at all since both columns share one row), and
-      `attributeOrder` (2026-09-06 —
-      `RefsetDescriptorRefsetMember`'s third and last column, back on
-      the numeric shape, another genuinely new variant, again no new
-      row-set check), `descriptionFormat` (2026-09-07 — the eighth
-      column outside the two map types, on
-      `DescriptionTypeRefsetMember`, back on the concept-reference
-      shape, another genuinely new variant, and a genuinely new tenth
-      row-set check since it's that type's first filterable column),
-      `descriptionLength` (2026-09-07 —
-      `DescriptionTypeRefsetMember`'s second and last column, back on
-      the numeric shape, another genuinely new variant, no new row-set
-      check since both columns share one row), and `domainConstraint`
-      (2026-09-07, see Done above — the ninth column outside the two
-      map types, on `MrcmDomainRefsetMember`, the string-search shape
-      this time, another genuinely new variant, and a genuinely new
-      eleventh row-set check since it's that type's first filterable
-      column), `parentDomain` (2026-09-07 —
-      `MrcmDomainRefsetMember`'s second column, another genuinely new
-      variant, no new row-set check since both columns share one row),
-      `proximalPrimitiveConstraint` (2026-09-07 —
-      `MrcmDomainRefsetMember`'s third column, another genuinely new
-      variant, no new row-set check since all three columns share one
-      row), `proximalPrimitiveRefinement` (2026-09-07 —
-      `MrcmDomainRefsetMember`'s fourth column, another
-      genuinely new variant, no new row-set check since all four
-      columns share one row), and `domainTemplateForPrecoordination`
-      (2026-09-08, see Done above — `MrcmDomainRefsetMember`'s fifth
-      column, another genuinely new variant, no new row-set check
-      since all five columns share one row) followed.
-      Completion record (the fields below are all implemented; this keeps
-      the grammar/dispatch rationale that guided the work):
-      - Every supported `memberFieldFilter` column uses the retained typed
-        active-and-inactive `*_member_rows`. **`memberFieldFilter` is not
-        one grammar shape but five, confirmed against the official ABNF**
-        (`syntax/abnf-brief.txt`) — chosen by the named column's own
-        semantic type: `expressionComparisonOperator ws
-        subExpressionConstraint` (a concept reference — reuse
-        `ModuleFilter`, `correlationId`'s shape), `numericComparisonOperator
-        ws "#" numericValue` (`mapGroup`'s shape, reuse
-        `NumericFieldFilter`/`parse_numeric_field_filter` — but
-        **evaluate with `field_numeric_matches`, never `numeric_matches`**:
-        the latter deliberately makes `!=` behave like `=` for
-        `eclAttribute`'s cardinality-negated comparisons, which silently
-        inverts a direct field comparison's `!=` if reused as-is —
-        exactly the bug `mapGroup`'s own test caught before merge),
-        `stringComparisonOperator ws (typedSearchTerm | typedSearchTermSet)`
-        (`mapTarget`'s shape, reuse `TermFilter`),
-        `booleanComparisonOperator ws booleanValue`, or
-        `timeComparisonOperator ws (timeValue | timeValueSet)` — all five
-        now have worked examples. Confirm which shape a
-        column actually uses before implementing it; do not assume
-        string search just because `mapTarget` was first. Extend
-        `TypedFields` (`snomed-ecl/src/eval.rs`) with one more
-        `Option` field per new column, the same way `mapGroup` added
-        `map_group` alongside `map_target`/`correlation_id` — not a new
-        function parameter. A column on a refset type already dispatched
-        (either map type) needs no dispatch change beyond that; a column
-        on a *new* refset type needs one more row-set check inside
-        `typed_field_row_matches` (renamed from `typed_map_row_matches`
-        when `targetComponentId`/`Association` stopped that being
-        map-only, 2026-09-05) — not a new dispatch function, but not
-        nothing either; don't assume the field-only change suffices
-        without checking whether the type is already covered. The full
-        completion list, one bullet per refset type, RF2 column names
-        from `snomed-rf2/src/refset.rs`'s `HEADER` consts
-        (Simple/Language excluded — spec/09 rule 4, they keep no typed
-        rows at all), each annotated with its Rust field type and the
-        grammar shape that type implies:
-        - Association: **done** — `targetComponentId` (2026-09-05)
-          covers the only column it has.
-        - AttributeValue: **done** — `valueId` (2026-09-06) covers the
-          only column it has.
-        - ExtendedMap: **done** — `mapTarget`, `correlationId`,
-          `mapGroup`, `mapPriority`, `mapRule`, `mapAdvice`, and
-          `mapCategoryId` (2026-09-05) cover every column it has.
-        - OwlExpression: **done** — `owlExpression` (2026-09-06) covers
-          the only column it has.
-        - ModuleDependency: **done** — `sourceEffectiveTime` and
-          `targetEffectiveTime` use the time-comparison shape and share a
-          typed row.
-        - RefsetDescriptor: **done** — `attributeDescription`,
-          `attributeType` (both 2026-09-06, reused
-          `correlationId`/`mrcmRuleRefsetId`'s exact concept-reference
-          grammar, tested against a ninth typed row set,
-          `refset_descriptor_member_rows`, already present in the
-          store), and `attributeOrder` (2026-09-06, numeric shape,
-          reused `mapGroup`/`mapPriority`/`order`'s grammar, no new
-          row-set check either — all three columns share one row)
-          cover every column this type has, the first refset type
-          outside the two map types with full column coverage.
-        - DescriptionType: **done** — `descriptionFormat` (2026-09-07,
-          concept-reference shape, reused `correlationId`'s exact
-          grammar, tested against a tenth typed row set,
-          `description_type_member_rows`) and `descriptionLength`
-          (2026-09-07, numeric shape, reused `mapGroup`/`mapPriority`/
-          `order`/`attributeOrder`'s grammar, no new row-set check
-          either — both columns share one row) cover every column this
-          type has, the second refset type outside the two map types
-          with full column coverage.
-        - MrcmDomain: **done** — `domainConstraint`, `parentDomain`,
-          `proximalPrimitiveConstraint`,
-          `proximalPrimitiveRefinement` (all 2026-09-07),
-          `domainTemplateForPrecoordination`,
-          `domainTemplateForPostcoordination`, and `guideURL` (all
-          2026-09-08, `String` — string shape, reused
-          `mapTarget`/`owlExpression`'s exact grammar, tested against a
-          new eleventh typed row set, `mrcm_domain_member_rows`,
-          already present in the store — no new row-set check for
-          `parentDomain`/`proximalPrimitiveConstraint`/
-          `proximalPrimitiveRefinement`/
-          `domainTemplateForPrecoordination`/
-          `domainTemplateForPostcoordination`/`guideURL`, all seven
-          columns share one row) cover every column this type has, the
-          third refset type outside the two map types with full
-          column coverage.
-        - MrcmAttributeDomain: **done** — `domainId`, `ruleStrengthId`,
-          `contentTypeId` (`SctId` — concept-reference shape, reused
-          `correlationId`'s exact grammar, tested against a new
-          twelfth typed row set, `mrcm_attribute_domain_member_rows`,
-          already present in the store — no new row-set check for
-          `ruleStrengthId`/`contentTypeId`, all columns share one
-          row), `grouped` (2026-09-09, `bool` — the first
-          boolean-shape column, confirmed against the official ABNF,
-          new `BooleanFieldFilter`, no new row-set check since all
-          four columns share one row), and `attributeCardinality`
-          (2026-09-10, `String` — string shape, reused
-          `mapTarget`'s exact grammar, no new row-set check since all
-          five columns share one row), plus
-          `attributeInGroupCardinality` (`String` — string shape), complete
-          that type's column coverage.
-        - MrcmAttributeRange: **done** — `rangeConstraint`, `attributeRule`
-          (`String` — string shape); `ruleStrengthId`, `contentTypeId`
-          (`SctId` — concept-reference shape).
-        - MrcmModuleScope: **done** (2026-09-06) — `mrcmRuleRefsetId`
-          covers the only column it has.
-        - OrderedComponent: **done** — `order` (2026-09-06) covers the
-          only column it has.
-        - OrderedAssociation: **done** (2026-09-06) — both
-          `targetComponentId` and `order` now match its rows too,
-          reusing the variants `Association`/`OrderedComponent`
-          introduced rather than adding new ones.
-        - ComponentAnnotation: **done** — `languageDialectCode`, `value` (`String`
-          — string shape); `typeId` (`SctId` — concept-reference shape).
-        - MemberAnnotation: **done** — `languageDialectCode`, `value` (`String` —
-          string shape); `typeId` (`SctId` — concept-reference shape);
-          `referencedMemberId` (`MemberId` UUID — implemented 2026-11-19
-          with the string-search shape and canonical UUID rendering).
-        This list is retained as a completion map, not as remaining work.
 - [ ] Decisions, not tasks — each needs a call before code:
+      - **Official ECL attribute `!=` semantics (`snomed-ecl`, `spec/10-ecl-refinements.md`)**:
+        currently `!=` negates the aggregate cardinality check rather than
+        acting as a per-row comparator, which diverges from official SNOMED
+        CT ECL on `[0..0] attr != value` (single-ingredient drug exclusion
+        patterns). Deliberately specified in `spec/10-ecl-refinements.md`,
+        so changing it is a breaking spec decision for a minor release.
       - **`$expand` inline `valueSet`** (`snomed-fhir`): shape already
         determined — a typed compose model the caller maps its JSON onto
         (spec/11). Needs a decision that the surface is wanted, not a

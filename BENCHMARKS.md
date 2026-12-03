@@ -44,16 +44,16 @@ anything.
 
 ## Machine and method
 
-Every number below comes from one run, on one machine, on 2026-08-26:
+Every number below comes from one run, on one machine, on 2026-11-30:
 
 | | |
 |---|---|
 | CPU | Apple M4 Max, 16 cores |
 | Memory | 128 GB |
-| OS | macOS 26.6.1, arm64 |
-| Toolchain | rustc 1.98.0 (stable), release profile |
+| OS | macOS 27.2.1, arm64 |
+| Toolchain | rustc 1.100.0 (stable), release profile |
 | criterion | 0.8 |
-| Command | `cargo bench --manifest-path benches/Cargo.toml` |
+| Command | `cargo bench --manifest-path benches/Cargo.toml -- --noplot --sample-size 20 --warm-up-time 1 --measurement-time 2` |
 
 Figures are criterion's **mean**, with its 95% confidence interval where the
 spread is worth seeing. Nothing here is a best-of; nothing is hand-timed.
@@ -106,11 +106,11 @@ is the hottest arithmetic in the workspace.
 
 | Case | Batch of 200 | Per identifier | Rate |
 |---|---|---|---|
-| `SctId::parse` | 2.75 µs | ~13.7 ns | ~73 M/s |
-| `verhoeff::validate` | 1.60 µs | ~8.0 ns | ~125 M/s |
-| `SctId::compose` (short format) | — | 88.8 ns | — |
-| `SctId::compose` (long format) | — | 132.9 ns | — |
-| Accessors on a parsed id | — | 117.3 ns | — |
+| `SctId::parse` | 3.19 µs | ~16.0 ns | ~63 M/s |
+| `verhoeff::validate` | 1.83 µs | ~9.2 ns | ~109 M/s |
+| `SctId::compose` (short format) | — | 86.7 ns | — |
+| `SctId::compose` (long format) | — | 181.3 ns | — |
+| Accessors on a parsed id | — | 3.83 ns | — |
 
 ### RF2 parsing
 
@@ -119,9 +119,9 @@ decompression.
 
 | File type | 20k-concept release | Rows | Per row | Rate |
 |---|---|---|---|---|
-| Concept | 4.59 ms | 20,006 | ~229 ns | ~4.4 M rows/s |
-| Description | 15.83 ms | 40,000 | ~396 ns | ~2.5 M rows/s |
-| Relationship | 11.83 ms | 29,998 | ~394 ns | ~2.5 M rows/s |
+| Concept | 4.66 ms | 20,006 | ~233 ns | ~4.3 M rows/s |
+| Description | 13.92 ms | 40,000 | ~348 ns | ~2.9 M rows/s |
+| Relationship | 10.75 ms | 29,998 | ~358 ns | ~2.8 M rows/s |
 
 Descriptions cost more per row than concepts because they carry more columns
 and more text.
@@ -130,15 +130,17 @@ and more text.
 
 | Case | Batch of 200 | Per query |
 |---|---|---|
-| `ancestors` | 84.63 µs | ~423 ns |
-| `descendants` | 73.64 µs | ~368 ns |
-| `subsumes` (from the root) | 85.73 µs | ~429 ns |
-| `fsn` | 4.29 µs | ~21 ns |
-| `preferred_term` | 12.46 µs | ~62 ns |
+| `ancestors` | 85.70 µs | ~428 ns |
+| `descendants` | 73.45 µs | ~367 ns |
+| `subsumes` (from the root) | 83.82 µs | ~419 ns |
+| `fsn` | 4.20 µs | ~21 ns |
+| `preferred_term` | 11.83 µs | ~59 ns |
 
-Building every derived index for a 20,000-concept release —
-`SnapshotStoreBuilder::build`, the one-time cost that makes the queries above
-cheap — takes **7.73 ms** [7.65 .. 7.82].
+Building every derived index for a 20,000-concept release (including its Simple
+reference set members) — `SnapshotStoreBuilder::build`, the one-time cost that
+makes the queries above cheap — takes **11.59 ms** [11.24 .. 12.13]. Validating
+the built store (`SnapshotStore::validate`, referential integrity plus Kosaraju
+IS-A cycle detection) takes **6.57 ms** [6.38 .. 6.81].
 
 ### ECL
 
@@ -147,51 +149,48 @@ there is no reason to cache a parsed constraint.
 
 | Expression | Parse | Evaluate |
 |---|---|---|
-| `123` (self) | 126.2 ns | 31.3 ns |
-| `> 123` (ancestor) | 128.7 ns | 402.4 ns |
-| `>> 123` (ancestor or self) | 129.0 ns | 410.5 ns |
-| `< 123` (descendant) | 137.6 ns | 1.06 ms |
-| `<< 123` (descendant or self) | 128.8 ns | 1.11 ms |
-| conjunction | 267.1 ns | 1.06 ms |
-| disjunction | 280.7 ns | 1.42 ms |
-| exclusion | 267.5 ns | 1.71 ms |
-| `^ *` (memberOf wildcard) | 40.5 ns | 664.4 µs |
-| `^R 123` | 164.7 ns | 43.3 ns |
-| `^R (<< 123)` | 217.3 ns | 1.53 ms |
+| `123` (self) | 160.2 ns | 29.7 ns |
+| `> 123` (ancestor) | 446.5 ns | 379.2 ns |
+| `>> 123` (ancestor or self) | 535.6 ns | 368.4 ns |
+| `< 123` (descendant) | 411.9 ns | 1.36 ms |
+| `<< 123` (descendant or self) | 156.0 ns | 1.09 ms |
+| conjunction | 327.4 ns | 1.09 ms |
+| disjunction | 283.2 ns | 1.53 ms |
+| exclusion | 272.7 ns | 1.75 ms |
+| `^ *` (memberOf wildcard) | 53.2 ns | 710.9 µs |
+| `^R 123` | 185.6 ns | 39.7 ns |
+| `^R (<< 123)` | 253.6 ns | 1.69 ms |
 
 The `^R` pair is worth reading together: a direct reverse-refset lookup is
-43 ns, while the same operator over a descendant set is 1.53 ms — almost all
+~40 ns, while the same operator over a descendant set is 1.69 ms — almost all
 of which is the `<< 123` traversal, not the lookup.
 
 Refinements, over the same 20,000-concept store:
 
 | Refinement | Evaluate |
 |---|---|
-| single attribute | 2.57 ms |
-| attribute group | 3.09 ms |
-| negated | 3.15 ms |
-| conjunction | 3.96 ms |
-| hierarchy-valued attribute | 4.03 ms |
-| nested value | 6.53 ms |
+| single attribute | 4.35 ms |
+| negated | 5.70 ms |
+| hierarchy-valued attribute | 9.94 ms |
+| attribute group | 12.58 ms |
+| conjunction | 15.14 ms |
+| nested value | 16.91 ms |
 
 Description filters scale with description count rather than hierarchy depth,
 which is why they sit in their own group:
 
 | Filter | Evaluate |
 |---|---|
-| `type` token | 2.94 ms |
-| `typeId` expression | 3.12 ms |
-| term, exact | 3.14 ms |
-| `moduleId` expression | 3.19 ms |
-| language | 3.83 ms |
-| dialect, preferred | 4.08 ms |
-| term, two words | 5.61 ms |
-| term, match | 5.76 ms |
-| conjunction of filters | 7.24 ms |
-| term, wildcard | 11.80 ms |
-
-A wildcard term filter costs roughly four times an exact one. That is the
-number to know before putting one on a request path.
+| `typeId` expression | 3.74 ms |
+| `type` token | 3.75 ms |
+| `moduleId` expression | 5.12 ms |
+| language | 5.25 ms |
+| conjunction of filters | 9.39 ms |
+| term, two words | 11.47 ms |
+| term, exact | 12.21 ms |
+| dialect, preferred | 13.06 ms |
+| term, match | 16.77 ms |
+| term, wildcard | 17.30 ms |
 
 Dot notation and the reverse-flag refinement it desugars to are benchmarked
 side by side deliberately — the sugar should not cost more than the thing it
@@ -199,20 +198,20 @@ expands to, and it does not:
 
 | Case | Evaluate |
 |---|---|
-| `123 . 456` (dotted) | 3.04 ms |
-| reverse-flag equivalent | 3.33 ms |
-| dotted chain | 3.57 ms |
-| dotted, wildcard attribute | 3.67 ms |
+| `123 . 456` (dotted) | 4.06 ms |
+| reverse-flag equivalent | 4.42 ms |
+| dotted chain | 5.02 ms |
+| dotted, wildcard attribute | 6.00 ms |
 
 ### FHIR operations
 
 | Operation | Batch of 200 | Per call |
 |---|---|---|
-| `$lookup` | 67.82 µs | ~339 ns |
-| `$subsumes` | 97.51 µs | ~488 ns |
+| `$lookup` | 75.08 µs | ~375 ns |
+| `$subsumes` | 269.80 µs | ~1.35 µs |
 
 `$expand` returns a set rather than a single answer, so it is timed per call:
-**1.57 ms** for the first page of an IS-A expansion, **4.72 ms** filtered.
+**2.05 ms** for the first page of an IS-A expansion, **10.91 ms** filtered.
 
 ### Classification
 
@@ -221,12 +220,12 @@ its **scaling shape matters more than any single number**.
 
 | Concepts | Axioms | `classify` | `necessary_normal_form` |
 |---|---|---|---|
-| 500 | 666 | 13.19 ms | 14.58 ms |
-| 2,000 | 2,666 | 136.25 ms | 132.32 ms |
-| 8,000 | 10,666 | 1.183 s | 1.231 s |
+| 500 | 666 | 17.86 ms | 26.15 ms |
+| 2,000 | 2,666 | 191.48 ms | 238.94 ms |
+| 8,000 | 10,666 | 1.582 s | 2.477 s |
 
-Each step is a 4× increase in size. Classification costs 10.3× then 8.7×;
-normal form costs 9.1× then 9.3×. That is an empirical exponent of roughly
+Each step is a 4× increase in size. Classification costs 10.7× then 8.3×;
+normal form costs 9.1× then 10.4×. That is an empirical exponent of roughly
 **n^1.6** across this range — clearly superlinear, and the single most
 important thing on this page, because it means you cannot extrapolate a full
 International Edition from the 8,000-concept figure by multiplying.

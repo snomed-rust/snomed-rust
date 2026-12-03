@@ -20,6 +20,9 @@
 //! result from step 4, since both are independent consumers of the same
 //! `SnapshotStore` primitives (spec/09) and must agree.
 
+#![forbid(unsafe_code)]
+// Per spec/rust-no-unsafe/index.md.
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -36,10 +39,13 @@ impl Drop for ScratchDir {
     }
 }
 
-fn write(dir: &Path, relative: &str, contents: &str) {
+fn write(dir: &Path, relative: &str, contents: &str) -> Result<(), Box<dyn std::error::Error>> {
     let path = dir.join(relative);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(path, contents).unwrap();
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, contents)?;
+    Ok(())
 }
 
 /// Writes a tiny Snapshot release: seven concepts, each with an FSN.
@@ -50,7 +56,7 @@ fn write(dir: &Path, relative: &str, contents: &str) {
 /// Simple reference set containing Heart structure. Real SCTIDs
 /// (well-known concepts, per `CLAUDE.md`'s testing convention), but
 /// obviously not a real, complete release.
-fn write_tutorial_release(root: &Path) {
+fn write_tutorial_release(root: &Path) -> Result<(), Box<dyn std::error::Error>> {
     write(
         root,
         "Snapshot/Terminology/sct2_Concept_Snapshot_INT_20250101.txt",
@@ -62,8 +68,8 @@ fn write_tutorial_release(root: &Path) {
          363698007\t20250101\t1\t900000000000207008\t900000000000074008\n\
          80891009\t20250101\t1\t900000000000207008\t900000000000074008\n\
          723264001\t20250101\t1\t900000000000207008\t900000000000074008\n",
-    );
-    let fsn = |item: u64| SctId::compose(item, ComponentType::Description, None).unwrap();
+    )?;
+    let fsn = |item: u64| SctId::compose(item, ComponentType::Description, None);
     write(
         root,
         "Snapshot/Terminology/sct2_Description_Snapshot-en_INT_20250101.txt",
@@ -76,10 +82,10 @@ fn write_tutorial_release(root: &Path) {
              {}\t20250101\t1\t900000000000207008\t363698007\ten\t900000000000003001\tFinding site (attribute)\t900000000000448009\n\
              {}\t20250101\t1\t900000000000207008\t80891009\ten\t900000000000003001\tHeart structure (body structure)\t900000000000448009\n\
              {}\t20250101\t1\t900000000000207008\t723264001\ten\t900000000000003001\tLateralizable body structure reference set (foundation metadata concept)\t900000000000448009\n",
-            fsn(1001), fsn(1002), fsn(1003), fsn(1004), fsn(1005), fsn(1006), fsn(1007),
+            fsn(1001)?, fsn(1002)?, fsn(1003)?, fsn(1004)?, fsn(1005)?, fsn(1006)?, fsn(1007)?,
         ),
-    );
-    let rel = |item: u64| SctId::compose(item, ComponentType::Relationship, None).unwrap();
+    )?;
+    let rel = |item: u64| SctId::compose(item, ComponentType::Relationship, None);
     write(
         root,
         "Snapshot/Terminology/sct2_Relationship_Snapshot_INT_20250101.txt",
@@ -89,9 +95,9 @@ fn write_tutorial_release(root: &Path) {
              {}\t20250101\t1\t900000000000207008\t64572001\t404684003\t0\t116680003\t900000000000011006\t900000000000451002\n\
              {}\t20250101\t1\t900000000000207008\t22298006\t64572001\t0\t116680003\t900000000000011006\t900000000000451002\n\
              {}\t20250101\t1\t900000000000207008\t22298006\t80891009\t1\t363698007\t900000000000011006\t900000000000451002\n",
-            rel(2001), rel(2002), rel(2003), rel(2004),
+            rel(2001)?, rel(2002)?, rel(2003)?, rel(2004)?,
         ),
-    );
+    )?;
     // A Simple reference set with one member, so `^` and `^R` have
     // something to answer. Membership is refsetId +
     // referencedComponentId + active, whatever the refset's pattern
@@ -102,7 +108,8 @@ fn write_tutorial_release(root: &Path) {
         "Snapshot/Refset/Content/der2_Refset_SimpleSnapshot_INT_20250101.txt",
         "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\n\
          8f2b1c40-0000-4000-8000-000000000001\t20250101\t1\t900000000000207008\t723264001\t80891009\n",
-    );
+    )?;
+    Ok(())
 }
 
 /// `[404684003, 64572001]` instead of `[SctId(404684003), SctId(64572001)]`
@@ -126,16 +133,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!();
 
     println!("=== Step 2: load a release directory (snomed-rf2 + snomed-store, spec/02) ===");
-    let scratch = ScratchDir(std::env::temp_dir().join(format!(
-        "snomed-tutorial-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    )));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_nanos();
+    let scratch = ScratchDir(
+        std::env::temp_dir().join(format!("snomed-tutorial-{}-{nanos}", std::process::id(),)),
+    );
     fs::create_dir_all(&scratch.0)?;
-    write_tutorial_release(&scratch.0);
+    write_tutorial_release(&scratch.0)?;
 
     let mut builder = SnapshotStore::builder();
     let report = builder.load_release_dir(&scratch.0.join("Snapshot"), ReleaseType::Snapshot)?;
@@ -217,11 +222,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         classification.classification.is_subsumed_by(mi, disease)
     );
     let nnf = necessary_normal_form(&[parse_owl("SubClassOf(:22298006 :64572001)")?]);
-    let proximal_parents = nnf
-        .forms
-        .get(&mi)
-        .map(|f| f.is_a.clone())
-        .unwrap_or_default();
+    let proximal_parents = nnf.forms.get(&mi).map_or_else(Vec::new, |f| f.is_a.clone());
     println!(
         "necessary_normal_form(): 22298006's proximal parents: {}",
         ids(proximal_parents)

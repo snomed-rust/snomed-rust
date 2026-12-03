@@ -68,7 +68,9 @@ impl MemberId {
                     }
                 }
                 _ => {
-                    let digit = (*b as char).to_digit(16).ok_or(MemberIdError::Malformed)?;
+                    let digit = char::from(*b)
+                        .to_digit(16)
+                        .ok_or(MemberIdError::Malformed)?;
                     value = (value << 4) | u128::from(digit);
                 }
             }

@@ -17,7 +17,7 @@ the build rather than by policy.
 | Does it phone home, or collect telemetry or analytics? | **No.** There is no such code in the repository, and the zero-dependency rule means none can arrive hidden inside a third-party crate. |
 | Does it embed or call an AI model at runtime? | **No.** AI is used to *build* this project ([`AI_STATEMENT.md`](AI_STATEMENT.md)); nothing AI-related ships in it. |
 | Does it hold PHI? | **It has no store, no database, and no persistence.** Everything lives in your process's memory for the lifetime of the objects you create, and is gone when they drop. |
-| Does it read or write files? | **Only where you invoke it.** `snomed-store`'s release loader and the `snomed-cli` binary read the file paths you name; the `snomed-rf2` reader takes any `BufRead` you construct. Nothing opens a file on its own initiative, and nothing writes files at all. |
+| Does it read or write files? | **Only where you invoke it.** `snomed-store`'s release loader and the `snomed-cli` binary read the file paths you name; the `snomed-rf2` reader takes any `BufRead` you construct. The libraries never write files; `snomed-cli export` writes NDJSON only to the output path you explicitly supply. Nothing opens or writes a file on its own initiative. |
 | Does it write logs? | **No.** The libraries do not log. The CLI prints results of the command you ran to stdout/stderr; what you capture is up to you. |
 | Does it ship SNOMED CT content? | **No, ever.** You obtain release files under your own SNOMED International Affiliate License; `.gitignore` blocks `sct2_*`/`der2_*`/`data/` so content cannot be committed even by accident. |
 | Is it a medical device? | **No**, and it cannot make your deployment compliant. See "What this is not". |

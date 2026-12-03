@@ -105,6 +105,10 @@ impl SctId {
         // At most 18 decimal digits (validated above), so this cannot
         // overflow `u64`; folding avoids retaining an impossible parse
         // error branch in the validated path.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: s is 6..=18 ASCII digits, max 10^18 - 1 < u64::MAX"
+        )]
         let id = SctId(
             s.bytes()
                 .fold(0_u64, |value, digit| value * 10 + u64::from(digit - b'0')),
@@ -113,9 +117,7 @@ impl SctId {
         // item(>=1) + namespace(7) + partition(2) + check(1) = 11.
         // The length check above guarantees at least 6 digits, so the
         // partition digits are always present here.
-        let bytes = s.as_bytes();
-        let partition = (bytes[len - 3] - b'0') * 10 + (bytes[len - 2] - b'0');
-        match partition {
+        match id.partition() {
             0..=2 => {}
             10..=12 => {
                 if len < 11 {
@@ -155,12 +157,12 @@ impl SctId {
                 format!("{item}{ns:07}1{type_digit}")
             }
         };
+        #[expect(
+            clippy::expect_used,
+            reason = "RCA-EXC-2: payload is formatted exclusively from non-empty ASCII decimal digits"
+        )]
         let check = verhoeff::check_digit(&payload).expect("payload is all digits");
         SctId::parse(&format!("{payload}{check}"))
-    }
-
-    fn digits(self) -> String {
-        self.0.to_string()
     }
 
     /// Sentinel returned by [`SctId::partition`] when the rendered digits are
@@ -169,26 +171,22 @@ impl SctId {
     /// exactly like any other invalid partition.
     const NO_PARTITION: u8 = 99;
 
-    /// Partition identifier as a two-digit number (e.g. 0 for "00", 12 for
-    /// "12"), read from the rendered digits. `None` when there are fewer than
-    /// the three digits a partition plus check digit needs.
-    fn partition_digits(self, bytes: &[u8]) -> Option<u8> {
-        let n = bytes.len();
-        if n < 3 {
-            return None;
-        }
-        Some((bytes[n - 3] - b'0') * 10 + (bytes[n - 2] - b'0'))
-    }
-
     /// The two partition identifier digits, e.g. `00` or `11`.
     ///
     /// Ids built with [`SctId::new_unchecked`] need not have a partition at
     /// all (`SctId::new_unchecked(7)` has no digits to spare); those report
     /// `99`, which no valid SCTID uses.
     pub fn partition(self) -> u8 {
-        let s = self.digits();
-        self.partition_digits(s.as_bytes())
-            .unwrap_or(Self::NO_PARTITION)
+        if self.0 < 100 {
+            return Self::NO_PARTITION;
+        }
+        // The two decimal digits immediately before the check digit fit in u8.
+        #[expect(
+            clippy::integer_division,
+            reason = "RCA-EXC-2: decimal digit extraction by non-zero power of 10"
+        )]
+        let [partition, ..] = ((self.0 / 10) % 100).to_le_bytes();
+        partition
     }
 
     /// The component type encoded in the partition identifier.
@@ -196,17 +194,17 @@ impl SctId {
     /// Returns `None` if this id was built with [`SctId::new_unchecked`]
     /// from a value with an unknown partition.
     pub fn component_type(self) -> Option<ComponentType> {
-        match self.partition() % 10 {
-            0 => Some(ComponentType::Concept),
-            1 => Some(ComponentType::Description),
-            2 => Some(ComponentType::Relationship),
+        match self.partition() {
+            0 | 10 => Some(ComponentType::Concept),
+            1 | 11 => Some(ComponentType::Description),
+            2 | 12 => Some(ComponentType::Relationship),
             _ => None,
         }
     }
 
     /// True for long-format (extension namespace) identifiers.
     pub fn is_long_format(self) -> bool {
-        self.partition() / 10 == 1
+        matches!(self.partition(), 10..=12)
     }
 
     /// The 7-digit extension namespace, or `None` for short-format ids.
@@ -214,25 +212,32 @@ impl SctId {
     /// Also `None` when an id built with [`SctId::new_unchecked`] claims a
     /// long-format partition but is too short to hold a namespace.
     pub fn namespace(self) -> Option<u32> {
-        if !self.is_long_format() {
+        // Seven namespace digits plus the partition and check digit require
+        // at least ten digits, even when reading an unchecked id.
+        if self.0 < 1_000_000_000 || !self.is_long_format() {
             return None;
         }
-        let s = self.digits();
-        let n = s.len();
-        let start = n.checked_sub(10)?;
-        s[start..n - 3].parse().ok()
+        #[expect(
+            clippy::integer_division,
+            reason = "RCA-EXC-2: decimal digit extraction by non-zero power of 10"
+        )]
+        let namespace = (self.0 / 1_000) % 10_000_000;
+        u32::try_from(namespace).ok()
     }
 
     /// The item identifier (leading digits before namespace/partition/check).
     ///
-    /// `0` when the digits do not extend past the namespace/partition/check
-    /// suffix, which only an id built with [`SctId::new_unchecked`] can do.
+    /// Returns `0` for an unchecked id with an unknown partition or with
+    /// no digits before the suffix.
     pub fn item_identifier(self) -> u64 {
-        let s = self.digits();
-        let cut = if self.is_long_format() { 10 } else { 3 };
-        match s.len().checked_sub(cut) {
-            Some(end) => s[..end].parse().unwrap_or(0),
-            None => 0,
+        #[expect(
+            clippy::integer_division,
+            reason = "RCA-EXC-2: decimal digit extraction by non-zero power of 10"
+        )]
+        match self.partition() {
+            0..=2 => self.0 / 1_000,
+            10..=12 => self.0 / 10_000_000_000,
+            _ => 0,
         }
     }
 
@@ -365,6 +370,36 @@ mod tests {
         assert!(short_long_format.is_long_format());
         assert_eq!(short_long_format.namespace(), None);
         assert_eq!(short_long_format.item_identifier(), 0);
+        assert_eq!(SctId::new_unchecked(999_999_112).namespace(), None);
+        let namespace_without_item = SctId::new_unchecked(1_000_000_112);
+        assert_eq!(namespace_without_item.namespace(), Some(1_000_000));
+        assert_eq!(namespace_without_item.item_identifier(), 0);
+    }
+
+    #[test]
+    fn unchecked_partition_accessors_recognize_only_the_six_defined_partitions() {
+        for partition in 0..=99_u8 {
+            let id = SctId::new_unchecked(420_123_456_000 + u64::from(partition) * 10 + 7);
+            let component = match partition {
+                0 | 10 => Some(ComponentType::Concept),
+                1 | 11 => Some(ComponentType::Description),
+                2 | 12 => Some(ComponentType::Relationship),
+                _ => None,
+            };
+            assert_eq!(id.partition(), partition);
+            assert_eq!(id.component_type(), component, "partition {partition:02}");
+            assert_eq!(id.is_long_format(), (10..=12).contains(&partition));
+            assert_eq!(
+                id.namespace(),
+                (10..=12).contains(&partition).then_some(123456)
+            );
+            let item = match partition {
+                0..=2 => 420_123_456,
+                10..=12 => 42,
+                _ => 0,
+            };
+            assert_eq!(id.item_identifier(), item, "partition {partition:02}");
+        }
     }
 
     #[test]

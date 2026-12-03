@@ -34,9 +34,10 @@ of top and bottom (spec/10 rule 20).
 
 The official history-supplement expansion is implemented directly: evaluate
 the constrained set once, preserve it, select historical association
-reference sets, then add every inactive source whose active association row
-has a `targetComponentId` in that original set. This is the reverse direction
-exposed by `SnapshotStore::association_sources`.
+reference sets, then add every source returned by
+`SnapshotStore::association_sources` whose active association row has a
+`targetComponentId` in that original set (in standard SNOMED CT content,
+these sources are inactive concepts; see spec/10 rule 21).
 
 The fixed profiles use the official memberships:
 

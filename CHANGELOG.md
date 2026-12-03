@@ -25,23 +25,52 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
   greater than the total with `InvalidPaging` instead of clamping it (an `offset` equal to the
   total is an empty last page).
 - The synthetic-release and synthetic-ontology benchmark examples fail on a malformed
-  `SNOMED_BENCH_CONCEPTS`/`N` instead of using the default.
+  `SNOMED_BENCH_CONCEPTS`/`N` instead of using the default (and reject `0`).
+- `snomed-core`: `EffectiveTime::parse` rejects impossible calendar dates (per-month day bounds and
+  Gregorian leap years); `ConcreteValue::parse` requires digits on both sides of `.` in decimal
+  literals, matching `snomed-ecl`'s exact decimal comparator.
+- `snomed-rf2`: `ReleaseFileName::parse` rejects empty content types, country namespaces, and
+  language subtags (`FileNameError::EmptyElement`). Direct calls to `Rf2Record::parse_fields` now
+  return `FieldError` on wrong slice lengths instead of panicking or dropping trailing columns.
+- `snomed-owl`: `parse` caps class-expression nesting at 100 levels (`OwlError::MaxNestingDepthExceeded`,
+  spec/12 rule 5) and reports `UnknownKeyword` before missing `(`.
+- `snomed-store`: added `SnapshotStore::member_refset_ids()` for inactive-inclusive wildcard member
+  queries; `SnapshotStoreBuilder::build` consumes typed refset maps by value to cut peak build memory.
 
 ### Fixed
 
 - `snomed-classify`: `classify` no longer drops a `DataHasValue` from a premise, which entailed
   subsumptions the axioms do not (`A ≡ B ⊓ DataHasValue(..)` made every `B` an `A`). Each
   distinct restriction is now an opaque atom on both sides (spec/13).
-- `snomed-classify`: `necessary_normal_form` computes equivalent concepts as one class, so each
-  carries the same inherited attributes on every run instead of one losing them depending on
-  hash order (spec/14 rule 3).
+- `snomed-classify`: `necessary_normal_form` excludes equivalent concepts from `proximal_parents`
+  so equivalent concepts stay attached to strict parents and inherit parent attributes (spec/14 rule
+  3); reduces intra-group attribute redundancy and duplicates; fixes Rule 2 property-chain
+  soundness (ungrouped `NodeGraphs` edges only, no zero-hop over-elimination, multi-hop restricted
+  to right-recursive chains or transitive properties; spec/14 rule 6); keeps Pass 1 cache frozen
+  and visits affected concepts deterministically in Pass 2; preserves object attributes in mixed
+  `DataHasValue` role groups.
+- `snomed-store`: language refset acceptability resolution now compares `effectiveTime` before
+  member UUID (spec/09 rule 2); `HistoryStoreBuilder::build` tie-breaks equal-`effectiveTime`
+  refset members by full `Ord` across all 18 refset types (spec/09 rules 3 and 5); release loaders
+  and `list_release_files` report broken symlinks, deduplicate directory/file symlink aliases
+  deterministically, check concrete-value sources in `validate()`, and align `is_ancestor_of` with
+  `ancestors` on cycles.
 - `snomed-ecl`: numeric concrete-value and numeric `memberFieldFilter` comparisons are exact
-  decimal comparisons, not `f64` (`#9007199254740993` no longer equals `#9007199254740992`).
-- `snomed-fhir`: the bare `refset` `$expand` form drops refset ids with no loaded concept instead
-  of emitting them as inactive codes (spec/11 rule 6).
+  decimal comparisons, not `f64` (`#9007199254740993` no longer equals `#9007199254740992`);
+  `effectiveTime != (d1 d2)` excludes every listed date instead of evaluating as a tautology;
+  `wild:` backtracks properly on terms containing literal `*`; iterative `.` and `{{ ... }}` chains
+  enforce `MAX_NESTING_DEPTH` (spec/10 rule 19); parenthesized attribute values accept trailing
+  filters and refinements; `HISTORY (* ...)` accepts compound expressions starting with `*`;
+  `(^ R) {{ M ... }}` is rejected per spec/10 rule 18; `^ * {{ M active = false }}` reaches
+  inactive-only refsets; `Top`/`Bottom` use early-exit BFS and `HISTORY` filters to active refsets.
+- `snomed-fhir`: `$expand` resolves concept candidates before paging across every form and both
+  `$lookup` and `$expand` limit designations to active FSNs/synonyms (spec/11 rule 6); `$lookup`
+  `definition` and FSN display fallback prefer the requested `language_refset` in multilingual
+  releases.
 - `snomed-cli`: `validate` exits 1, still printing the report to stdout, when it finds issues or
-  loads no concepts (new `ValidationFailed` error). Directory `export` refuses two inputs that
-  would write the same output file instead of overwriting one and counting both.
+  loads no concepts (new `ValidationFailed` error); pre-validates ECL/concept-ID/non-UTF-8
+  arguments before loading; directory `export` supports leading `--full`, rejects unknown flags,
+  checks case-insensitive output-name collisions on exportable files only.
 
 ## [0.57.0] — 2026-11-17
 

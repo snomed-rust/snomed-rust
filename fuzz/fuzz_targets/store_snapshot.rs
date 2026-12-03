@@ -9,7 +9,7 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use libfuzzer_sys::fuzz_target;
 use snomed_core::sctid::SctId;
@@ -73,9 +73,14 @@ fuzz_target!(|rows: Vec<RowSpec>| {
         // Traversal terminates on any shape, cycles included, and agrees
         // with the pairwise test.
         for ancestor in store.ancestors(id) {
+            assert_ne!(ancestor, id);
             assert!(store.is_ancestor_of(ancestor, id));
             assert!(store.subsumes(ancestor, id));
         }
+        assert!(
+            !store.is_ancestor_of(id, id),
+            "strict ancestry excludes self"
+        );
         assert!(store.subsumes(id, id), "subsumption is reflexive");
     }
 
@@ -83,15 +88,32 @@ fuzz_target!(|rows: Vec<RowSpec>| {
     // is self-consistent.
     let report = store.validate();
     assert_eq!(report.is_clean(), report.issue_count() == 0);
-    // An independent reachability check on the bounded synthetic id space:
-    // a cycle starts with a parent edge and has a path back (spec/07 rule 3).
     let mut sources: Vec<_> = rows
         .iter()
-        .filter_map(RowSpec::relationship)
-        .map(|r| r.source_id)
+        .filter_map(|row| {
+            row.relationship()
+                .map(|r| r.source_id)
+                .or_else(|| row.concrete_value().map(|r| r.source_id))
+        })
         .collect();
     sources.sort_unstable();
     sources.dedup();
+    // Both relationship shapes require a loaded source (spec/07 rule 5).
+    // Query the source indexes so superseded row versions do not count.
+    let mut dangling = BTreeSet::new();
+    for &source in &sources {
+        if !latest.contains_key(&source) {
+            dangling.extend(store.relationships_of(source).map(|r| r.id));
+            dangling.extend(store.relationship_concrete_values_of(source).map(|r| r.id));
+        }
+    }
+    assert_eq!(
+        report.dangling_relationship_sources,
+        Vec::from_iter(dangling)
+    );
+
+    // An independent reachability check on the bounded synthetic id space:
+    // a cycle starts with a parent edge and has a path back (spec/07 rule 3).
     sources.retain(|&id| {
         store
             .parents(id)

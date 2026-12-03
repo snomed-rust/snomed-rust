@@ -79,6 +79,7 @@ Every other public enum is deliberately exhaustive.
 | `ValidationReport` | `snomed-store` | one field per validation category |
 | `LoadReport` | `snomed-store` | one field per load outcome |
 | `ClassificationReport` | `snomed-classify` | classification plus what it skipped |
+| `ValidationFailed` | `snomed-cli` | CLI validation failure wrapping formatted report |
 
 Every other public struct is deliberately constructible.
 
@@ -94,7 +95,8 @@ Every other public struct is deliberately constructible.
    with a `### Changed` entry naming the enums.
 4. A struct takes `#[non_exhaustive]` only when this workspace is its
    sole producer and a consumer never has a reason to build one:
-   `ValidationReport`, `LoadReport`, `ClassificationReport`. Each grows a
+   `ValidationReport`, `LoadReport`, `ClassificationReport`,
+   `ValidationFailed`. Each grows a
    field whenever a new check or category is added — `ValidationReport`
    gained `rootless_concepts` for spec/07 rule 2 — and that must not be a
    breaking change.

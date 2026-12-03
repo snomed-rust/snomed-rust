@@ -32,7 +32,7 @@ pub struct SnapshotStoreBuilder {
     descriptions: HashMap<SctId, Description>,
     relationships: HashMap<SctId, Relationship>,
     relationship_concrete_values: HashMap<SctId, RelationshipConcreteValue>,
-    alternate_identifiers: HashMap<(SctId, String), AlternateIdentifier>,
+    alternate_identifiers: HashMap<SctId, HashMap<String, AlternateIdentifier>>,
     // Refset members, all keyed by member UUID (spec/08: versioning is
     // identical to components, keyed by the member UUID).
     simple_members: HashMap<MemberId, SimpleRefsetMember>,
@@ -113,17 +113,17 @@ macro_rules! refset_member_methods {
 /// rule 6). Borrows rather than consumes `members`, so the caller can
 /// derive the active-only grouping from the result afterward
 /// (`active_only_group`) without a second pass over the raw map.
-fn group_by_refset_and_component<T: Clone>(
-    members: &HashMap<MemberId, T>,
+fn group_by_refset_and_component<T>(
+    members: HashMap<MemberId, T>,
     core_of: impl Fn(&T) -> &RefsetMemberCore,
 ) -> HashMap<(SctId, SctId), Vec<T>> {
     let mut grouped: HashMap<(SctId, SctId), Vec<T>> = HashMap::new();
-    for member in members.values() {
-        let core = core_of(member);
+    for member in members.into_values() {
+        let core = core_of(&member);
         grouped
             .entry((core.refset_id, core.referenced_component_id))
             .or_default()
-            .push(member.clone());
+            .push(member);
     }
     // Members arrive in `HashMap` order, which differs between processes;
     // sorting by member UUID makes each group's order reproducible.
@@ -241,8 +241,12 @@ impl SnapshotStoreBuilder {
     /// `(identifierSchemeId, alternateIdentifier)` identity
     /// (spec/07-identifier-file.md rule 2).
     pub fn add_alternate_identifier(&mut self, row: AlternateIdentifier) -> &mut Self {
-        let key = (row.identifier_scheme_id, row.alternate_identifier.clone());
-        upsert(&mut self.alternate_identifiers, key, row, |identifier| {
+        let by_id = self
+            .alternate_identifiers
+            .entry(row.identifier_scheme_id)
+            .or_default();
+        let key = row.alternate_identifier.clone();
+        upsert(by_id, key, row, |identifier| {
             identifier.effective_time.as_u32()
         });
         self
@@ -563,14 +567,14 @@ impl SnapshotStoreBuilder {
         // in RF2 guarantees it; when two members collide, the later
         // `effectiveTime` wins and the member UUID breaks a remaining tie, so
         // the answer never depends on `HashMap` iteration order.
-        let mut resolved: HashMap<(SctId, SctId), (MemberId, EffectiveTime, SctId)> =
+        let mut resolved: HashMap<(SctId, SctId), (EffectiveTime, MemberId, SctId)> =
             HashMap::new();
         for m in self.language_members.values() {
             if !m.core.active {
                 continue;
             }
             let key = (m.core.refset_id, m.core.referenced_component_id);
-            let candidate = (m.core.id, m.core.effective_time, m.acceptability_id);
+            let candidate = (m.core.effective_time, m.core.id, m.acceptability_id);
             resolved
                 .entry(key)
                 .and_modify(|stored| *stored = std::cmp::max(*stored, candidate))
@@ -595,7 +599,7 @@ impl SnapshotStoreBuilder {
         // second scan of the raw builder map.
         macro_rules! grouped_with_inactive {
             ($field:ident) => {{
-                let all = group_by_refset_and_component(&self.$field, |m| &m.core);
+                let all = group_by_refset_and_component(self.$field, |m| &m.core);
                 let active = active_only_group(&all, |m| &m.core);
                 (all, active)
             }};
@@ -781,7 +785,7 @@ pub struct SnapshotStore {
     descriptions: HashMap<SctId, Description>,
     relationships: HashMap<SctId, Relationship>,
     relationship_concrete_values: HashMap<SctId, RelationshipConcreteValue>,
-    alternate_identifiers: HashMap<(SctId, String), AlternateIdentifier>,
+    alternate_identifiers: HashMap<SctId, HashMap<String, AlternateIdentifier>>,
     descriptions_by_concept: HashMap<SctId, Vec<SctId>>,
     relationships_by_source: HashMap<SctId, Vec<SctId>>,
     relationships_by_destination: HashMap<SctId, Vec<SctId>>,
@@ -884,7 +888,8 @@ impl SnapshotStore {
         alternate_identifier: &str,
     ) -> Option<&AlternateIdentifier> {
         self.alternate_identifiers
-            .get(&(identifier_scheme_id, alternate_identifier.to_owned()))
+            .get(&identifier_scheme_id)
+            .and_then(|by_id| by_id.get(alternate_identifier))
     }
 
     /// Resolves an active alternate identifier to its SNOMED CT component.
@@ -1025,7 +1030,11 @@ impl SnapshotStore {
     }
 
     /// Strict ancestry test: `a` is a transitive supertype of `b`.
+    /// Equal identifiers return false even on a cyclic path (spec/07 rule 3).
     pub fn is_ancestor_of(&self, a: SctId, b: SctId) -> bool {
+        if a == b {
+            return false;
+        }
         let mut queue: VecDeque<SctId> = VecDeque::from([b]);
         let mut seen: HashSet<SctId> = HashSet::from([b]);
         while let Some(node) = queue.pop_front() {
@@ -1106,6 +1115,15 @@ impl SnapshotStore {
     /// needed.
     pub fn refset_ids(&self) -> impl Iterator<Item = SctId> + '_ {
         self.refset_memberships.keys().copied()
+    }
+
+    /// Every distinct `refsetId` with at least one membership row — active
+    /// or inactive — of any refset type (spec/09 rule 4, spec/10 rule 18).
+    /// Order is unspecified. Unlike [`Self::refset_ids`], includes refsets
+    /// whose only retained members are inactive, which `^ * {{ M active =
+    /// false }}` needs to surface.
+    pub fn member_refset_ids(&self) -> impl Iterator<Item = SctId> + '_ {
+        self.member_components.keys().copied()
     }
 
     /// Every member row — active **and** inactive — for `(refset_id,
@@ -1536,7 +1554,12 @@ mod tests {
     fn is_a(item: u64, source: SctId, destination: SctId) -> Relationship {
         // Offset keeps composed ids at the 6-digit SCTID minimum.
         Relationship {
-            id: SctId::compose(1000 + item, ComponentType::Relationship, None).unwrap(),
+            id: SctId::compose(
+                1000_u64.checked_add(item).unwrap(),
+                ComponentType::Relationship,
+                None,
+            )
+            .unwrap(),
             effective_time: EffectiveTime::new_unchecked(20190731),
             active: true,
             module_id: constants::CORE_MODULE,
@@ -1629,7 +1652,7 @@ mod tests {
             });
         }
         for (i, &destination) in [ROOT, FINDING, DISEASE].iter().enumerate() {
-            b.add_relationship(is_a(100 - i as u64, MI, destination));
+            b.add_relationship(is_a(100 - u64::try_from(i).unwrap(), MI, destination));
         }
         let store = b.build();
 
@@ -1671,13 +1694,15 @@ mod tests {
             b.build()
                 .acceptability(constants::US_ENGLISH_LANGUAGE_REFSET, description_id)
         };
+        // Give `older` a larger UUID than `newer` so this proves
+        // `effectiveTime` wins before UUID tie-breaking (spec/09 rule 2).
         let older = member(
-            MemberId::parse("00000000-0000-4000-8000-00000000000a").unwrap(),
+            MemberId::parse("00000000-0000-4000-8000-00000000000b").unwrap(),
             20190731,
             constants::ACCEPTABLE,
         );
         let newer = member(
-            MemberId::parse("00000000-0000-4000-8000-00000000000b").unwrap(),
+            MemberId::parse("00000000-0000-4000-8000-00000000000a").unwrap(),
             20200131,
             constants::PREFERRED,
         );
@@ -1686,6 +1711,24 @@ mod tests {
             Some(constants::PREFERRED)
         );
         assert_eq!(build([newer, older]), Some(constants::PREFERRED));
+
+        // When `effectiveTime` ties, the larger member UUID breaks the tie
+        // deterministically regardless of insertion order.
+        let tie_low = member(
+            MemberId::parse("00000000-0000-4000-8000-00000000000a").unwrap(),
+            20200131,
+            constants::ACCEPTABLE,
+        );
+        let tie_high = member(
+            MemberId::parse("00000000-0000-4000-8000-00000000000b").unwrap(),
+            20200131,
+            constants::PREFERRED,
+        );
+        assert_eq!(
+            build([tie_low.clone(), tie_high.clone()]),
+            Some(constants::PREFERRED)
+        );
+        assert_eq!(build([tie_high, tie_low]), Some(constants::PREFERRED));
     }
 
     #[test]
@@ -1728,11 +1771,23 @@ mod tests {
         b.add_concept(concept(DISEASE, 20190731, true));
         b.add_relationship(is_a(5, FINDING, DISEASE));
         b.add_relationship(is_a(6, DISEASE, FINDING));
+        b.add_concept(concept(MI, 20190731, true));
+        b.add_relationship(is_a(7, MI, MI));
         let store = b.build();
         // A cycle is data corruption per spec/07, but queries must not hang.
         assert_eq!(store.ancestors(FINDING), HashSet::from([DISEASE]));
-        assert!(store.is_ancestor_of(DISEASE, FINDING));
-        assert!(!store.is_ancestor_of(ROOT, FINDING));
+        assert!(store.ancestors(MI).is_empty());
+        for id in [FINDING, DISEASE, MI] {
+            let ancestors = store.ancestors(id);
+            for candidate in [ROOT, FINDING, DISEASE, MI] {
+                assert_eq!(
+                    store.is_ancestor_of(candidate, id),
+                    ancestors.contains(&candidate),
+                    "strict ancestry of {candidate} and {id}"
+                );
+            }
+            assert!(store.subsumes(id, id));
+        }
     }
 
     #[test]
@@ -2663,5 +2718,70 @@ mod tests {
     fn member_refsets_is_empty_for_a_concept_with_no_membership() {
         let store = SnapshotStore::builder().build();
         assert!(store.member_refsets(MI).next().is_none());
+    }
+
+    #[test]
+    fn stated_is_a_and_inactive_descriptions_are_skipped_by_derived_queries() {
+        let fsn_id = SctId::compose(8801, ComponentType::Description, None).unwrap();
+        let syn_id = SctId::compose(8802, ComponentType::Description, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT, 20240101, true));
+        b.add_concept(concept(MI, 20240101, true));
+        // Stated IS-A must not enter the inferred hierarchy index.
+        b.add_relationship(Relationship {
+            characteristic_type_id: constants::STATED_RELATIONSHIP,
+            ..is_a(1, MI, ROOT)
+        });
+        // Inactive FSN and inactive preferred synonym must be skipped by fsn()/preferred_term().
+        b.add_description(Description {
+            id: fsn_id,
+            effective_time: EffectiveTime::new_unchecked(20240101),
+            active: false,
+            module_id: constants::CORE_MODULE,
+            concept_id: MI,
+            language_code: "en".to_string(),
+            type_id: constants::FULLY_SPECIFIED_NAME,
+            term: "Retired FSN (disorder)".to_string(),
+            case_significance_id: constants::CASE_INSENSITIVE,
+        });
+        b.add_description(Description {
+            id: syn_id,
+            effective_time: EffectiveTime::new_unchecked(20240101),
+            active: false,
+            module_id: constants::CORE_MODULE,
+            concept_id: MI,
+            language_code: "en".to_string(),
+            type_id: constants::SYNONYM,
+            term: "Retired preferred".to_string(),
+            case_significance_id: constants::CASE_INSENSITIVE,
+        });
+        b.add_language_member(LanguageRefsetMember {
+            core: core(
+                MemberId::from_u128(8801),
+                20240101,
+                true,
+                constants::US_ENGLISH_LANGUAGE_REFSET,
+                syn_id,
+            ),
+            acceptability_id: constants::PREFERRED,
+        });
+        // Self-loop IS-A exercises `next != start` in closure(); diamond
+        // MI -> {FINDING, DISEASE} -> ROOT exercises `out.insert(next) == false`.
+        b.add_concept(concept(FINDING, 20240101, true));
+        b.add_concept(concept(DISEASE, 20240101, true));
+        b.add_relationship(is_a(2, ROOT, ROOT));
+        b.add_relationship(is_a(3, FINDING, ROOT));
+        b.add_relationship(is_a(4, DISEASE, ROOT));
+        b.add_relationship(is_a(5, MI, FINDING));
+        b.add_relationship(is_a(6, MI, DISEASE));
+        let store = b.build();
+
+        assert_eq!(store.parents(MI), &[DISEASE, FINDING]);
+        assert_eq!(store.ancestors(MI), HashSet::from([DISEASE, FINDING, ROOT]));
+        assert!(store.fsn(MI).is_none());
+        assert!(store
+            .preferred_term(MI, constants::US_ENGLISH_LANGUAGE_REFSET)
+            .is_none());
+        assert!(store.ancestors(ROOT).is_empty());
     }
 }

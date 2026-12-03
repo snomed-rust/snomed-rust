@@ -102,7 +102,7 @@ fn add_conjunct(
     match expr {
         ClassExpression::Concept(parent) => profile.parents.push(*parent),
         ClassExpression::ObjectSomeValuesFrom { attribute, filler } if *attribute == ROLE_GROUP => {
-            match extract_group_attributes(filler) {
+            match extract_group_attributes(filler, skipped) {
                 Some(attrs) => profiles.entry(concept).or_default().groups.push(attrs),
                 None => skipped.push(SkippedConstruct::UnmodeledAttributeShape { concept }),
             }
@@ -129,10 +129,16 @@ fn add_conjunct(
 }
 
 /// A role group's filler is either one `ObjectSomeValuesFrom(r, v)`
-/// (single-attribute group) or an `ObjectIntersectionOf` of such
-/// (multi-attribute group). Returns `None` if any attribute's filler
-/// isn't a plain concept, or the shape doesn't match either form.
-fn extract_group_attributes(filler: &ClassExpression) -> Option<Vec<Attribute>> {
+/// (single-attribute group) or an `ObjectIntersectionOf` of attributes.
+/// Inside an `ObjectIntersectionOf`, `DataHasValue` conjuncts (common in
+/// Clinical Drug strength groups) are reported via
+/// [`SkippedConstruct::ConcreteValue`] without discarding the group's valid
+/// object attributes. Returns `None` for empty groups or any other
+/// unmodeled attribute shape.
+fn extract_group_attributes(
+    filler: &ClassExpression,
+    skipped: &mut Vec<SkippedConstruct>,
+) -> Option<Vec<Attribute>> {
     match filler {
         ClassExpression::ObjectSomeValuesFrom { attribute, filler } => match filler.as_ref() {
             ClassExpression::Concept(value) => Some(vec![(*attribute, *value)]),
@@ -140,6 +146,7 @@ fn extract_group_attributes(filler: &ClassExpression) -> Option<Vec<Attribute>> 
         },
         ClassExpression::ObjectIntersectionOf(ops) => {
             let mut attrs = Vec::with_capacity(ops.len());
+            let mut concrete = Vec::new();
             for op in ops {
                 match op {
                     ClassExpression::ObjectSomeValuesFrom { attribute, filler } => {
@@ -148,9 +155,18 @@ fn extract_group_attributes(filler: &ClassExpression) -> Option<Vec<Attribute>> 
                             _ => return None,
                         }
                     }
+                    ClassExpression::DataHasValue { attribute, .. } => {
+                        concrete.push(SkippedConstruct::ConcreteValue {
+                            attribute: *attribute,
+                        });
+                    }
                     _ => return None,
                 }
             }
+            if attrs.is_empty() {
+                return None;
+            }
+            skipped.extend(concrete);
             Some(attrs)
         }
         _ => None,
@@ -202,18 +218,54 @@ mod tests {
         add_conjunct(concept, &nested, &mut profiles, &mut skipped);
 
         assert_eq!(skipped.len(), 3);
-        assert_eq!(extract_group_attributes(&existential(nested.clone())), None);
         assert_eq!(
-            extract_group_attributes(&ClassExpression::ObjectIntersectionOf(vec![existential(
-                nested
-            ),])),
+            extract_group_attributes(&existential(nested.clone()), &mut skipped),
             None
         );
         assert_eq!(
-            extract_group_attributes(&ClassExpression::ObjectIntersectionOf(vec![
-                ClassExpression::Concept(value),
-            ])),
+            extract_group_attributes(
+                &ClassExpression::ObjectIntersectionOf(vec![existential(nested)]),
+                &mut skipped
+            ),
             None
+        );
+        assert_eq!(
+            extract_group_attributes(
+                &ClassExpression::ObjectIntersectionOf(vec![ClassExpression::Concept(value)]),
+                &mut skipped
+            ),
+            None
+        );
+        // Empty role group is rejected as unmodeled rather than kept empty.
+        assert_eq!(
+            extract_group_attributes(&ClassExpression::ObjectIntersectionOf(vec![]), &mut skipped),
+            None
+        );
+
+        // Mixed role group (object attributes + DataHasValue, as in SNOMED CT
+        // Clinical Drug axioms) keeps the object attributes and reports the
+        // concrete value as skipped.
+        let strength = id(9104);
+        let mut mixed_skipped = Vec::new();
+        let mixed = ClassExpression::ObjectIntersectionOf(vec![
+            existential(ClassExpression::Concept(value)),
+            ClassExpression::DataHasValue {
+                attribute: strength,
+                value: Literal {
+                    value: "500".into(),
+                    datatype: "xsd:decimal".into(),
+                },
+            },
+        ]);
+        assert_eq!(
+            extract_group_attributes(&mixed, &mut mixed_skipped),
+            Some(vec![(attribute, value)])
+        );
+        assert_eq!(
+            mixed_skipped,
+            vec![SkippedConstruct::ConcreteValue {
+                attribute: strength
+            }]
         );
     }
 }
