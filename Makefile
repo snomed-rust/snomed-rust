@@ -40,6 +40,6 @@ ci-minimum-supported-rust-version:
 test-benchmarks:
 	bin/test-benchmarks
 
-# Tarpaulin line coverage with a 95% floor; see spec/rust-coverage.md.
+# cargo-llvm-cov line coverage with a 95% floor; see spec/rust-coverage.md.
 test-coverage:
 	bin/test-coverage

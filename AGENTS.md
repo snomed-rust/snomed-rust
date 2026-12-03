@@ -97,7 +97,7 @@ crates and their `prelude` — so it needs none either.
 cargo test                    # all crates + integration + doctests
 cargo clippy --all-targets    # must be warning-free
 cargo fmt                     # before finishing
-make test-coverage            # tarpaulin line coverage, 95% floor
+make test-coverage            # cargo-llvm-cov line coverage, 95% floor
 make test-benchmarks          # criterion, measured
 # Integration tests are one binary per crate: tests/main.rs + tests/<name>/mod.rs.
 

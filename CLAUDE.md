@@ -12,7 +12,7 @@ classification with necessary normal form generation.
 - One crate: `cargo test -p snomed-core`
 - Integration tests: one binary per crate, `tests/main.rs`; add a suite as
   `tests/<name>/mod.rs` and declare it there.
-- Line coverage (tarpaulin, 95% floor): `make test-coverage`
+- Line coverage (cargo-llvm-cov, 95% floor): `make test-coverage`
 - Benchmarks: `make test-benchmarks`
 - Lint (must stay clean): `cargo clippy --all-targets`
 - Format: `cargo fmt`

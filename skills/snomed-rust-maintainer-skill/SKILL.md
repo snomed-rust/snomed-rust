@@ -44,7 +44,7 @@ bin/check-docs                             # every tracked .md <= 40 KB; relativ
 bin/check-trademarks                       # SNOMED(R) notices (professionalization rule 5)
 bin/check-production-coverage              # exact 100% production coverage gate (CI `coverage` job, nightly + cargo-llvm-cov)
 bin/make-ci-minimum-supported-rust-version
-make test-coverage                         # tarpaulin line coverage, 95% floor
+make test-coverage                         # cargo-llvm-cov line coverage, 95% floor
 make test-benchmarks                       # criterion, measured
 cargo bench --manifest-path benches/Cargo.toml -- --test    # smoke run
 cd fuzz && cargo +nightly fuzz run <target> corpus/<target> seeds/<target>
@@ -71,3 +71,5 @@ publishing: `spec/trusted-publishing`. The current version is in `Cargo.toml`; u
 - Letting a tracked `.md` exceed 40 KB or leaving a broken relative link (`bin/check-docs` fails CI).
 - Assuming a local green run equals CI green (it has disagreed before).
 - Other sessions leave uncommitted work here: branch before editing, no bare stash.
+- A Cargo `global-min-publish-age` setting blocks publishing a crate whose sibling was just published. Stop and ask the
+  maintainer; do not override it unasked.

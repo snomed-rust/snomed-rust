@@ -13,6 +13,10 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+### Changed
+
+- Tooling: `make test-coverage` uses `cargo-llvm-cov` instead of `cargo-tarpaulin`.
+
 ## [0.58.0] — 2026-12-03
 
 **Behavior changes, some breaking.** Fixes from a source-verified audit:

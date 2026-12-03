@@ -29,8 +29,8 @@ tool is installed by CI and is not a Cargo dependency of any published crate.
    no production file, function, line, region, or branch may be excluded.
 
 For a quicker local line-coverage report, `make test-coverage` runs
-`bin/test-coverage` (`cargo-tarpaulin`, failing below 95%). It does not
-replace the exact gate.
+`bin/test-coverage` (`cargo-llvm-cov` on the pinned stable toolchain, failing
+below 95% of lines). It does not replace the exact gate.
 
 The local equivalent of the CI gate is:
 

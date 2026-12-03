@@ -95,13 +95,23 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
 
 - [x] Commit the 2026-11-30 audit fixes (all gates green, exact coverage 100%).
 - [x] Fold integration tests into one binary per crate; pin Rust 1.100.1;
-      add `make test-coverage` (tarpaulin) and `make test-benchmarks`.
+      add `make test-coverage` (cargo-llvm-cov) and `make test-benchmarks`.
 - [x] Raise the coverage pin to `nightly-2026-12-02` with cargo-llvm-cov 0.9.2
       (spec/rust-coverage.md rule 4).
 - [x] Site: move to the `@lilydesignsystem/*` packages (the unscoped names are
       deprecated), update SvelteKit/Svelte/Vite and the deploy actions.
       TypeScript stays 6.x: `svelte-check` does not accept 7.
 - [x] Enable private vulnerability reporting on the Pages repository.
+- [x] Tag `v0.58.0`; publish the site (deploy green again).
+- [ ] **Finish publishing 0.58.0 (maintainer decision).** Only `snomed-core`
+      is on crates.io. The machine's Cargo `global-min-publish-age = "2 days"`
+      refuses to resolve it for `snomed-rf2`. To finish from tag `v0.58.0`,
+      allow too-new packages for these commands only
+      (`CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo publish -p <crate> --locked`)
+      for `snomed-rf2`, `snomed-owl`, `snomed-store`, `snomed-classify`,
+      `snomed-ecl`, `snomed-fhir`, `snomed-cli`, `snomed`, in that order.
+- [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
+      under heavy load, so its numbers were not recorded).
 - [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
       its `<pre>`; the site uses a plain `<pre>` meanwhile.
 
