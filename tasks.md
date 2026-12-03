@@ -103,12 +103,12 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
       TypeScript stays 6.x: `svelte-check` does not accept 7.
 - [x] Enable private vulnerability reporting on the Pages repository.
 - [x] Tag `v0.58.0`; publish the site (deploy green again).
-- [ ] **Finish publishing 0.58.0 (maintainer decision).** Only `snomed-core`
-      is on crates.io. The machine's Cargo `global-min-publish-age = "2 days"`
+- [ ] **Finish publishing 0.58.0 (maintainer decision).** `snomed-core`,
+      `snomed-rf2`, and `snomed-owl` are on crates.io. The machine's Cargo `global-min-publish-age = "2 days"`
       refuses to resolve it for `snomed-rf2`. To finish from tag `v0.58.0`,
       allow too-new packages for these commands only
       (`CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo publish -p <crate> --locked`)
-      for `snomed-rf2`, `snomed-owl`, `snomed-store`, `snomed-classify`,
+      for `snomed-store`, `snomed-classify`,
       `snomed-ecl`, `snomed-fhir`, `snomed-cli`, `snomed`, in that order.
 - [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
       under heavy load, so its numbers were not recorded).
