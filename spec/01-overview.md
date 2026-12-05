@@ -31,6 +31,8 @@ row is an immutable *version* stamped with an `effectiveTime`.
 - Row diagnostics count physical lines from one, including the header,
   blank lines, and lines containing invalid UTF-8. A caller that continues
   after an encoding error receives the next row at its original line number.
+- A physical line over 16 MiB, line ending included, MUST be refused with a
+  typed error, and nothing after it read.
 - Boolean columns (`active`) contain `1` or `0`.
 - Time columns (`effectiveTime`, `sourceEffectiveTime`, …) contain `YYYYMMDD`.
 

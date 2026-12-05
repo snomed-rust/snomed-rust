@@ -1269,3 +1269,138 @@ fn cli_usage_lookup_without_fsn_and_export_full_non_dir_errors() {
     ])
     .is_err());
 }
+
+const ONE_CONCEPT: &str = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+                           138875005\t20190731\t1\t900000000000207008\t900000000000074008\n";
+const CONCEPT_FILE: &str = "sct2_Concept_Snapshot_INT_20190731.txt";
+
+fn export(input: &Path, output: &Path) -> Result<String, String> {
+    snomed_cli::run(&[
+        "export".to_string(),
+        input.display().to_string(),
+        output.display().to_string(),
+    ])
+    .map_err(|error| error.to_string())
+}
+
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn export_refuses_to_write_over_its_input() {
+    let tmp = TempDir::new("export-onto-input");
+    write(tmp.path(), CONCEPT_FILE, ONE_CONCEPT);
+    let input = tmp.path().join(CONCEPT_FILE);
+
+    let mut destinations = vec![input.clone(), tmp.path().join(".").join(CONCEPT_FILE)];
+    let hard = tmp.path().join("hard.ndjson");
+    fs::hard_link(&input, &hard).unwrap();
+    #[cfg(unix)]
+    destinations.push(hard);
+    #[cfg(unix)]
+    {
+        let soft = tmp.path().join("soft.ndjson");
+        std::os::unix::fs::symlink(&input, &soft).unwrap();
+        destinations.push(soft);
+    }
+
+    for destination in destinations {
+        let error = export(&input, &destination).unwrap_err();
+        assert!(error.contains("is an input file"), "{error}");
+        assert_eq!(fs::read_to_string(&input).unwrap(), ONE_CONCEPT);
+    }
+}
+
+#[test]
+fn failed_export_leaves_the_destination_as_it_was() {
+    let tmp = TempDir::new("export-failure");
+    write(tmp.path(), CONCEPT_FILE, &format!("{ONE_CONCEPT}bad\n"));
+    let input = tmp.path().join(CONCEPT_FILE);
+    write(tmp.path(), "old.ndjson", "OLD\n");
+    let old = tmp.path().join("old.ndjson");
+
+    assert!(export(&input, &old).is_err());
+    assert!(export(&input, &tmp.path().join("new.ndjson")).is_err());
+
+    assert_eq!(fs::read_to_string(&old).unwrap(), "OLD\n");
+    assert_eq!(names_in(tmp.path()), ["old.ndjson", CONCEPT_FILE]);
+}
+
+#[test]
+fn export_reports_a_destination_it_cannot_write() {
+    let tmp = TempDir::new("export-unwritable");
+    write(tmp.path(), CONCEPT_FILE, ONE_CONCEPT);
+    let input = tmp.path().join(CONCEPT_FILE);
+    write(tmp.path(), "locked.ndjson", "OLD\n");
+    let locked = tmp.path().join("locked.ndjson");
+    let mut permissions = fs::metadata(&locked).unwrap().permissions();
+    permissions.set_readonly(true);
+    fs::set_permissions(&locked, permissions).unwrap();
+
+    assert!(export(&input, &locked).is_err());
+    assert!(export(&input, &tmp.path().join("absent/out.ndjson")).is_err());
+    assert!(export(&input, tmp.path().parent().unwrap()).is_err());
+    assert_eq!(fs::read_to_string(&locked).unwrap(), "OLD\n");
+}
+
+#[cfg(unix)]
+#[test]
+fn export_keeps_a_destination_link_its_permissions_and_devices() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new("export-through-link");
+    write(tmp.path(), CONCEPT_FILE, ONE_CONCEPT);
+    let input = tmp.path().join(CONCEPT_FILE);
+    write(tmp.path(), "real.ndjson", "OLD\n");
+    let real = tmp.path().join("real.ndjson");
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+    let link = tmp.path().join("link.ndjson");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    export(&input, &link).unwrap();
+    export(&input, Path::new("/dev/null")).unwrap();
+
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    assert!(fs::read_to_string(&real).unwrap().contains("138875005"));
+    assert_eq!(
+        fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+        0o640
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_export_refuses_an_output_that_is_an_input_before_writing_any() {
+    let tmp = TempDir::new("export-dir-onto-input");
+    let release = tmp.path().join("release");
+    write(&release, CONCEPT_FILE, ONE_CONCEPT);
+    write(
+        &release,
+        "sct2_Concept_Snapshot_XX_20190731.txt",
+        ONE_CONCEPT,
+    );
+    let out = tmp.path().join("out");
+    fs::create_dir_all(&out).unwrap();
+    // The second output is a link to the first input.
+    std::os::unix::fs::symlink(
+        release.join(CONCEPT_FILE),
+        out.join("sct2_Concept_Snapshot_XX_20190731.ndjson"),
+    )
+    .unwrap();
+
+    let error = export(&release, &out).unwrap_err();
+
+    assert!(error.contains("is an input file"), "{error}");
+    assert_eq!(
+        fs::read_to_string(release.join(CONCEPT_FILE)).unwrap(),
+        ONE_CONCEPT
+    );
+    assert_eq!(names_in(&out), ["sct2_Concept_Snapshot_XX_20190731.ndjson"]);
+}

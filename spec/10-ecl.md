@@ -224,8 +224,9 @@ comparison            := ("=" | "!=") subExpressionConstraint      -- expression
                         -- (a concrete value has no "other concept" to reverse
                         -- into) — rejected at parse time otherwise
 numericComparisonOp   := "=" | "!=" | "<=" | "<" | ">=" | ">"
-numericValue          := ["-" | "+"] digit+ ["." digit+]
-concreteString        := '"' <any char except unescaped '"'> '"'  -- \" and \\ are escapes
+numericValue          := ["-" | "+"] int ["." digit+]      -- no ws from "#" on
+int                   := "0" | nonZeroDigit *digit
+concreteString        := '"' <any char except unescaped '"'> '"'  -- escapes: \" \\ \*; no other \
 concreteStringSet     := "(" concreteString *(ws concreteString) ")"
                         -- single-element sets accepted (leniency, as above)
                         -- an OR'd set of strings, e.g. ("mild" "moderate")
@@ -484,18 +485,10 @@ and inactive).
 
 A hierarchy prefix combined with wildcard (`eclFocusConcept` includes
 `wildCard` per the official grammar, so `< *`, `<< *`, etc. are valid ECL)
-**is implemented**, and reduces to simple set-membership checks:
-
-- `<<`/`<<!`/`>>`/`>>!` with `*` (the `*OrSelfOf`/`*OrSelf` variants):
-  trivially every concept, since every concept is a descendant/ancestor-or-
-  self of itself.
-- `<`/`<!` with `*`: every concept with at least one parent. (`<` and `<!`
-  produce the *same* set here — if a concept has any ancestor at all it
-  necessarily has a direct parent, and vice versa — so there's no need to
-  distinguish "has an ancestor somewhere" from "has a direct parent" when
-  unioned over every concept in the store.)
-- `>`/`>!` with `*`: every concept with at least one child, by the same
-  reasoning.
+**is implemented**: `<op> *` MUST equal `<op> (*)`, the union of the operator
+over every concept in the store. On partial data that includes ids which only
+relationship rows name, and it excludes a concept whose only parent or child
+edge comes from no loaded concept.
 
 ## Refinements (`:` attribute-value constraints)
 
@@ -550,7 +543,8 @@ still governs it: nothing on that list may be silently accepted.
 2. Evaluation MUST NOT panic on a focus concept id absent from the store; it
    evaluates to the empty set for that sub-expression (a store is a
    snapshot, not the universe of all valid SCTIDs — an id can be
-   syntactically valid and simply not present).
+   syntactically valid and simply not present). A hierarchy operator does not
+   change that, whatever edges name the id.
 3. `evaluate` returns a `HashSet<SctId>`; membership testing MUST be O(1)
    after evaluation, so downstream filtering (e.g. "does concept X match
    this ECL") is cheap even though evaluating the whole set may not be.
@@ -581,12 +575,11 @@ still governs it: nothing on that list may be silently accepted.
    `EclError::NotYetImplemented`. An unknown future member-field name and
    explicitly documented lexical-collision cases may remain generic parse
    errors (see the two-group split and caveats there).
-10. For a numeric concrete value comparison's `=`/`!=`, the row-level
-    predicate MUST always be equality, with `!=` negating the
-    **aggregate** cardinality check afterwards — never a per-row "not
-    equal" (see "Concrete value comparisons"). A type mismatch between
-    the comparison and the stored value is absence of a match, not an
-    error.
+10. An attribute's `!=` MUST be a per-row "not equal": cardinality counts the
+    rows of that attribute whose value is **not** in the compared set, as in
+    official ECL. It MUST NOT negate the cardinality check. A type mismatch is
+    absence of a match for either operator, not an error (see
+    "`!=` compares each row").
 11. `{{ C active ... }}` MUST check a concept's own `active` field via
     `store.concept(id)`, never assume every id `evaluate` can produce is
     active — `store.concepts()`/`concept()` include both active and

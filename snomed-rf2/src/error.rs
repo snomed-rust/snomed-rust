@@ -43,6 +43,12 @@ pub enum Rf2Error {
         column: &'static str,
         message: String,
     },
+    /// A physical line is longer than the reader accepts. The rest of the
+    /// input is not read.
+    LineTooLong {
+        line: u64,
+        limit: usize,
+    },
 }
 
 impl fmt::Display for Rf2Error {
@@ -69,6 +75,9 @@ impl fmt::Display for Rf2Error {
                 message,
             } => {
                 write!(f, "line {line}, column `{column}`: {message}")
+            }
+            Rf2Error::LineTooLong { line, limit } => {
+                write!(f, "line {line}: longer than the {limit}-byte limit")
             }
         }
     }
@@ -120,6 +129,10 @@ mod tests {
                     message: "expected 0 or 1".to_owned(),
                 },
                 "line 7, column `active`: expected 0 or 1",
+            ),
+            (
+                Rf2Error::LineTooLong { line: 2, limit: 9 },
+                "line 2: longer than the 9-byte limit",
             ),
         ];
         for (error, expected) in cases {

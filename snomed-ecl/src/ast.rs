@@ -289,6 +289,9 @@ pub struct TermFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SearchTerm {
     pub search_type: SearchType,
+    /// The term. For [`SearchType::Wild`] it is a pattern with its escapes
+    /// intact: `*` matches any run, and `\` makes the next character
+    /// literal. For the other types, escapes are already resolved.
     pub text: String,
 }
 
@@ -757,9 +760,8 @@ pub enum MemberFilterKind {
     /// among that refset's other extra columns). Reuses
     /// [`NumericFieldFilter`]'s exact shape and grammar — the same
     /// numeric production `mapGroup`/`mapPriority`/`order` use, just a
-    /// different refset type and RF2 column — evaluated with
-    /// `field_numeric_matches`, never `numeric_matches`, same as those
-    /// three. `RefsetDescriptorRefsetMember` now carries all three of
+    /// different refset type and RF2 column — evaluated by
+    /// `numeric_matches`, same as those three. `RefsetDescriptorRefsetMember` now carries all three of
     /// its columns as filterable kinds:
     /// [`MemberFilterKind::AttributeDescription`]/
     /// [`MemberFilterKind::AttributeType`]/this one all live on the
@@ -793,8 +795,8 @@ pub enum MemberFilterKind {
     /// allows). Reuses [`NumericFieldFilter`]'s exact shape and grammar
     /// — the same numeric production `mapGroup`/`mapPriority`/`order`/
     /// `attributeOrder` use, just a different refset type and RF2
-    /// column — evaluated with `field_numeric_matches`, never
-    /// `numeric_matches`, same as those four.
+    /// column — evaluated by `numeric_matches`,
+    /// same as those four.
     /// `DescriptionTypeRefsetMember`'s second and last column:
     /// [`MemberFilterKind::DescriptionFormat`] and this one both live on
     /// the same row, so a block naming both is satisfied by that one
@@ -1303,11 +1305,8 @@ pub struct EffectiveTimeFilter {
 /// `timeComparisonOperator = "=" / "!=" / "<=" / "<" / ">=" / ">"`. A
 /// deliberately separate type from [`NumericComparisonOp`], even though
 /// the two grammar productions share the same six symbols: a concept's
-/// `effectiveTime` is a single field (unlike a relationship type, which
-/// can repeat), so `Eq`/`NotEq` here are plain equality/inequality —
-/// none of `NumericComparisonOp`'s "count matching rows, then negate the
-/// aggregate for `NotEq`" complexity applies, and reusing that type would
-/// wrongly suggest it does.
+/// `effectiveTime` is a date, while a numeric
+/// value is a decimal literal compared digit by digit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeComparisonOp {
     Eq,
@@ -1378,7 +1377,8 @@ pub enum AttributeComparison {
     /// shape: match by an active inferred relationship whose destination
     /// is in `value`'s evaluated set.
     Expression {
-        /// `true` for `!=`: the concept must NOT satisfy `cardinality`.
+        /// `true` for `!=`: `cardinality` counts the relationships whose
+        /// other end is *not* in `value`'s set (spec/10 rule 10).
         negated: bool,
         value: Box<ExpressionConstraint>,
     },
@@ -1396,7 +1396,8 @@ pub enum AttributeComparison {
     /// `values` has 2+ entries only for a `concreteStringSet`
     /// (`("a" "b" ...)`) — matching is OR'd across the set either way.
     String {
-        /// `true` for `!=`: the concept must NOT have a matching value.
+        /// `true` for `!=`: `cardinality` counts the strings equal to none
+        /// of `values` (spec/10 rule 10).
         negated: bool,
         values: Vec<String>,
     },

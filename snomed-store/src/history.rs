@@ -122,7 +122,8 @@ impl HistoryStoreBuilder {
         paths.sort();
 
         let mut report = LoadReport::default();
-        for path in paths {
+        let mut selected = std::collections::HashSet::new();
+        for (path, canonical) in paths {
             let parsed = match crate::load::parse_release_path(&path) {
                 Ok(parsed) => parsed,
                 Err(reason) => {
@@ -131,6 +132,9 @@ impl HistoryStoreBuilder {
                 }
             };
             if parsed.release_type != ReleaseType::Full {
+                continue;
+            }
+            if !selected.insert(crate::load::alias_key(canonical, &parsed)) {
                 continue;
             }
             match self.dispatch(&path, &parsed)? {

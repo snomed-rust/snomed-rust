@@ -362,7 +362,8 @@ impl Parser {
             self.advance()?;
             let containing = matches!(self.peek().kind, TokenKind::ReverseFlag);
             if containing {
-                self.advance()?;
+                let flag = self.advance()?;
+                self.reject_separator_before(flag.pos, "an unbroken `^R`")?;
             }
             let operand = self.parse_refset_operand()?;
             let expr = if containing {
@@ -465,8 +466,7 @@ impl Parser {
             TokenKind::ConceptFilterMarker => {
                 self.advance()?;
                 let filters = self.parse_concept_filter_list()?;
-                self.expect(TokenKind::RBrace, "`}`")?;
-                self.expect(TokenKind::RBrace, "`}`")?;
+                self.expect_closing_braces()?;
                 Ok(ExpressionConstraint::ConceptFilter {
                     inner: Box::new(inner),
                     filters,
@@ -479,8 +479,7 @@ impl Parser {
             TokenKind::MemberFilterMarker => {
                 self.advance()?;
                 let filters = self.parse_member_filter_list()?;
-                self.expect(TokenKind::RBrace, "`}`")?;
-                self.expect(TokenKind::RBrace, "`}`")?;
+                self.expect_closing_braces()?;
                 Self::apply_member_filter(inner, filters, brace_pos, allow_member_filter)
             }
             // No marker: the grammar's `descriptionFilterConstraint` has
@@ -528,8 +527,7 @@ impl Parser {
                 ));
             }
         };
-        self.expect(TokenKind::RBrace, "`}`")?;
-        self.expect(TokenKind::RBrace, "`}`")?;
+        self.expect_closing_braces()?;
         Ok(ExpressionConstraint::History {
             inner: Box::new(inner),
             supplement,
@@ -1135,7 +1133,15 @@ impl Parser {
         };
         let tok = self.advance()?;
         match tok.kind {
-            TokenKind::QuotedString(text) => Ok(SearchTerm { search_type, text }),
+            // A wildcard pattern keeps its escapes: `\*` is not `*`.
+            TokenKind::QuotedString(text) => Ok(SearchTerm {
+                search_type,
+                text: if search_type == SearchType::Wild {
+                    self.lexer.raw_string_body(tok.pos)
+                } else {
+                    text
+                },
+            }),
             _ => Err(Self::unexpected(&tok, "a quoted search term")),
         }
     }
@@ -1147,8 +1153,7 @@ impl Parser {
         inner: ExpressionConstraint,
     ) -> Result<ExpressionConstraint, EclError> {
         let filters = self.parse_description_filter_list()?;
-        self.expect(TokenKind::RBrace, "`}`")?;
-        self.expect(TokenKind::RBrace, "`}`")?;
+        self.expect_closing_braces()?;
         Ok(ExpressionConstraint::DescriptionFilter {
             inner: Box::new(inner),
             filters,
@@ -1991,6 +1996,34 @@ impl Parser {
         Ok(AttributeComparison::Numeric { operator, value })
     }
 
+    /// The `}}` that closes a filter or history block is one terminal, so no
+    /// space or comment may split it.
+    fn expect_closing_braces(&mut self) -> Result<(), EclError> {
+        self.expect(TokenKind::RBrace, "`}`")?;
+        let second = self.peek().pos;
+        self.expect(TokenKind::RBrace, "`}`")?;
+        self.reject_separator_before(second, "an unbroken `}}`")
+    }
+
+    fn reject_separator_before(&self, pos: usize, expected: &'static str) -> Result<(), EclError> {
+        if self.lexer.has_separator_before(pos) {
+            return Err(EclError::UnexpectedToken {
+                pos,
+                found: "a space or comment".to_string(),
+                expected,
+            });
+        }
+        Ok(())
+    }
+
+    /// Consumes the next token of a literal that `#` opened, which no space
+    /// or comment may break (spec/10, `numericValue`).
+    fn advance_unbroken(&mut self) -> Result<Token, EclError> {
+        let tok = self.advance()?;
+        self.reject_separator_before(tok.pos, "an unbroken numeric value")?;
+        Ok(tok)
+    }
+
     /// `["-" / "+"] (decimalValue / integerValue)` — the literal is kept
     /// exactly as written (sign included, if any), matching
     /// `ConcreteValue::Number`'s own "preserve precision and trailing
@@ -1999,17 +2032,25 @@ impl Parser {
         let mut s = String::new();
         match &self.peek().kind {
             TokenKind::Dash => {
-                self.advance()?;
+                self.advance_unbroken()?;
                 s.push('-');
             }
             TokenKind::Plus => {
-                self.advance()?;
+                self.advance_unbroken()?;
                 s.push('+');
             }
             _ => {}
         }
-        let tok = self.advance()?;
+        let tok = self.advance_unbroken()?;
         match tok.kind {
+            // `integerValue = digitNonZero *digit / zero`.
+            TokenKind::Digits(d) if d.len() > 1 && d.starts_with('0') => {
+                return Err(EclError::UnexpectedToken {
+                    pos: tok.pos,
+                    found: format!("`{d}`"),
+                    expected: "a number without a leading zero",
+                })
+            }
             TokenKind::Digits(d) => s.push_str(&d),
             other => {
                 return Err(EclError::UnexpectedToken {
@@ -2020,9 +2061,9 @@ impl Parser {
             }
         }
         if matches!(self.peek().kind, TokenKind::Dot) {
-            self.advance()?;
+            self.advance_unbroken()?;
             s.push('.');
-            let tok = self.advance()?;
+            let tok = self.advance_unbroken()?;
             match tok.kind {
                 TokenKind::Digits(d) => s.push_str(&d),
                 other => {
@@ -2546,7 +2587,7 @@ mod tests {
     /// `memberFieldFilter` column, and `RefsetDescriptorRefsetMember`'s
     /// third and last (after `attributeDescription`/`attributeType`).
     /// Back on the numeric shape, reusing `mapGroup`/`mapPriority`/
-    /// `order`'s exact grammar and `field_numeric_matches`.
+    /// `order`'s exact grammar and `numeric_matches`.
     #[test]
     fn parses_member_filter_attribute_order() {
         let EC::MemberFilter { filters, .. } =
@@ -2595,7 +2636,7 @@ mod tests {
     /// `memberFieldFilter` column, and `DescriptionTypeRefsetMember`'s
     /// second and last. Back on the numeric shape, reusing
     /// `mapGroup`/`mapPriority`/`order`/`attributeOrder`'s exact
-    /// grammar and `field_numeric_matches`.
+    /// grammar and `numeric_matches`.
     #[test]
     fn parses_member_filter_description_length() {
         let EC::MemberFilter { filters, .. } =
@@ -5024,6 +5065,58 @@ mod tests {
                 matches!(parse(bad), Err(EclError::UnexpectedToken { .. })),
                 "`{bad}` must fail per spec/10 rule 18"
             );
+        }
+    }
+    #[test]
+    fn a_numeric_value_is_one_unbroken_literal() {
+        for good in ["#1.25", "#-1.25", "#+10", "#0"] {
+            assert!(parse(&format!("* : 363698007 = {good}")).is_ok(), "{good}");
+        }
+        for bad in [
+            "#1 . 25",
+            "#1. 25",
+            "#1 .25",
+            "# 1",
+            "#+ 1.25",
+            "# -1",
+            "#- 1",
+            "#1/* c */.25",
+            "#1./* c */25",
+        ] {
+            assert!(parse(&format!("* : 363698007 = {bad}")).is_err(), "{bad}");
+        }
+    }
+    #[test]
+    fn multi_character_terminals_and_string_escapes_follow_the_grammar() {
+        for good in [
+            "^R 73211009",
+            "* {{ C active = true }}",
+            "* {{ term = match : \"x\" }}",
+            r#"* {{ term = wild:"a\*b" }}"#,
+            r#"* : 363698007 = "a\"b\\c""#,
+        ] {
+            assert!(parse(good).is_ok(), "{good}");
+        }
+        for bad in [
+            "^ R 73211009",
+            "^/* c */R 73211009",
+            "* {{ C active = true } }",
+            "* {{ term = \"x\" } }",
+            "* {{ + HISTORY } }",
+            "^ 447562003 {{ M active = true } }",
+            r#"* {{ term = "a\q" }}"#,
+            r#"* : 363698007 = "a\q""#,
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+    }
+    #[test]
+    fn an_integer_part_has_no_leading_zero() {
+        for good in ["#0", "#0.5", "#10", "#1.007", "#-0"] {
+            assert!(parse(&format!("* : 363698007 = {good}")).is_ok(), "{good}");
+        }
+        for bad in ["#007", "#00", "#-01", "#01.5"] {
+            assert!(parse(&format!("* : 363698007 = {bad}")).is_err(), "{bad}");
         }
     }
 }

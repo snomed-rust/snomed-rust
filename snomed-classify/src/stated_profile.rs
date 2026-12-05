@@ -8,7 +8,7 @@
 //! This walker never introduces fresh names — it only ever reads the
 //! axioms as written.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use snomed_core::constants::ROLE_GROUP;
 use snomed_core::sctid::SctId;
@@ -40,17 +40,26 @@ pub(crate) fn extract_stated_profiles<'a>(
 
     for axiom in axioms {
         match axiom {
-            // A GCI (compound sub) has no named subject to attach to; its
-            // effect on necessary normal form is entirely through the
-            // subsumption edges it causes, handled elsewhere.
+            // A GCI (compound sub) has no named subject to attach to. A named
+            // conclusion reaches normal forms through subsumption; an
+            // existential one does not yet, and is reported.
             Axiom::SubClassOf {
                 sub: ClassExpression::Concept(id),
                 sup,
             } => {
                 add_conjuncts(*id, sup, &mut profiles, &mut skipped);
             }
-            Axiom::SubClassOf { .. } => {}
+            Axiom::SubClassOf { sup, .. } => report_concluded_attributes(sup, &mut skipped),
             Axiom::EquivalentClasses(ops) => {
+                // With no named operand, each side is a premise for the others.
+                if !ops
+                    .iter()
+                    .any(|op| matches!(op, ClassExpression::Concept(_)))
+                {
+                    for op in ops {
+                        report_concluded_attributes(op, &mut skipped);
+                    }
+                }
                 for (i, op) in ops.iter().enumerate() {
                     let ClassExpression::Concept(id) = op else {
                         continue;
@@ -71,6 +80,35 @@ pub(crate) fn extract_stated_profiles<'a>(
     }
 
     (profiles, skipped)
+}
+
+/// Reports each attribute restricted by `conclusion`, role groups included.
+/// Iterative, so a hand-built expression of any depth is safe (spec/13
+/// rule 1).
+fn report_concluded_attributes(conclusion: &ClassExpression, skipped: &mut Vec<SkippedConstruct>) {
+    let mut pending = vec![conclusion];
+    let mut attributes = BTreeSet::new();
+    while let Some(expr) = pending.pop() {
+        match expr {
+            ClassExpression::ObjectIntersectionOf(ops) => pending.extend(ops),
+            ClassExpression::ObjectSomeValuesFrom { attribute, filler }
+                if *attribute == ROLE_GROUP =>
+            {
+                pending.push(filler);
+            }
+            ClassExpression::ObjectSomeValuesFrom { attribute, .. } => {
+                attributes.insert(*attribute);
+            }
+            // A named class arrives by subsumption, and a concrete value is
+            // already reported by classification.
+            ClassExpression::Concept(_) | ClassExpression::DataHasValue { .. } => {}
+        }
+    }
+    skipped.extend(
+        attributes
+            .into_iter()
+            .map(|attribute| SkippedConstruct::GeneralInclusionAttribute { attribute }),
+    );
 }
 
 /// Flattens one level of `ObjectIntersectionOf` in `expr` (or treats

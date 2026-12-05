@@ -25,9 +25,7 @@ use crate::ast::{
 /// Evaluates `expr` against `store`, returning the matching concept ids.
 ///
 /// Per spec/10 rule 2, a focus concept id absent from `store` never panics
-/// — it simply contributes nothing (the store's own `parents`/`children`/
-/// `ancestors`/`descendants` already return empty for unknown ids; self
-/// references are checked explicitly).
+/// — it matches nothing, with or without a hierarchy operator.
 pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<SctId> {
     match expr {
         ExpressionConstraint::Simple(s) => evaluate_simple(s, store),
@@ -89,34 +87,7 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
         // linear in graph size while matching per-seed `evaluate_concept`
         // exactly, including on cycles.
         ExpressionConstraint::Operated { op, inner } => {
-            let seeds = evaluate(inner, store);
-            match op {
-                HierarchyOp::DescendantOf | HierarchyOp::DescendantOrSelfOf => {
-                    let mut out = multi_closure(&seeds, |n| store.children(n));
-                    if *op == HierarchyOp::DescendantOrSelfOf {
-                        out.extend(seeds.into_iter().filter(|&id| store.concept(id).is_some()));
-                    }
-                    out
-                }
-                HierarchyOp::AncestorOf | HierarchyOp::AncestorOrSelfOf => {
-                    let mut out = multi_closure(&seeds, |n| store.parents(n));
-                    if *op == HierarchyOp::AncestorOrSelfOf {
-                        out.extend(seeds.into_iter().filter(|&id| store.concept(id).is_some()));
-                    }
-                    out
-                }
-                HierarchyOp::SelfOnly
-                | HierarchyOp::ChildOf
-                | HierarchyOp::ChildOrSelfOf
-                | HierarchyOp::ParentOf
-                | HierarchyOp::ParentOrSelfOf => {
-                    let mut out = HashSet::new();
-                    for id in seeds {
-                        out.extend(evaluate_concept(*op, id, store));
-                    }
-                    out
-                }
-            }
+            apply_operator(*op, evaluate(inner, store), store)
         }
         // ECL 2.2 top/bottom operators filter an already-evaluated set,
         // rather than expanding each member like a hierarchy operator.
@@ -1117,7 +1088,7 @@ fn member_filter_matches(
             let Some(map_group) = fields.map_group else {
                 return false;
             };
-            field_numeric_matches(*operator, &map_group.to_string(), value)
+            numeric_matches(*operator, &map_group.to_string(), value)
         }
         MemberFilterKind::MapPriority(NumericFieldFilter { operator, value }) => {
             // No `map_priority` on this row source (every source but
@@ -1126,7 +1097,7 @@ fn member_filter_matches(
             let Some(map_priority) = fields.map_priority else {
                 return false;
             };
-            field_numeric_matches(*operator, &map_priority.to_string(), value)
+            numeric_matches(*operator, &map_priority.to_string(), value)
         }
         MemberFilterKind::MapRule(TermFilter { negated, values }) => {
             // No `map_rule` on this row source (every source but
@@ -1171,7 +1142,7 @@ fn member_filter_matches(
             let Some(order) = fields.order else {
                 return false;
             };
-            field_numeric_matches(*operator, &order.to_string(), value)
+            numeric_matches(*operator, &order.to_string(), value)
         }
         MemberFilterKind::MrcmRuleRefsetId(ModuleFilter { negated, .. }) => {
             // No `mrcm_rule_refset_id` on this row source (every source
@@ -1198,7 +1169,7 @@ fn member_filter_matches(
             let Some(attribute_order) = fields.attribute_order else {
                 return false;
             };
-            field_numeric_matches(*operator, &attribute_order.to_string(), value)
+            numeric_matches(*operator, &attribute_order.to_string(), value)
         }
         MemberFilterKind::DescriptionFormat(ModuleFilter { negated, .. }) => {
             // No `description_format` on this row source (every source
@@ -1213,7 +1184,7 @@ fn member_filter_matches(
             let Some(description_length) = fields.description_length else {
                 return false;
             };
-            field_numeric_matches(*operator, &description_length.to_string(), value)
+            numeric_matches(*operator, &description_length.to_string(), value)
         }
         MemberFilterKind::DomainConstraint(TermFilter { negated, values }) => {
             // No `domain_constraint` on this row source (every source
@@ -1556,14 +1527,24 @@ fn term_matches(term: &str, search: &SearchTerm, prepared: &PreparedSearch) -> b
 }
 
 /// `wild:` — the whole term must match `pattern`, where `*` stands for any
-/// run of characters (spec/10). Both sides arrive lowercased.
+/// run of characters (spec/10) and `\` makes the next character literal, as
+/// in `\*`. Both sides arrive lowercased.
 ///
 /// Two pointers with a backtrack mark rather than recursion: a pattern of
 /// alternating `*`s is otherwise exponential, and the pattern is caller
 /// input.
 fn wild_matches(term: &str, pattern: &str) -> bool {
     let term: Vec<char> = term.chars().collect();
-    let pattern: Vec<char> = pattern.chars().collect();
+    // `None` is a wildcard; `Some` is a literal character.
+    let mut source = pattern.chars();
+    let mut pattern: Vec<Option<char>> = Vec::new();
+    while let Some(c) = source.next() {
+        pattern.push(match c {
+            '*' => None,
+            '\\' => Some(source.next().unwrap_or('\\')),
+            literal => Some(literal),
+        });
+    }
     let (mut t, mut p) = (0, 0);
     let (mut star, mut resume) = (None, 0);
     #[expect(
@@ -1571,11 +1552,11 @@ fn wild_matches(term: &str, pattern: &str) -> bool {
         reason = "RCA-EXC-2: t, resume < term.len() and p, s < pattern.len() <= isize::MAX"
     )]
     while t < term.len() {
-        if p < pattern.len() && pattern[p] == '*' {
+        if p < pattern.len() && pattern[p].is_none() {
             star = Some(p);
             resume = t;
             p += 1;
-        } else if p < pattern.len() && pattern[p] == term[t] {
+        } else if p < pattern.len() && pattern[p] == Some(term[t]) {
             t += 1;
             p += 1;
         } else if let Some(s) = star {
@@ -1588,7 +1569,7 @@ fn wild_matches(term: &str, pattern: &str) -> bool {
             return false;
         }
     }
-    pattern[p..].iter().all(|c| *c == '*')
+    pattern[p..].iter().all(Option::is_none)
 }
 
 /// The grammar's default `match:` search type: every word of the search
@@ -1863,12 +1844,10 @@ fn evaluate_refinement(
 }
 
 /// `concept` satisfies `[cardinality] [R] attribute_id (comparison)` —
-/// spec/10. Dispatches on [`AttributeComparison`]; see each branch for
-/// its specific semantics. In every case, the *count* of matching rows
-/// (relationships or concrete values) is what's checked against
-/// `cardinality`'s `[min..max]` (default `[1..*]`) — never just "any
-/// match" directly, so the pre-cardinality "any"/"none" behavior falls
-/// out as that default's special case.
+/// spec/10. Dispatches on [`AttributeComparison`]. In every case the
+/// comparison, `!=` included, is a test on one row (relationship or
+/// concrete value), and the *count* of rows passing it is checked against
+/// `cardinality`'s `[min..max]` (default `[1..*]`) — spec/10 rule 10.
 fn evaluate_attribute_constraint(
     a: &PreparedAttribute,
     concept: SctId,
@@ -1884,14 +1863,11 @@ fn evaluate_attribute_constraint(
     match &a.comparison {
         // `(= | !=) value`: count active inferred relationships of this
         // type whose destination — or, with the reverse flag, whose
-        // *source* — is in `value`'s evaluated set. `!=` negates the
-        // whole cardinality check, so a bare `!=` with the default
-        // cardinality means "zero matches", matching the
-        // pre-cardinality behavior exactly. Reverse (`R`) swaps which
-        // end of the relationship is `concept` versus `value`: `R attr =
-        // value` matches when some concept in `value` has an active
-        // inferred `attr` relationship *to* `concept` —
-        // `relationships_to`, not `relationships_of`.
+        // *source* — is (for `!=`, is not) in `value`'s evaluated set.
+        // Reverse (`R`) swaps which end of the relationship is `concept`
+        // versus `value`: `R attr = value` matches when some concept in
+        // `value` has an active inferred `attr` relationship *to*
+        // `concept` — `relationships_to`, not `relationships_of`.
         PreparedComparison::Expression {
             negated,
             values: value_set,
@@ -1908,7 +1884,7 @@ fn evaluate_attribute_constraint(
                                 None => true,
                             }
                     })
-                    .filter(|r| value_set.contains(&r.source_id))
+                    .filter(|r| value_set.contains(&r.source_id) != *negated)
                     .count()
             } else {
                 store
@@ -1922,25 +1898,15 @@ fn evaluate_attribute_constraint(
                                 None => true,
                             }
                     })
-                    .filter(|r| value_set.contains(&r.destination_id))
+                    .filter(|r| value_set.contains(&r.destination_id) != *negated)
                     .count()
             };
-            let within_cardinality = cardinality_matches(a.cardinality, count);
-            if *negated {
-                !within_cardinality
-            } else {
-                within_cardinality
-            }
+            cardinality_matches(a.cardinality, count)
         }
         // `numericComparisonOperator "#" value`: count active inferred
         // `RelationshipConcreteValue` rows of this type whose `Number`
         // satisfies `operator` (a `String` value never matches a
-        // numeric comparison — a type mismatch, not an error). `Le`/
-        // `Lt`/`Ge`/`Gt` define the per-row predicate directly; `Eq`/
-        // `NotEq` both count *equal* rows (the positive condition) and
-        // let `NotEq` negate the aggregate cardinality check instead —
-        // mirroring `Expression`'s `negated` semantics exactly, rather
-        // than redefining what "matches" means per operator.
+        // numeric comparison — a type mismatch, not an error).
         PreparedComparison::Numeric { operator, value } => {
             let count = store
                 .relationship_concrete_values_of(concept)
@@ -1958,19 +1924,14 @@ fn evaluate_attribute_constraint(
                     ConcreteValue::String(_) => false,
                 })
                 .count();
-            let within_cardinality = cardinality_matches(a.cardinality, count);
-            if matches!(operator, NumericComparisonOp::NotEq) {
-                !within_cardinality
-            } else {
-                within_cardinality
-            }
+            cardinality_matches(a.cardinality, count)
         }
         // `stringComparisonOperator (concreteString | concreteStringSet)`:
         // count active inferred `RelationshipConcreteValue` rows of this
         // type whose `String` exactly matches ANY entry of `values`
         // (2+ entries for a `concreteStringSet`, spec/10) — a `Number`
-        // value never matches. `negated` negates the aggregate
-        // cardinality check, same pattern as `Expression`.
+        // value never matches, either way. `!=` counts the strings equal to
+        // none of `values`.
         PreparedComparison::String { negated, values } => {
             let count = store
                 .relationship_concrete_values_of(concept)
@@ -1984,16 +1945,11 @@ fn evaluate_attribute_constraint(
                         }
                 })
                 .filter(|r| match &r.value {
-                    ConcreteValue::String(s) => values.iter().any(|v| v == s),
+                    ConcreteValue::String(s) => values.iter().any(|v| v == s) != *negated,
                     ConcreteValue::Number(_) => false,
                 })
                 .count();
-            let within_cardinality = cardinality_matches(a.cardinality, count);
-            if *negated {
-                !within_cardinality
-            } else {
-                within_cardinality
-            }
+            cardinality_matches(a.cardinality, count)
         }
     }
 }
@@ -2050,38 +2006,12 @@ fn compare_decimal(actual: &str, target: &str) -> Option<std::cmp::Ordering> {
 }
 
 /// Compares two decimal literals (stored as text, per `ConcreteValue`'s
-/// own "preserve precision" convention) exactly via [`compare_decimal`]. `Eq`/`NotEq` both
-/// check equality here — see `evaluate_attribute_constraint`'s doc for
-/// why `NotEq`'s negation is applied at the cardinality level instead.
-/// A literal that somehow fails to parse (shouldn't happen — both RF2
-/// and this parser constrain the grammar) never matches, rather than
+/// own "preserve precision" convention) exactly via [`compare_decimal`],
+/// for concrete values and numeric member fields alike. A literal that
+/// somehow fails to parse (shouldn't happen — both RF2 and this parser
+/// constrain the grammar) never matches, `!=` included, rather than
 /// panicking.
 fn numeric_matches(operator: NumericComparisonOp, actual: &str, target: &str) -> bool {
-    let Some(ordering) = compare_decimal(actual, target) else {
-        return false;
-    };
-    match operator {
-        NumericComparisonOp::Eq | NumericComparisonOp::NotEq => ordering.is_eq(),
-        NumericComparisonOp::Le => ordering.is_le(),
-        NumericComparisonOp::Lt => ordering.is_lt(),
-        NumericComparisonOp::Ge => ordering.is_ge(),
-        NumericComparisonOp::Gt => ordering.is_gt(),
-    }
-}
-
-/// The direct-comparison sibling of [`numeric_matches`]: `NotEq` means
-/// genuine inequality here (`a != b`), not `numeric_matches`'s
-/// deliberately-`Eq`-shaped `NotEq` — that special case exists only
-/// because `AttributeComparison::Numeric` negates at the cardinality
-/// level instead (`evaluate_attribute_constraint`'s doc), a mechanism a
-/// `memberFieldFilter` numeric column (`mapGroup`) has no equivalent
-/// of: it compares one row's own field against one literal, the same
-/// shape `EffectiveTimeFilter`'s own comparison already has (which also
-/// treats `!=` as `!(==)`, not a special "same as `=`" case). Reusing
-/// `numeric_matches` here would have silently inverted `mapGroup != #1`
-/// into `mapGroup = #1` — caught by
-/// `member_filter_map_group_comparison_operators` before it shipped.
-fn field_numeric_matches(operator: NumericComparisonOp, actual: &str, target: &str) -> bool {
     let Some(ordering) = compare_decimal(actual, target) else {
         return false;
     };
@@ -2150,36 +2080,55 @@ fn cardinality_matches(c: Cardinality, count: usize) -> bool {
 fn evaluate_simple(s: &SimpleExpressionConstraint, store: &SnapshotStore) -> HashSet<SctId> {
     match &s.focus {
         FocusConcept::Wildcard => evaluate_wildcard(s.op, store),
+        // spec/10 rule 2: an absent focus matches nothing, even where
+        // relationship rows name it, as `(id)` would.
+        FocusConcept::Concept { id, .. } if store.concept(*id).is_none() => HashSet::new(),
         FocusConcept::Concept { id, .. } => evaluate_concept(s.op, *id, store),
     }
 }
 
-/// A hierarchy operator applied to `*` unions over every concept in the
-/// store (spec/10). This collapses to simple, cheap-to-compute sets:
-///
-/// - the `*OrSelfOf` variants are trivially "every concept" (each concept
-///   is a descendant/ancestor-or-self of itself);
-/// - `<`/`<!` (strict/direct descendant) both reduce to "has at least one
-///   parent" — if a concept has *any* ancestor it has a direct parent, and
-///   vice versa, so the two operators produce the identical set here;
-/// - `>`/`>!` symmetrically reduce to "has at least one child".
-fn evaluate_wildcard(op: HierarchyOp, store: &SnapshotStore) -> HashSet<SctId> {
+/// A hierarchy operator applied to a set of concepts: the union of the
+/// operator's result for each (spec/10 rule 16).
+fn apply_operator(op: HierarchyOp, seeds: HashSet<SctId>, store: &SnapshotStore) -> HashSet<SctId> {
     match op {
+        HierarchyOp::DescendantOf | HierarchyOp::DescendantOrSelfOf => {
+            let mut out = multi_closure(&seeds, |n| store.children(n));
+            if op == HierarchyOp::DescendantOrSelfOf {
+                out.extend(seeds.into_iter().filter(|&id| store.concept(id).is_some()));
+            }
+            out
+        }
+        HierarchyOp::AncestorOf | HierarchyOp::AncestorOrSelfOf => {
+            let mut out = multi_closure(&seeds, |n| store.parents(n));
+            if op == HierarchyOp::AncestorOrSelfOf {
+                out.extend(seeds.into_iter().filter(|&id| store.concept(id).is_some()));
+            }
+            out
+        }
         HierarchyOp::SelfOnly
-        | HierarchyOp::DescendantOrSelfOf
+        | HierarchyOp::ChildOf
         | HierarchyOp::ChildOrSelfOf
-        | HierarchyOp::AncestorOrSelfOf
-        | HierarchyOp::ParentOrSelfOf => store.concepts().map(|c| c.id).collect(),
-        HierarchyOp::DescendantOf | HierarchyOp::ChildOf => store
-            .concepts()
-            .filter(|c| !store.parents(c.id).is_empty())
-            .map(|c| c.id)
-            .collect(),
-        HierarchyOp::AncestorOf | HierarchyOp::ParentOf => store
-            .concepts()
-            .filter(|c| !store.children(c.id).is_empty())
-            .map(|c| c.id)
-            .collect(),
+        | HierarchyOp::ParentOf
+        | HierarchyOp::ParentOrSelfOf => {
+            let mut out = HashSet::new();
+            for id in seeds {
+                out.extend(evaluate_concept(op, id, store));
+            }
+            out
+        }
+    }
+}
+
+/// A hierarchy operator applied to `*` is the operator applied to every
+/// concept in the store, exactly as `(*)` is (spec/10, "Wildcard"). Edges may
+/// name concepts that have no row, so there is no shortcut through
+/// "has a parent".
+fn evaluate_wildcard(op: HierarchyOp, store: &SnapshotStore) -> HashSet<SctId> {
+    let all = store.concepts().map(|c| c.id).collect();
+    if op == HierarchyOp::SelfOnly {
+        all
+    } else {
+        apply_operator(op, all, store)
     }
 }
 
@@ -2518,6 +2467,37 @@ mod tests {
         let unknown = SctId::compose(9999, ComponentType::Concept, None).unwrap();
         assert_eq!(eval(&unknown.to_string(), &store), HashSet::new());
         assert_eq!(eval(&format!("<< {unknown}"), &store), HashSet::new());
+    }
+
+    #[test]
+    fn parentheses_do_not_change_results_on_dangling_edges() {
+        let mut b = SnapshotStore::builder();
+        // MI -> DISEASE -> FINDING, with only the two ends of one edge's
+        // neighbours loaded: FINDING's row is absent, and so is MI's.
+        b.add_concept(concept(ROOT));
+        b.add_concept(concept(DISEASE));
+        b.add_relationship(is_a(1, ROOT, FINDING));
+        b.add_relationship(is_a(2, MI, DISEASE));
+        let store = b.build();
+
+        for op in ["<", "<<", "<!", "<<!", ">", ">>", ">!", ">>!"] {
+            for focus in ["*".to_string(), FINDING.to_string(), DISEASE.to_string()] {
+                assert_eq!(
+                    eval(&format!("{op} {focus}"), &store),
+                    eval(&format!("{op} ({focus})"), &store),
+                    "{op} {focus}"
+                );
+            }
+            // spec/10 rule 2: the absent focus itself contributes nothing.
+            assert_eq!(eval(&format!("{op} {FINDING}"), &store), HashSet::new());
+        }
+        // An absent id reached through a set is still a node of the graph.
+        assert_eq!(
+            eval(&format!("<<! (> {ROOT})"), &store),
+            HashSet::from([ROOT])
+        );
+        assert_eq!(eval("<! *", &store), HashSet::from([MI]));
+        assert_eq!(eval(">! *", &store), HashSet::from([FINDING]));
     }
 
     #[test]
@@ -4610,7 +4590,7 @@ mod tests {
     /// (`targetComponentId`/`valueId` used concept-reference,
     /// `owlExpression` used string-search): `OrderedComponentRefsetMember`'s
     /// own `order` column, reusing `mapGroup`/`mapPriority`'s exact
-    /// `NumericFieldFilter`/`field_numeric_matches` machinery — the
+    /// `NumericFieldFilter`/`numeric_matches` machinery — the
     /// comparison-operator correctness itself is already proven by
     /// `mapGroup`'s own dedicated test, so this doesn't repeat it.
     /// Tested against a sixth typed row set
@@ -5285,7 +5265,7 @@ mod tests {
     /// `memberFieldFilter` column, and `RefsetDescriptorRefsetMember`'s
     /// third and last (after `attributeDescription`/`attributeType`).
     /// Back on the numeric shape, reusing `mapGroup`/`mapPriority`/
-    /// `order`'s exact grammar and `field_numeric_matches`; distinct
+    /// `order`'s exact grammar and `numeric_matches`; distinct
     /// from `order` itself (`OrderedComponentRefsetMember`'s own
     /// column) despite the name overlap. Tested against the same ninth
     /// typed row set every `RefsetDescriptor` column uses — no new
@@ -5572,7 +5552,7 @@ mod tests {
     /// `memberFieldFilter` column, and `DescriptionTypeRefsetMember`'s
     /// second and last (after `descriptionFormat`). Back on the numeric
     /// shape, reusing `mapGroup`/`mapPriority`/`order`/`attributeOrder`'s
-    /// exact grammar and `field_numeric_matches`. Tested against the
+    /// exact grammar and `numeric_matches`. Tested against the
     /// same tenth typed row set `descriptionFormat` uses — no new
     /// row-set check needed. Also proves `{{ M }}` after `^R` reaches
     /// it.
@@ -8456,13 +8436,16 @@ mod tests {
     }
 
     #[test]
-    fn negated_cardinality_negates_the_whole_range_check() {
+    fn negated_cardinality_counts_rows_outside_the_value_set() {
         let (store, attr_type, ..) = cardinality_store();
-        // MI's count (2) is outside [3..*], so `!=` (negating that check)
-        // matches; it's inside the default [1..*], so `!=` there doesn't.
+        // Both of MI's rows are inside `*`, so none passes `!= *`.
+        assert_eq!(
+            eval(&format!("{MI} : [0..0] {attr_type} != *"), &store),
+            HashSet::from([MI])
+        );
         assert_eq!(
             eval(&format!("{MI} : [3..*] {attr_type} != *"), &store),
-            HashSet::from([MI])
+            HashSet::new()
         );
         assert_eq!(
             eval(&format!("{MI} : {attr_type} != *"), &store),
@@ -9014,6 +8997,13 @@ mod tests {
             eval(&format!("{MI} : {string_attr_type} != \"500mg\""), &store),
             HashSet::from([MI])
         );
+        // Nor does it pass a string `!=`.
+        // This attribute's one string equals the operand; its number is not
+        // a string that differs from it.
+        let (_, numeric_attr, _) = concrete_value_store();
+        let mismatched = format!("{MI} : {numeric_attr} != \"not-a-number\"");
+        assert!(eval(&mismatched, &store).is_empty());
+        assert!(eval(&format!("{MI} : {string_attr_type} != #250"), &store).is_empty());
         // A Number-typed concrete value never matches a string comparison.
         assert_eq!(
             eval(&format!("{MI} : {string_attr_type} = \"10\""), &store),
@@ -9047,7 +9037,7 @@ mod tests {
             ),
             HashSet::new()
         );
-        // `!=` negates the whole set membership, same as a single string.
+        // MI's only string is in the set, so none passes `!=`.
         assert_eq!(
             eval(
                 &format!("{MI} : {string_attr_type} != (\"500mg\" \"250mg\")"),
@@ -9354,10 +9344,13 @@ mod tests {
             eval(&format!("<< {ROOT} : {numeric_attr} = #10"), &store).is_empty(),
             "a stated concrete value must not satisfy a refinement"
         );
-        // The negated form is the mirror image: with zero *inferred*
-        // matches, `!=` with its default [1..*] cardinality holds.
+        // Nor does it count for `!=`, so there is no row to be outside.
+        assert!(eval(&format!("<< {ROOT} : {attr_type} != *"), &store).is_empty());
         assert_eq!(
-            eval(&format!("<< {ROOT} : {attr_type} != {value}"), &store),
+            eval(
+                &format!("<< {ROOT} : [0..0] {attr_type} != {value}"),
+                &store
+            ),
             HashSet::from([ROOT, MI])
         );
     }
@@ -10046,12 +10039,7 @@ mod tests {
 
         assert!(!numeric_matches(NumericComparisonOp::Eq, "invalid", "1"));
         assert!(numeric_matches(NumericComparisonOp::Ge, "2", "1"));
-        assert!(!field_numeric_matches(
-            NumericComparisonOp::Eq,
-            "invalid",
-            "1"
-        ));
-        assert!(field_numeric_matches(NumericComparisonOp::Ge, "2", "1"));
+        assert!(!numeric_matches(NumericComparisonOp::NotEq, "invalid", "1"));
 
         let referenced_member_filter = MemberFilterKind::ReferencedMemberId(TermFilter {
             negated: false,
@@ -10121,12 +10109,12 @@ mod tests {
             "9007199254740993",
             "9007199254740992"
         ));
-        assert!(field_numeric_matches(
+        assert!(numeric_matches(
             NumericComparisonOp::NotEq,
             "9007199254740993",
             "9007199254740992"
         ));
-        assert!(!field_numeric_matches(
+        assert!(!numeric_matches(
             NumericComparisonOp::Le,
             "9007199254740993",
             "9007199254740992"
@@ -10400,5 +10388,98 @@ mod tests {
         let r_wild = eval("^R * {{ M effectiveTime = \"20240101\" }}", &store);
         assert!(r_wild.contains(&refset));
         assert!(!r_wild.contains(&constants::US_ENGLISH_LANGUAGE_REFSET));
+    }
+    #[test]
+    fn an_escaped_asterisk_is_a_literal_asterisk() {
+        let matches = |pattern: &str, term: &str| wild_matches(term, pattern);
+        assert!(matches(r"a\*b", "a*b"));
+        assert!(!matches(r"a\*b", "axb"));
+        assert!(!matches(r"a\*b", r"a\xb"));
+        assert!(matches(r"a\\*", r"a\xyz"));
+        assert!(matches(r"\\\*", r"\*"));
+        assert!(matches("say \\\"*", "say \"x\""));
+        // A hand-built pattern may end in a lone backslash.
+        assert!(matches("a\\", "a\\"));
+
+        // Through the parser, for each search type.
+        for (query, text) in [
+            (r#"* {{ term = wild:"a\*b" }}"#, r"a\*b"),
+            (r#"* {{ term = wild:"a\\*" }}"#, r"a\\*"),
+            (r#"* {{ term = wild:"a\"b" }}"#, r#"a\"b"#),
+            (r#"* {{ term = exact:"a\*b" }}"#, "a*b"),
+            (r#"* {{ term = "a\\b" }}"#, r"a\b"),
+            (r#"* : 363698007 = "a\*b""#, "a*b"),
+        ] {
+            let parsed = format!("{:?}", parse(query).unwrap());
+            assert!(parsed.contains(&format!("{text:?}")), "{query}: {parsed}");
+        }
+    }
+    /// Products by their ingredients (role groups 1 and 2), after the official
+    /// guide's "all values are in range" pattern (spec/10 rule 10).
+    #[test]
+    fn not_equals_compares_each_row_and_cardinality_counts_the_passes() {
+        let id = |item| SctId::compose(item, ComponentType::Concept, None).unwrap();
+        let (has, x, y) = (id(9701), id(9702), id(9703));
+        let (only_x, x_and_y, only_y, bare) = (id(9711), id(9712), id(9713), id(9714));
+        let mut b = SnapshotStore::builder();
+        for c in [has, x, y, only_x, x_and_y, only_y, bare] {
+            b.add_concept(concept(c));
+        }
+        for (item, source, destination, group) in [
+            (9801, only_x, x, 1),
+            (9802, x_and_y, x, 1),
+            (9803, x_and_y, y, 2),
+            (9804, only_y, y, 1),
+        ] {
+            b.add_relationship(Relationship {
+                id: SctId::compose(item, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                source_id: source,
+                destination_id: destination,
+                relationship_group: group,
+                type_id: has,
+                characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+        }
+        let store = b.build();
+        let all = format!("({only_x} OR {x_and_y} OR {only_y} OR {bare})");
+
+        for (refinement, expected) in [
+            (format!("{has} != {x}"), vec![x_and_y, only_y]),
+            (format!("[0..0] {has} != {x}"), vec![only_x, bare]),
+            (format!("[0..0] {has} = {x}"), vec![only_y, bare]),
+            (format!("[0..0] {has} != {x} AND {has} = {x}"), vec![only_x]),
+            (format!("[2..*] {has} != {x}"), vec![]),
+            (format!("{{ {has} != {x} }}"), vec![x_and_y, only_y]),
+            (format!("{{ [0..0] {has} != {x} }}"), vec![only_x, x_and_y]),
+        ] {
+            assert_eq!(
+                eval(&format!("{all} : {refinement}"), &store),
+                expected.into_iter().collect::<HashSet<_>>(),
+                "{refinement}"
+            );
+        }
+        // Reversed, the rows are those arriving, and the test is on sources.
+        assert_eq!(
+            eval(&format!("({x} OR {y}) : R {has} != {only_x}"), &store),
+            HashSet::from([x, y])
+        );
+        assert_eq!(
+            eval(
+                &format!("({x} OR {y}) : [0..0] R {has} != {only_y}"),
+                &store
+            ),
+            HashSet::new()
+        );
+        assert_eq!(
+            eval(
+                &format!("({x} OR {y}) : [2..*] R {has} != {only_x}"),
+                &store
+            ),
+            HashSet::from([y])
+        );
     }
 }

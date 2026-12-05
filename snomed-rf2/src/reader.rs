@@ -1,11 +1,16 @@
 //! Streaming reader for RF2 files: validates the header, then yields one
 //! typed record per data row.
 
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Read};
 use std::marker::PhantomData;
 
 use crate::error::Rf2Error;
 use crate::record::Rf2Record;
+
+/// The longest physical line accepted, line ending included. Far above any
+/// RF2 row, and a bound on what one line can make the reader hold.
+const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_LINE_BYTES_PLUS_ONE: u64 = 16 * 1024 * 1024 + 1;
 
 /// Streams `T` records from an RF2 file.
 ///
@@ -14,11 +19,15 @@ use crate::record::Rf2Record;
 /// - Skips empty lines.
 /// - Reports invalid UTF-8 as an I/O error of kind `InvalidData` with the
 ///   physical line number. After a data-row error, iteration can continue.
+/// - Refuses a line over 16 MiB with [`Rf2Error::LineTooLong`], after which
+///   nothing more is read.
 pub struct Rf2Reader<R: BufRead, T: Rf2Record> {
     reader: R,
     buffer: Vec<u8>,
     /// 1-based line number of the last line read.
     line_no: u64,
+    /// Set after an over-long line, whose remainder is never read.
+    stopped: bool,
     _marker: PhantomData<T>,
 }
 
@@ -29,6 +38,7 @@ impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
             reader,
             buffer: Vec::new(),
             line_no: 0,
+            stopped: false,
             _marker: PhantomData,
         };
         let (_, header) = rows.read_line()?.ok_or(Rf2Error::MissingHeader)?;
@@ -45,7 +55,12 @@ impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
 
     fn read_line(&mut self) -> Result<Option<(u64, &str)>, Rf2Error> {
         self.buffer.clear();
-        if self.reader.read_until(b'\n', &mut self.buffer)? == 0 {
+        if self.stopped {
+            return Ok(None);
+        }
+        // One byte past the limit shows that the line exceeds it.
+        let mut bounded = (&mut self.reader).take(MAX_LINE_BYTES_PLUS_ONE);
+        if bounded.read_until(b'\n', &mut self.buffer)? == 0 {
             return Ok(None);
         }
         // The entire physical line has been consumed even if decoding fails.
@@ -55,6 +70,14 @@ impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
         )]
         {
             self.line_no += 1;
+        }
+        if self.buffer.len() > MAX_LINE_BYTES {
+            self.stopped = true;
+            self.buffer = Vec::new();
+            return Err(Rf2Error::LineTooLong {
+                line: self.line_no,
+                limit: MAX_LINE_BYTES,
+            });
         }
         let line = std::str::from_utf8(&self.buffer).map_err(|error| {
             io::Error::new(
@@ -118,6 +141,35 @@ mod tests {
     use std::io::{self, BufRead, BufReader, Cursor, Read};
 
     const HEADER: &str = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId";
+
+    #[test]
+    fn a_line_over_the_limit_stops_the_reader_without_reading_it_all() {
+        // Endless input with no newline: this only returns if it is bounded.
+        let endless = BufReader::new(io::repeat(b'a'));
+        assert!(matches!(
+            Rf2Reader::<_, Concept>::new(endless),
+            Err(Rf2Error::LineTooLong {
+                line: 1,
+                limit: MAX_LINE_BYTES
+            })
+        ));
+
+        let rows = Cursor::new(format!("{HEADER}\n")).chain(BufReader::new(io::repeat(b'a')));
+        let mut reader = Rf2Reader::<_, Concept>::new(rows).unwrap();
+        assert!(matches!(
+            reader.next(),
+            Some(Err(Rf2Error::LineTooLong { line: 2, .. }))
+        ));
+        assert!(reader.next().is_none());
+
+        // A line of exactly the limit is read, and fails only as a row.
+        let longest = format!("{HEADER}\n{}\n", "a".repeat(MAX_LINE_BYTES - 1));
+        let mut reader = Rf2Reader::<_, Concept>::new(longest.as_bytes()).unwrap();
+        assert!(matches!(
+            reader.next(),
+            Some(Err(Rf2Error::ColumnCount { line: 2, .. }))
+        ));
+    }
 
     #[test]
     fn reads_concepts_with_crlf_and_bom() {

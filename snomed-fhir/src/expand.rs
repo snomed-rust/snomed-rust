@@ -98,12 +98,19 @@ pub struct Expansion {
 /// the `fhir_vs` value once as UTF-8 and preserves literal `+` characters
 /// (spec/11). Invalid escapes return [`FhirError::MalformedUrlEncoding`].
 pub fn parse_implicit_value_set(url: &str) -> Result<ImplicitValueSet, FhirError> {
-    let Some((base, query)) = url.split_once('?') else {
-        return Err(FhirError::UnsupportedValueSet(url.to_string()));
+    // The system is judged first: a foreign URL is foreign with or without
+    // a query.
+    let (base, query) = match url.split_once('?') {
+        Some((base, query)) => (base, Some(query)),
+        None => (url, None),
     };
-    if base != SNOMED_CT_SYSTEM {
+    // Text with no scheme names no system at all.
+    if base != SNOMED_CT_SYSTEM && (query.is_some() || base.contains(':')) {
         return Err(FhirError::UnsupportedSystem(base.to_string()));
     }
+    let Some(query) = query else {
+        return Err(FhirError::UnsupportedValueSet(url.to_string()));
+    };
 
     if query == "fhir_vs" {
         return Ok(ImplicitValueSet::AllConcepts);
@@ -866,7 +873,7 @@ mod tests {
         let url = "http://example.test/not-snomed";
         assert!(matches!(
             expand(&store, url, &ExpandOptions::default()),
-            Err(FhirError::UnsupportedValueSet(value)) if value == url
+            Err(FhirError::UnsupportedSystem(value)) if value == url
         ));
     }
 
@@ -896,5 +903,16 @@ mod tests {
         )
         .unwrap();
         assert!(res.contains.is_empty());
+    }
+    #[test]
+    fn a_url_without_a_query_is_judged_by_its_system_first() {
+        assert!(matches!(
+            parse_implicit_value_set("http://loinc.org"),
+            Err(FhirError::UnsupportedSystem(system)) if system == "http://loinc.org"
+        ));
+        assert!(matches!(
+            parse_implicit_value_set(SNOMED_CT_SYSTEM),
+            Err(FhirError::UnsupportedValueSet(_))
+        ));
     }
 }

@@ -78,6 +78,7 @@ binding on this workspace in the same way):
 | [licenses/](licenses/index.md) | Multi-license policy and verbatim texts | `Cargo.toml`, `LICENSE.md`, `LICENSES/` |
 | [professionalization/](professionalization/index.md) | What "professional" means here: verified plans, accurate special files, CI-backed claims, SNOMED® trademark notice presence, PHI and conduct documents | root documents, `help/`, crate rustdoc, `bin/check-trademarks`, CI |
 | [agents-directory-name-is-lowercase/](agents-directory-name-is-lowercase/index.md) | Agent instruction directories are named `agents`, lowercase | `agents/` |
+| [post-quantum-cryptography/](post-quantum-cryptography/index.md) | Inventory of cryptography in use, a guard against unlisted cryptographic dependencies, and no unmeasured claims | `docs/cryptography.md`, `snomed/tests/crypto_inventory/` |
 | [serial-comma/](serial-comma/index.md) | English-language prose uses the serial comma | every prose document |
 | [special-files-for-public-repos/](special-files-for-public-repos/index.md) | The special files a public repository carries at its root, and what each must contain | the root documents |
 | [docs-budget-and-links/](docs-budget-and-links/index.md) | 40 KB per-document budget; every relative link resolves | every tracked markdown document, `bin/check-docs`, CI |

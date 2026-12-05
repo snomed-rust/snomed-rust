@@ -158,9 +158,10 @@ minus the parts out of scope below):
   or the official ECL/model guides suggests group 0 gets special
   treatment here, and the reference implementation treats it uniformly),
   a group surviving must not be redundant with respect to any other
-  surviving group, in either direction — ties are broken by insertion
-  order (own-stated groups before inherited ones), matching the
-  reference's `GroupSet.add`.
+  surviving group, in either direction. A tie (each redundant against the
+  other, as with equivalent fillers) keeps an own-stated group over an
+  inherited one, as the reference's `GroupSet.add` does; within either,
+  it keeps the smallest attribute tuples. Axiom order MUST NOT matter.
 - Group numbers: every surviving group that originated as `relationshipGroup 0`
   in its *own* concept's stated axioms (traced through inheritance, not
   recomputed) stays numbered `0`; every other surviving group gets a
@@ -199,14 +200,14 @@ normalization) and classify each:
 - `DataHasValue` → already-known-unmodeled (spec/13's `ConcreteValue`).
 - A `SubClassOf` whose `sub` is not a plain `Concept` (a GCI) contributes
   nothing to any concept's stated profile — it has no named subject to
-  attach to. This is not a gap: a GCI's only effect on necessary normal
-  form is through the subsumption edges it causes (handled transparently
-  by proximal-parent reduction), never by directly donating attributes —
-  attribute inheritance only ever flows from a *named* ancestor's own
-  stated profile, which is the standard, correct behavior for a
-  coherent EL ontology (this is also exactly what the Java reference does:
-  it looks up `conceptAxiomStatementMap` keyed by named concept, never
-  "what does this anonymous GCI directly grant").
+  attach to. A **named** conclusion still reaches normal forms, through
+  subsumption and proximal-parent reduction. An **existential** conclusion
+  does not: with `A ⊑ B`, `A ⊑ C`, and `B ⊓ C ⊑ ∃r.D`, `A` entails
+  `∃r.D`, yet its normal form lacks it. This is a known gap. Each such
+  attribute MUST be reported as
+  `SkippedConstruct::GeneralInclusionAttribute`, including one concluded
+  by an `EquivalentClasses` that has no named operand. The report does not
+  say which concepts are affected.
 
 ## Explicitly out of scope for this version
 

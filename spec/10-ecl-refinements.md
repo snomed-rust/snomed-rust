@@ -27,10 +27,8 @@ the same level as `AND`/`OR`/`MINUS`.
   active **inferred** relationships (spec/07's hierarchy-view convention,
   extended here) whose `typeId` is in `attributeId`'s evaluated set and
   whose destination is in `value`'s evaluated set.
-- `!=` : the concept MUST NOT satisfy that cardinality — `!=` negates the
-  whole cardinality check, not just "has zero matches". With the default
-  `[1..*]`, negating "at least one match" *is* "zero matches", so the
-  pre-cardinality behavior falls out as the default case.
+- `!=` : the same count, over the relationships whose destination is **not**
+  in `value`'s evaluated set (see "`!=` compares each row").
 - `value` is any `subExpressionConstraint` — including hierarchy-prefixed
   expressions, e.g. `116676008 |Associated morphology| = << 409774005`.
 - `AND`/`OR` chain attribute constraints at the refinement level, following
@@ -59,6 +57,24 @@ grammar requires parentheses around the refined part in every case):
   This errs rather than misparses — nothing silently gets the wrong
   meaning — but it is not accepted; parenthesize the refined part
   (`(focus : a = x) AND otherExpr`) as the strict grammar requires.
+
+### `!=` compares each row
+
+`!=` is a test on one row, and cardinality counts the rows that pass it
+(rule 10). So, with the default `[1..*]`:
+
+- `a != V` means **some** value of `a` is outside `V`. A concept with one
+  value inside `V` and one outside satisfies both `a = V` and `a != V`. A
+  concept with no `a` at all satisfies neither.
+- `[0..0] a != V` means **no** value of `a` is outside `V`: every value, if
+  any, is inside. Adding `AND [1..*] a = V` also requires one to exist.
+- `[0..0] a = V` means no value of `a` is inside `V`.
+
+The same holds inside `{ }` (over that group's rows), with `R` (over the
+sources of the rows arriving at the concept), and for concrete values.
+
+Up to 0.58.0, `!=` instead negated the whole cardinality check, so that
+`a != V` meant "no value of `a` is in `V`". Write `[0..0] a = V` for that.
 
 ### Cardinality (`[min..max]`)
 
@@ -188,11 +204,8 @@ against `cardinality` (default `[1..*]`):
 - `=`/`!=`/`<=`/`<`/`>=`/`>` are all valid for numbers; only `=`/`!=` for
   strings (the official grammar's `numericComparisonOperator` vs.
   `stringComparisonOperator`).
-- For `=`/`!=` specifically, the row-level predicate is always
-  *equality* — `!=` negates the **aggregate** cardinality check
-  afterwards, exactly like the expression form's `negated`, rather than
-  redefining "matches" to mean "not equal" per-row. `<=`/`<`/`>=`/`>`
-  have no such distinction; they define the per-row predicate directly.
+- Every operator is a per-row predicate, `!=` included (rule 10). For a
+  `concreteStringSet`, `!=` counts the strings equal to none of its members.
 - Numbers compare **exactly** as decimals, digit by digit: never via a
   binary float, so `#9007199254740993` is `>` (not `=`) `#9007199254740992`.
   Leading integer zeros, trailing fraction zeros, a `+` sign, and the

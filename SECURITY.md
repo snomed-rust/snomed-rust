@@ -122,6 +122,9 @@ Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
   inside an agentic AI session under the maintainer's explicit direction for
   that release, still from the maintainer's machine, using the maintainer's
   own credential ([AI_STATEMENT.md](AI_STATEMENT.md) §5, §6).
+- **Transport and signing are not all post-quantum.** The crates open no
+  connection, but publishing them does. What is used, and what was measured, is
+  in the [cryptography inventory](docs/cryptography.md).
 - **No archival deposit exists.** There is no DOI, so a release's permanence
   depends on crates.io and GitHub.
 - **No third-party audit has occurred**, and none is claimed anywhere in this

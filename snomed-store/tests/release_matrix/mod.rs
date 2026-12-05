@@ -425,3 +425,45 @@ fn snapshot_concept_upsert_tie_breaks_equal_effective_time_deterministically() {
     reverse.add_concept(inactive);
     assert!(reverse.build().concept(id).unwrap().active);
 }
+
+#[cfg(unix)]
+#[test]
+fn an_ineligible_alias_does_not_hide_a_release_file() {
+    use std::os::unix::fs::symlink;
+
+    let release = TempDir::new();
+    let name = "sct2_Concept_Snapshot_INT_20190731.txt";
+    let real = release.path().join(name);
+    write(
+        &real,
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+         138875005\t20190731\t1\t900000000000207008\t900000000000074008\n",
+    );
+    // Each sorts before the real name: unparseable, another release view,
+    // and a content type that nothing dispatches.
+    for alias in [
+        "aaa.txt",
+        "sct2_Concept_Full_INT_20190731.txt",
+        "sct2_Bogus_Snapshot_INT_20190731.txt",
+    ] {
+        symlink(&real, release.path().join(alias)).unwrap();
+    }
+
+    let report = SnapshotStore::builder()
+        .load_release_dir(release.path(), ReleaseType::Snapshot)
+        .unwrap();
+    assert_eq!(report.loaded, std::slice::from_ref(&real));
+    assert_eq!(report.skipped.len(), 2);
+    let files = snomed_store::list_release_files(release.path(), ReleaseType::Snapshot).unwrap();
+    assert!(files.iter().any(|(path, _)| *path == real));
+
+    // A loadable alias of the same content is still loaded once.
+    let later = release.path().join("sct2_Concept_Snapshot_XX_20190731.txt");
+    symlink(&real, later).unwrap();
+    let report = SnapshotStore::builder()
+        .load_release_dir(release.path(), ReleaseType::Snapshot)
+        .unwrap();
+    assert_eq!(report.loaded, std::slice::from_ref(&real));
+    let again = snomed_store::list_release_files(release.path(), ReleaseType::Snapshot).unwrap();
+    assert_eq!(again.len(), files.len());
+}

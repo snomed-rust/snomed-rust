@@ -255,6 +255,21 @@ impl Lexer {
         }
     }
 
+    /// The source text, escapes intact, between the quotes of the string
+    /// token starting at `pos`. The token has already lexed, so it closes.
+    pub(crate) fn raw_string_body(&self, pos: usize) -> String {
+        let mut body = String::new();
+        let mut escaped = false;
+        for &c in self.chars.iter().skip(pos).skip(1) {
+            if c == '"' && !escaped {
+                break;
+            }
+            escaped = c == '\\' && !escaped;
+            body.push(c);
+        }
+        body
+    }
+
     /// A separator is whitespace or a comment skipped by `next_token`.
     pub(crate) fn has_separator_before(&self, pos: usize) -> bool {
         let prefix = &self.chars[..pos];
@@ -435,11 +450,24 @@ impl Lexer {
                             break;
                         }
                         Some('\\')
-                            if matches!(self.chars.get(self.pos + 1), Some('"') | Some('\\')) =>
+                            if matches!(
+                                self.chars.get(self.pos + 1),
+                                Some('"') | Some('\\') | Some('*')
+                            ) =>
                         {
-                            // escapedChar = BS QM / BS BS — unescape both.
+                            // escapedChar = BS QM / BS BS, and escapedWildChar
+                            // adds BS star. A `wild:` term, where an escaped
+                            // star differs from a bare one, reads the source
+                            // through `raw_string_body` instead.
                             s.push(self.chars[self.pos + 1]);
                             self.pos += 2;
+                        }
+                        // No other backslash is in the grammar.
+                        Some('\\') => {
+                            return Err(EclError::UnexpectedChar {
+                                pos: self.pos,
+                                ch: '\\',
+                            })
                         }
                         Some(&c) => {
                             s.push(c);

@@ -143,15 +143,10 @@ has two):
   `eclAttribute`'s own numeric concrete value comparison uses, matched
   against the member row's own `mapGroup` column (a `u32`). Only
   `ExtendedMapRefsetMember` rows carry a `mapGroup` — same "column
-  absent" case as `correlationId`. **`!=` means genuine inequality
-  here** (`a != b`), unlike `numeric_matches`'s attribute-comparison
-  cousin, whose `!=` deliberately behaves like `=` because that
-  comparison negates at the cardinality level instead (an existence
-  question, not this one) — reusing it directly for `mapGroup` would
-  have silently inverted `mapGroup != #1` into `mapGroup = #1`; a
-  dedicated `field_numeric_matches` avoids the mistake.
+  absent" case as `correlationId`. `!=` means
+  `a != b`, as for an attribute's numeric value (spec/10 rule 10).
 - `mapPriority (=|!=|<=|<|>=|>) "#" numericValue` — the same numeric
-  shape and the same `NumericFieldFilter`/`field_numeric_matches`
+  shape and the same `NumericFieldFilter`/`numeric_matches`
   machinery as `mapGroup`, matched against the member row's own
   `mapPriority` column (a `u32`, `ExtendedMapRefsetMember`-only) instead.
 - `mapRule (=|!=) (typedSearchTerm | typedSearchTermSet)` — the same
@@ -172,7 +167,7 @@ has two):
   `OwlExpressionRefsetMember` rows carry it, tested against
   `SnapshotStore::owl_expression_member_rows` directly.
 - `order (=|!=|<=|<|>=|>) "#" numericValue` — the same numeric shape
-  and the same `NumericFieldFilter`/`field_numeric_matches` machinery
+  and the same `NumericFieldFilter`/`numeric_matches` machinery
   as `mapGroup`/`mapPriority`, matched against the member row's own
   `order` column (a `u32`). The fourth `memberFieldFilter` column
   outside the two map types, and the first of those four on the
@@ -187,7 +182,7 @@ has two):
   true rather than accidentally satisfying the two filters from two
   different rows.
 - `attributeOrder (=|!=|<=|<|>=|>) "#" numericValue` — the same numeric
-  shape and the same `NumericFieldFilter`/`field_numeric_matches`
+  shape and the same `NumericFieldFilter`/`numeric_matches`
   machinery as `mapGroup`/`mapPriority`/`order`, matched against the
   member row's own `attributeOrder` column (a `u32`, distinct from
   `order` itself despite the name overlap).
@@ -205,7 +200,7 @@ has two):
   `attributeType`, no other implemented column shares this RF2 field
   name, so it's its own genuinely new `MemberFilterKind` variant too.
 - `descriptionLength (=|!=|<=|<|>=|>) "#" numericValue` — the same
-  numeric shape and the same `NumericFieldFilter`/`field_numeric_matches`
+  numeric shape and the same `NumericFieldFilter`/`numeric_matches`
   machinery as `mapGroup`/`mapPriority`/`order`/`attributeOrder`,
   matched against the member row's own `descriptionLength` column (a
   `u32`). `DescriptionTypeRefsetMember`'s second and last column, tested

@@ -106,7 +106,8 @@ impl SnapshotStoreBuilder {
         paths.sort();
 
         let mut report = LoadReport::default();
-        for path in paths {
+        let mut selected = HashSet::new();
+        for (path, canonical) in paths {
             let parsed = match parse_release_path(&path) {
                 Ok(parsed) => parsed,
                 Err(reason) => {
@@ -116,6 +117,9 @@ impl SnapshotStoreBuilder {
             };
             if parsed.release_type != release_type {
                 continue; // a different view than requested; not an anomaly
+            }
+            if !selected.insert(alias_key(canonical, &parsed)) {
+                continue;
             }
             match dispatch(self, &path, &parsed)? {
                 None => report.loaded.push(path),
@@ -147,14 +151,17 @@ pub fn list_release_files(
     paths.sort();
 
     let mut out = Vec::new();
-    for path in paths {
+    let mut selected = HashSet::new();
+    for (path, canonical) in paths {
         let Ok(parsed) = parse_release_path(&path) else {
             continue;
         };
         if parsed.release_type != release_type {
             continue;
         }
-        out.push((path, parsed));
+        if selected.insert(alias_key(canonical, &parsed)) {
+            out.push((path, parsed));
+        }
     }
     Ok(out)
 }
@@ -168,25 +175,34 @@ pub(crate) fn parse_release_path(path: &Path) -> Result<ReleaseFileName, String>
         .map_err(|error| format!("not an RF2 release file name: {error}"))
 }
 
-/// Recursively lists every `.txt` file under `dir`. Shared with
-/// `history::HistoryStoreBuilder::load_release_dir`.
-pub(crate) fn collect_txt_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), LoadError> {
+/// What makes two names one file to load (spec/02 rule 2): the same resolved
+/// file read as the same content. Only names already selected for loading are
+/// compared, so an alias that would be skipped cannot hide one that would not.
+pub(crate) fn alias_key(canonical: PathBuf, f: &ReleaseFileName) -> (PathBuf, String, String) {
+    (canonical, f.content_type.clone(), f.summary.clone())
+}
+
+/// A `.txt` path as found, and the file it resolves to.
+pub(crate) type FoundFile = (PathBuf, PathBuf);
+
+/// Recursively lists every `.txt` file under `dir`, aliases included. Shared
+/// with `history::HistoryStoreBuilder::load_release_dir`.
+pub(crate) fn collect_txt_files(dir: &Path, out: &mut Vec<FoundFile>) -> Result<(), LoadError> {
     collect_txt_files_with(dir, out, |path| fs::read_dir(path))
 }
 
 fn collect_txt_files_with<I>(
     dir: &Path,
-    out: &mut Vec<PathBuf>,
+    out: &mut Vec<FoundFile>,
     read_entries: impl Fn(&Path) -> std::io::Result<I>,
 ) -> Result<(), LoadError>
 where
     I: Iterator<Item = std::io::Result<fs::DirEntry>>,
 {
-    // Keep the first path to each directory and file stable when several
-    // links reach it.
+    // Keep the first path to each directory stable when several links reach
+    // it. File aliases are resolved by the callers, once names are parsed.
     let mut pending = BTreeSet::from([dir.to_path_buf()]);
     let mut visited_dirs = HashSet::new();
-    let mut visited_files = HashSet::new();
     while let Some(current) = pending.pop_first() {
         let resolved = fs::canonicalize(&current).map_err(|e| LoadError::io(&current, e))?;
         if !visited_dirs.insert(resolved) {
@@ -202,10 +218,8 @@ where
             let canonical = fs::canonicalize(&path).map_err(|e| LoadError::io(&path, e))?;
             if canonical.is_dir() {
                 pending.insert(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("txt")
-                && visited_files.insert(canonical)
-            {
-                out.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("txt") {
+                out.push((path, canonical));
             }
         }
     }

@@ -67,10 +67,8 @@ chain, each seeing only what the previous one let through.
   full operands in these filter positions.
   [Official ECL grammar](https://raw.githubusercontent.com/IHTSDO/snomed-expression-constraint-language/main/syntax/abnf-brief.txt).
 - `effectiveTime (=|!=|<=|<|>=|>) "YYYYMMDD"` compares against the
-  concept's own `effectiveTime` (spec/09). Unlike `Numeric`'s `Eq`/
-  `NotEq` (spec/10 rule 10), no aggregate-negation trick is needed here:
-  a concept has exactly one `effectiveTime`, never several rows to
-  count, so `=`/`!=` are plain equality/inequality — `TimeComparisonOp`
+  concept's own `effectiveTime` (spec/09). `=`/`!=` are plain
+  equality/inequality — `TimeComparisonOp`
   is a deliberately separate type from `NumericComparisonOp` even though
   the six operator symbols are identical, specifically so this
   simplicity isn't lost by reusing a type whose `Eq`/`NotEq` mean
@@ -226,6 +224,10 @@ may mix them, since the prefix belongs to the term, not the filter.
 | `match:` (default) | every word of the search term prefixes some word of the description term, in any order; case-insensitive. Words split at every non-alphanumeric character on both sides |
 | `wild:` | the **whole** description term matches the search term read as a pattern, `*` standing for any run of characters; case-insensitive |
 | `exact:` | the description term equals the search term exactly, **case-sensitively** |
+
+In a string, `\"`, `\\`, and `\*` mean the character itself. In a `wild:`
+pattern only a bare `*` is a wildcard; `\*` matches an asterisk. The parsed
+`SearchTerm` of a `wild:` term therefore keeps its escapes.
 
 Two things worth pinning, because both could reasonably go the other way:
 

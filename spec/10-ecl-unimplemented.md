@@ -73,15 +73,11 @@ fixed known shape:
   first proof that the shape genuinely varies by column rather than
   every `memberFieldFilter` reusing `mapTarget`'s string grammar;
   `mapGroup` — the numeric shape, also `ExtendedMapRefsetMember` only —
-  followed immediately after, and caught a real bug before it shipped:
-  `numeric_matches` (the existing numeric comparator, built for
-  `eclAttribute`'s cardinality-negated `!=`) silently inverts `!=` into
-  `=`, which is wrong for a direct field comparison with no cardinality
-  step — a dedicated `field_numeric_matches` fixes it, caught by
-  `member_filter_map_group_comparison_operators` before merge.
+  followed immediately after, tested by
+  `member_filter_map_group_comparison_operators`.
   `mapPriority` — a second numeric-shape column, also
   `ExtendedMapRefsetMember` only — reuses `mapGroup`'s grammar and
-  `field_numeric_matches` verbatim; `mapRule` and `mapAdvice` — the
+  `numeric_matches` verbatim; `mapRule` and `mapAdvice` — the
   second and third string-search columns, also `ExtendedMapRefsetMember`
   only (unlike `mapTarget`, `SimpleMapRefsetMember` doesn't carry
   either) — reuse `mapTarget`'s grammar and `term_matches` verbatim;
@@ -102,7 +98,7 @@ fixed known shape:
   tested against `SnapshotStore::owl_expression_member_rows`; `order`
   (2026-09-06) — the third numeric-shape column, and the fourth outside
   the two map types (`OrderedComponentRefsetMember`) — reuses
-  `mapGroup`'s grammar and `field_numeric_matches` verbatim, tested
+  `mapGroup`'s grammar and `numeric_matches` verbatim, tested
   against `SnapshotStore::ordered_component_member_rows`
   (`targetComponentId`/`order` then both extended to
   `OrderedAssociationRefsetMember`, a fifth type outside the two map
@@ -122,7 +118,7 @@ fixed known shape:
   check needed; `attributeOrder` (2026-09-06) — a fifth numeric-shape
   column, `RefsetDescriptorRefsetMember`'s third and last (all three
   columns share one row) — reuses `mapGroup`'s grammar and
-  `field_numeric_matches` verbatim, again no new row-set check;
+  `numeric_matches` verbatim, again no new row-set check;
   `descriptionFormat` (2026-09-07) — the eighth concept-reference-shape
   column, and the eighth outside the two map types
   (`DescriptionTypeRefsetMember`) — reuses `correlationId`'s grammar
@@ -130,7 +126,7 @@ fixed known shape:
   `SnapshotStore::description_type_member_rows`;
   `descriptionLength` (2026-09-07) — a sixth numeric-shape column,
   `DescriptionTypeRefsetMember`'s second and last (both columns share
-  one row) — reuses `mapGroup`'s grammar and `field_numeric_matches`
+  one row) — reuses `mapGroup`'s grammar and `numeric_matches`
   verbatim, no new row-set check needed;
   `domainConstraint` (2026-09-07) — the fifth string-search-shape
   column, and the ninth outside the two map types
@@ -297,5 +293,5 @@ fixed known shape:
   retention now backs every future `memberFieldFilter` column on those
   types too — each future column is a parser/eval increment only
   (plus, per column, confirming which of the five grammar shapes it
-  actually uses, and — if numeric — using `field_numeric_matches`, not
+  actually uses, and — if numeric — using `numeric_matches`, not
   `numeric_matches`), not a further store decision.

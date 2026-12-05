@@ -117,6 +117,13 @@ def analyze(report, root):
     return regions, source_functions, lines, branches
 
 
+def require_branches(maps):
+    """The workspace gate is for branches too, so their absence is a failure."""
+    if not maps[3]:
+        raise CoverageError("no production branch records found; was --branch passed?")
+    return maps
+
+
 def uncovered(maps):
     """Return the zero-count keys in each coverage map."""
     return tuple([key for key, count in values.items() if count == 0] for values in maps)
@@ -205,6 +212,13 @@ def self_test():
     }
     if [len(items) for items in uncovered(analyze(branched_missing, root))] != [0, 0, 0, 1]:
         raise AssertionError("an uncovered branch half was not reported")
+    require_branches(analyze(branched, root))
+    try:
+        require_branches(analyze(report(3), root))
+    except CoverageError:
+        pass
+    else:
+        raise AssertionError("a report with no branch records was accepted")
     try:
         analyze({"data": []}, root)
     except CoverageError:
@@ -229,21 +243,18 @@ def main():
     try:
         with open(sys.argv[1], encoding="utf-8") as handle:
             report = json.load(handle)
-        maps = analyze(report, pathlib.Path.cwd().resolve())
+        maps = require_branches(analyze(report, pathlib.Path.cwd().resolve()))
     except (CoverageError, OSError, json.JSONDecodeError) as error:
         print(f"Exact production coverage failed: {error}")
         return 1
 
     uncovered_regions, uncovered_functions, uncovered_lines, uncovered_branches = uncovered(maps)
     if uncovered_regions or uncovered_functions or uncovered_lines or uncovered_branches:
-        branch_summary = (
-            f", and {len(uncovered_branches)} branch(es)" if maps[3] else ""
-        )
         print(
             "Exact production coverage failed: "
             f"{len(uncovered_regions)} region(s), "
             f"{len(uncovered_functions)} function(s), "
-            f"{len(uncovered_lines)} line(s){branch_summary} uncovered."
+            f"{len(uncovered_lines)} line(s), and {len(uncovered_branches)} branch(es) uncovered."
         )
         for path, start_line, start_col, end_line, end_col in uncovered_regions[:20]:
             print(f"  {path}:{start_line}:{start_col}-{end_line}:{end_col}")
@@ -252,14 +263,12 @@ def main():
         return 1
 
     regions, source_functions, lines, branches = maps
-    branch_summary = (
-        f", and {len(branches)}/{len(branches)} branches" if branches else ""
-    )
     print(
         "Exact production coverage passed: "
         f"{len(regions)}/{len(regions)} regions, "
         f"{len(source_functions)}/{len(source_functions)} functions, "
-        f"{len(lines)}/{len(lines)} lines{branch_summary} (100.00% each; "
+        f"{len(lines)}/{len(lines)} lines, and {len(branches)}/{len(branches)} branches "
+        "(100.00% each; "
         "equivalent LLVM object copies unioned by source coordinate)."
     )
     return 0

@@ -29,9 +29,10 @@ mod json;
 
 use std::error::Error;
 use std::fmt::Write as _;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use snomed_core::components::{
@@ -605,6 +606,7 @@ fn cmd_export_file(args: &[String]) -> Result<String, Box<dyn Error>> {
 
     match output {
         Some(out_path) => {
+            reject_input_as_output([path], Path::new(out_path))?;
             let line_count = export(path, ExportTarget::File(Path::new(out_path)))?;
             Ok(format!("wrote {line_count} line(s) to {out_path}\n"))
         }
@@ -658,6 +660,11 @@ fn cmd_export_dir(args: &[String]) -> Result<String, Box<dyn Error>> {
             .into());
         }
         jobs.push((path, destination, export));
+    }
+
+    // Every destination is checked before any is written.
+    for (_, destination, _) in &jobs {
+        reject_input_as_output(files.iter().map(|(path, _)| path.as_path()), destination)?;
     }
 
     fs::create_dir_all(out_dir)?;
@@ -816,6 +823,91 @@ where
     Ok(count)
 }
 
+/// True when both paths name one existing file: the same device and inode,
+/// so a symbolic link, a hard link, and another spelling all count.
+#[cfg(unix)]
+fn same_file(left: &Path, right: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    let identity = |path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
+    identity(left).is_some_and(|found| identity(right) == Some(found))
+}
+
+/// The standard library has no portable file identity, so resolved paths are
+/// compared. A hard link is not detected here; [`write_replacing`] replaces
+/// that name and so leaves the input's content alone.
+#[cfg(not(unix))]
+fn same_file(left: &Path, right: &Path) -> bool {
+    let resolved = |path| fs::canonicalize(path).ok();
+    resolved(left).is_some_and(|found| resolved(right) == Some(found))
+}
+
+fn reject_input_as_output<'a>(
+    inputs: impl IntoIterator<Item = &'a Path>,
+    destination: &Path,
+) -> Result<(), Box<dyn Error>> {
+    match inputs
+        .into_iter()
+        .find(|input| same_file(input, destination))
+    {
+        Some(input) => Err(format!(
+            "output {} is an input file ({}); choose another output",
+            destination.display(),
+            input.display(),
+        )
+        .into()),
+        None => Ok(()),
+    }
+}
+
+/// Publishes one output file only when all of it has been written
+/// (spec/02-release-types.md, "Exporting"): writes a temporary file beside
+/// the destination, then renames it into place. A destination that exists and
+/// is not a regular file, such as `/dev/null` or a pipe, is written directly.
+fn write_replacing(
+    destination: &Path,
+    write: impl FnOnce(&mut dyn io::Write) -> Result<usize, Box<dyn Error>>,
+) -> Result<usize, Box<dyn Error>> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    let existing = fs::metadata(destination).ok();
+    if existing.as_ref().is_some_and(|found| !found.is_file()) {
+        return write(&mut BufWriter::new(File::create(destination)?));
+    }
+    // An existing destination must be writable, and a link to it stays a
+    // link: the file it names is the one replaced.
+    let target = match existing {
+        Some(_) => OpenOptions::new()
+            .write(true)
+            .open(destination)
+            .and_then(|_| fs::canonicalize(destination))?,
+        None => destination.to_path_buf(),
+    };
+    let temporary = target.with_file_name(format!(
+        ".snomed-export-{}-{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed),
+    ));
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)?;
+    let published = existing
+        .map_or(Ok(()), |found| file.set_permissions(found.permissions()))
+        .map_err(Box::<dyn Error>::from)
+        .and_then(|()| write(&mut BufWriter::new(file)))
+        .and_then(|count| {
+            fs::rename(&temporary, &target)
+                .map(|()| count)
+                .map_err(Box::<dyn Error>::from)
+        });
+    if published.is_err() {
+        // The export's own error is the one worth reporting.
+        let _ = fs::remove_file(&temporary);
+    }
+    published
+}
+
 fn export_rows<T, F>(
     path: &Path,
     target: ExportTarget<'_>,
@@ -844,8 +936,7 @@ where
             Ok(count)
         }
         ExportTarget::File(destination) => {
-            let mut writer = BufWriter::new(File::create(destination)?);
-            write_stream(reader, &mut writer, to_json)
+            write_replacing(destination, |writer| write_stream(reader, writer, to_json))
         }
     }
 }

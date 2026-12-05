@@ -168,24 +168,13 @@ production for either. See spec/10's "Boolean set operators" section for the
 citation. Don't "simplify" `MINUS` back into an `AND`/`OR`-style chain —
 `A MINUS B MINUS C` really is invalid ECL without parentheses.
 
-## `AttributeComparison`: numeric `!=` counts equal rows, then negates
+## `AttributeComparison`: `!=` is a per-row test
 
-When concrete value comparisons were added, `AttributeConstraint`'s shape
-changed from a flat `negated`/`value` pair to an `AttributeComparison`
-enum (`Expression`/`Numeric`/`String`) — a real, deliberate breaking
-change to the public AST, acceptable pre-1.0. The one non-obvious
-decision inside it: `Numeric`'s `Eq`/`NotEq` do **not** redefine the
-per-row match predicate to "not equal" for `NotEq` — both always count
-*equal* rows, and `NotEq` negates the **aggregate** cardinality check
-afterwards, in `eval.rs`. This mirrors `Expression`'s `negated` field
-exactly (which already worked this way, proven by
-`negated_attribute_refinement`'s test), and it's the only choice
-consistent with it: `attr != #10` on a concept with values `{5, 10}`
-should mean "does NOT have a #10", not "has some value that isn't 10" —
-the latter would make `!=` trivially true whenever *any* other value
-exists alongside the one being excluded. `Le`/`Lt`/`Ge`/`Gt` have no such
-distinction; they define the per-row predicate directly, since there's no
-"aggregate negation" reading of `<=` to preserve consistency with.
+Every comparison, `!=` included, tests one row, and cardinality counts the
+rows that pass (spec/10 rule 10). Never negate the cardinality result: up
+to 0.58.0 this crate did, which let `[0..0] attr != value` admit the very
+concepts it was written to exclude. Changing it back would be a breaking,
+silent change to query results.
 
 ## The spec is six files now
 
@@ -440,12 +429,8 @@ the ABNF — `sourceEffectiveTime` above is its first implemented
 column). Confirm which shape a column
 actually uses before implementing it — do not assume every remaining
 column reuses `mapTarget`'s string grammar just because it was first.
-`mapGroup` also caught a real bug this way: the existing `numeric_matches`
-(built for `eclAttribute`'s cardinality-negated `!=`) silently inverts
-`mapGroup != #1` into `mapGroup = #1` if reused directly — a dedicated
-`field_numeric_matches` fixes it, caught by a test before merge, not by
-inspection. `mapPriority` reused that same numeric shape and
-`field_numeric_matches` verbatim — a different RF2 column on the same
+`mapPriority` reused `mapGroup`'s numeric shape and
+`numeric_matches` verbatim — a different RF2 column on the same
 `NumericFieldFilter` grammar, not a new one to design; `mapRule` and
 `mapAdvice` did the same for `mapTarget`'s string shape, reusing
 `TermFilter`/`term_matches` verbatim. With the store side now done for
@@ -484,21 +469,9 @@ scheme aliases (e.g. a hypothetical `ACTIVE#123` or `EFFECTIVETIME#123`)
 `A#B`-lookahead code in `lexer.rs`); don't treat this as a new problem
 to solve.
 
-**`effectiveTimeFilter`'s `Eq`/`NotEq` are plain equality/inequality —
-no aggregate-negation trick, unlike `AttributeComparison::Numeric`.**
-`TimeComparisonOp` is a deliberately separate type from
-`NumericComparisonOp`, even though `timeComparisonOperator` and
-`numericComparisonOperator` share the same six symbols: a
-`RelationshipConcreteValue`'s `Numeric` comparison can match *multiple*
-rows per concept (hence `NotEq`'s "count equal rows, negate the
-aggregate" rule — spec/10 rule 10), but a concept has exactly *one*
-`effectiveTime`, so there's no aggregation to get right or wrong.
-`time_comparison_matches` in `eval.rs` is a plain 6-arm match against
-`Ord`/`PartialEq` on `EffectiveTime` — don't "simplify" this by reusing
-`NumericComparisonOp` and copy-pasting the aggregate-negation logic; it
-would be solving a problem `effectiveTimeFilter` doesn't have, and the
-type-level separation exists specifically to keep that distinction
-visible to the next reader.
+**`TimeComparisonOp` stays separate from `NumericComparisonOp`.** The two
+productions share six symbols but compare different things: a date
+(`time_comparison_matches`) and a decimal literal (`numeric_matches`).
 
 **Malformed `timeValue`s reuse `EffectiveTimeError`, mirroring
 `InvalidSctId`.** `parse_time_value` calls `EffectiveTime::parse` (the

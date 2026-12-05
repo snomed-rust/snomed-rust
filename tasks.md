@@ -91,6 +91,89 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
 
 ## Next up
 
+### Code audit, 3 December 2026 (open)
+
+A Codex audit of `2102319` (0.58.0). The report was assessed on 2026-12-04, turned
+into these tasks, and removed. All eight findings match the current code. 1, 2,
+4, and 5 were reproduced with the CLI; 3, 6, 7, and 8 were confirmed by reading
+the code only, so reproduce each with a failing test first. Advised order: as
+listed. 1–3 justify a patch release.
+
+- [x] **1. High: `export` can destroy its input.** Fixed 2026-12-04: an output
+      that is an input (path, symlink, or hard link) is refused, in both modes.
+      Non-Unix builds do not detect a hard link; the rename keeps the content.
+- [x] **2. High: a failed export replaces a good file with a prefix.** Fixed
+      2026-12-04: temporary file, then rename (`spec/02`, "Exporting"). Not
+      directory-wide. Not run on Windows.
+- [x] **3 (first step). Report attributes that normal form drops.** Done
+      2026-12-04: `SkippedConstruct::GeneralInclusionAttribute`, and `spec/14` no
+      longer says this is not a gap.
+- [ ] **3 (rest). High for affected axioms: emit those attributes.** `B ⊓ C ⊑
+      ∃r.D` with `A ⊑ B, C` still gives `A` no `r`. Needs the entailed
+      restrictions kept from classification; design it before coding.
+- [x] **4. Medium: a symlink alias can hide a release file.** Fixed 2026-12-04:
+      aliases are merged only after names are parsed and filtered, per resolved
+      file, content type, and summary (`spec/02` rule 2).
+- [x] **5. Medium: parentheses change ECL results on partial releases.** Fixed
+      2026-12-04: an absent literal focus matches nothing, and `<op> *` is
+      `<op> (*)` (`spec/10`, "Wildcard"). Changes results on partial data.
+      `<op> *` is now a graph traversal, not a filter: not benchmarked.
+- [x] **6. Medium: the coverage gate passes with no branch data.** Fixed
+      2026-12-04, with a self-test; the gate passes at 878/878 branches.
+- [x] **7. Low: ECL joins separated parts of a decimal.** Fixed 2026-12-04: no
+      space or comment from `#` to the last digit. Can reject old queries.
+- [x] **8. Low: equivalent fillers give order-dependent normal forms.** Fixed
+      2026-12-04: own before inherited, then the smallest tuples (`spec/14`).
+
+### Code audit, 30 November 2026 (what is left)
+
+An Antigravity audit of `3ddb8e4` plus uncommitted work, assessed against the
+current code on 2026-12-04, then removed. Its Critical, High, and most other
+findings were fixed in `02fb81b`: spot checks found the fixes present and the
+workspace tests pass. Not every finding was re-derived. Two of its fixes are
+incomplete and are tracked above: the file-alias dedup (M4) causes finding 4 of
+the 3 December audit, and the export rewrite (M13) left finding 2.
+
+- [x] **High: ECL attribute `!=` (H12).** Decided and done 2026-12-05: the
+      official per-row reading (`spec/10 rule 10`). Release it in a minor
+      version, not a patch.
+- [x] **Low: ECL accepts malformed input (L2).** Fixed 2026-12-04, checked
+      against the official brief ABNF: `} }`, `^ R`, and a bare backslash are
+      errors. `match : "x"` is valid there, so the audit was wrong about it.
+- [x] **Low: a foreign `$expand` URL without `?` (L3).** Fixed 2026-12-04.
+- [x] **Medium: ECL `\*` is not a literal asterisk** (found and fixed
+      2026-12-04).
+- [x] **Low: ECL accepts a leading zero** in a number (`#007`). Fixed
+      2026-12-04.
+- [ ] **Low, decision: an active concept whose only parent is inactive (M5)** is
+      not in `rootless_concepts`. This follows `spec/07` rule 2 as written, which
+      also says such concepts are the unreachable ones. Advice: report them
+      separately rather than change what `rootless_concepts` means.
+- [x] **Low: `Rf2Reader` has no line length limit (M6).** Fixed 2026-12-04:
+      16 MiB, `Rf2Error::LineTooLong` (`spec/01`). Not checked against a real
+      release's longest row.
+- [ ] **Maintainer: review `AI_STATEMENT.md` (§13).** It is due at each minor
+      release; Annex A ends at 1.4.0, 2026-09-02.
+- [ ] **Low: one name for the Pages remote.** `Makefile` uses `pages` and
+      `bin/make-github-pages` uses `github-pages`. The sibling checkout
+      `../snomed-rust.github.io` last committed 2026-11-17; update or remove it.
+      Do both with the site publishing decision above.
+
+### Post-quantum cryptography (2026-12-04)
+
+Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
+
+- [x] Inventory the uses, measure SSH and HTTPS key exchange, and add the
+      unlisted-dependency test (`snomed/tests/crypto_inventory/`).
+- [ ] `cargo publish` offers no hybrid group on the maintainer's Mac (system
+      libcurl), while crates.io accepts one. Maintainer: try a `cargo` that links
+      a TLS library with `X25519MLKEM768` and measure again, then consider
+      rotating the crates.io token. Do not change publishing without measuring.
+- [ ] github.com and api.github.com negotiated plain X25519. Nothing to change
+      here; measure again at the yearly review (2027-12), with SSH and `cargo`.
+- [ ] Revisit commit and tag signing (Ed25519) at the yearly review: check
+      whether Git and the forges verify a post-quantum signature.
+
 ### Release 0.58.0 and maintenance (2026-12-03)
 
 - [x] Commit the 2026-11-30 audit fixes (all gates green, exact coverage 100%).
@@ -113,8 +196,9 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
 - [ ] Decide how to publish the site next time: the Pages repository history
       has diverged from the subtree split, so `make publish` would force-push.
       On 2026-12-03 a normal commit with the split's tree was pushed instead.
-- [ ] Decide whether to keep the untracked `doc/audits/antigravity.md` in the
-      directory above this repository.
+- [x] Decide whether to keep the untracked `doc/audits/antigravity.md` in the
+      directory above this repository. (2026-12-04: assessed, see below, and
+      removed.)
 - [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
       under heavy load, so its numbers were not recorded).
 - [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
@@ -428,12 +512,6 @@ Discord, video) — none adopted. The two GPT audits were source-verified.
 ### Open decisions and remaining gaps
 
 - [ ] Decisions, not tasks — each needs a call before code:
-      - **Official ECL attribute `!=` semantics (`snomed-ecl`, `spec/10-ecl-refinements.md`)**:
-        currently `!=` negates the aggregate cardinality check rather than
-        acting as a per-row comparator, which diverges from official SNOMED
-        CT ECL on `[0..0] attr != value` (single-ingredient drug exclusion
-        patterns). Deliberately specified in `spec/10-ecl-refinements.md`,
-        so changing it is a breaking spec decision for a minor release.
       - **`$expand` inline `valueSet`** (`snomed-fhir`): shape already
         determined — a typed compose model the caller maps its JSON onto
         (spec/11). Needs a decision that the surface is wanted, not a

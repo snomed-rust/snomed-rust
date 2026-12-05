@@ -40,7 +40,8 @@ cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json \
 bin/check-production-coverage coverage.json
 ```
 
-The checker rejects malformed or empty reports, considers only Rust files in
+The checker rejects malformed or empty reports, including one with no branch
+records, considers only Rust files in
 workspace crate `src/` trees, excludes test sources, and unions only regions
 and branches whose complete file/start/end coordinates are identical. It
 reports the raw deduplicated denominators so a toolchain instrumentation change

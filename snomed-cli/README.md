@@ -150,6 +150,10 @@ well past where JSON numbers keep exact precision in common consumers
 bounded integers (`relationshipGroup`, `mapGroup`, `mapPriority`,
 `attributeOrder`, `descriptionLength`) come through as JSON numbers.
 
+An export never writes over its input, and it replaces an output file only
+once all of it is written: after an error the old file remains. In directory
+mode this holds for each file, not for the directory as a whole.
+
 `export` also has a **whole-release-directory** mode, auto-detected when
 the first argument is a directory rather than a file:
 

@@ -74,7 +74,10 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
    the same alias when multiple paths reach a directory.
 2. A loader MUST skip (not error on) any file whose name does not parse as a
    `ReleaseFileName`, and MUST skip any file whose `release_type` does not
-   match the requested type.
+   match the requested type. Only after that MUST it treat two names as one
+   file: aliases of one resolved file with the same content type and summary
+   are loaded once, under the first such path. A skipped name MUST NOT hide a
+   loadable one.
 3. A loader MUST skip-and-report any recognized file whose (content type,
    summary) combination it does not know how to load. It MUST error on a
    recognized, dispatched file that fails RF2 parsing (spec/01's format
@@ -105,3 +108,22 @@ divergence from rule 3: it silently omits files it filters out and
 reports nothing (there is no `LoadReport` in its return shape), unlike
 `load_release_dir`, which records skipped files. Callers needing the
 skip report must use `load_release_dir`.
+
+## Exporting
+
+`snomed-cli export` writes files, so it MUST NOT lose data that already
+exists:
+
+- A destination that is the same file as an input, whether by path, symbolic
+  link, or hard link, MUST be refused. Directory mode checks every
+  destination before writing any. (Without a Unix file identity a hard link
+  is not detected; the next point still keeps the input's content.)
+- A destination MUST be published only when complete: written to a temporary
+  file beside it, then renamed into place. After an error the previous file,
+  or the absence of one, remains. An existing file keeps its permissions, one
+  that is not writable is refused, and a symbolic link stays a link.
+- A destination that is not a regular file, such as `/dev/null` or a pipe, is
+  written directly.
+
+The guarantee is per file. A failed directory export can leave some outputs
+new and others old.

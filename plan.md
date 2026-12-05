@@ -309,10 +309,7 @@ and harmonizes it with the sibling repositories (`hl7-rust`, `er7-rust`,
   `attributeOrder`/`descriptionLength` the numeric
   shape
   (`numericComparisonOperator ws "#" numericValue`, all five reusing
-  `NumericFieldFilter`) — which caught a real bug: the existing
-  `numeric_matches` (built for `eclAttribute`'s cardinality-negated `!=`)
-  silently inverts `!=` into `=`, wrong for a direct field comparison,
-  fixed with a dedicated `field_numeric_matches` before it shipped —
+  `NumericFieldFilter`) —
   `grouped` the boolean
   shape (`booleanComparisonOperator ws booleanValue`, confirmed
   against the official ABNF, new `BooleanFieldFilter`, reusing the

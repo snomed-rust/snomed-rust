@@ -40,6 +40,11 @@ pub enum SkippedConstruct {
     /// the left (sound) or skipped on the right so normalization never
     /// overflows the call stack.
     ExcessiveNesting { limit: usize },
+    /// An existential restriction on `attribute` concluded from a compound
+    /// premise (a general concept inclusion). Classification uses it, but
+    /// `necessary_normal_form` does not yet attribute it to the concepts the
+    /// premise covers, so their normal forms may lack it (spec/14).
+    GeneralInclusionAttribute { attribute: SctId },
 }
 
 impl fmt::Display for SkippedConstruct {
@@ -75,6 +80,12 @@ impl fmt::Display for SkippedConstruct {
                     "a stated attribute of :{concept} has an unmodeled shape (not a plain concept filler) and was dropped from its necessary normal form"
                 )
             }
+            SkippedConstruct::GeneralInclusionAttribute { attribute } => {
+                write!(
+                    f,
+                    "attribute :{attribute} follows from a compound premise, so normal forms of the concepts it applies to may lack it"
+                )
+            }
             SkippedConstruct::ExcessiveNesting { limit } => {
                 write!(
                     f,
@@ -101,6 +112,7 @@ mod tests {
             SkippedConstruct::EmptyRoleChain(id),
             SkippedConstruct::UnmodeledAttributeShape { concept: id },
             SkippedConstruct::UnnumberableGroups { concept: id },
+            SkippedConstruct::GeneralInclusionAttribute { attribute: id },
         ];
         for value in values {
             let message = value.to_string();

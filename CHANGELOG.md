@@ -13,9 +13,48 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+**Needs a minor release, not a patch: ECL `!=` returns different results.**
+
+- **Breaking: attribute `!=` now follows official ECL.** It tests each row, and
+  cardinality counts the rows that pass. Before, it negated the whole check.
+  `a != V` now means "some value of `a` is outside `V`"; it used to mean "no
+  value of `a` is in `V`". **To keep the old result, write `[0..0] a = V`.**
+  `[0..0] a != V` now means "every value of `a`, if any, is in `V`". This
+  applies to concept, number and string comparisons, with `R` and inside
+  `{ }`. No error is raised, so review saved queries that use `!=`.
+
 ### Changed
 
 - Tooling: `make test-coverage` uses `cargo-llvm-cov` instead of `cargo-tarpaulin`.
+- Tooling: the exact coverage gate fails when the report has no branch records.
+
+### Fixed
+
+- ECL: on a partial release, `< id` and `< (id)` now agree, as do `< *` and
+  `< (*)`. **Results change** there: a hierarchy operator on a concept with
+  no row matches nothing.
+- Necessary normal form: an attribute concluded from a compound premise is
+  now reported as skipped (new `SkippedConstruct::GeneralInclusionAttribute`).
+  The attribute is still missing from the forms.
+- Necessary normal form: equivalent fillers no longer give axiom-order-dependent
+  relationship rows. **Some destination ids change**: the smallest wins a tie.
+- `Rf2Reader` refuses a line over 16 MiB (new `Rf2Error::LineTooLong`)
+  instead of reading it whole into memory.
+- ECL: `} }`, `^ R`, and a backslash that escapes nothing are now errors, as
+  in the official grammar. **Previously accepted queries can be rejected.**
+- FHIR: a foreign `$expand` URL without a query reports `UnsupportedSystem`.
+- ECL: `\*` in a string now means a literal asterisk. Before, the backslash
+  was kept and, in `wild:`, the asterisk stayed a wildcard.
+- ECL: a number with a leading zero (`#007`) is now an error.
+- ECL: a space or comment inside a numeric value (`#1 . 25`, `# 1`) is now an
+  error. **Previously accepted queries can be rejected.**
+- Loading and directory export: a symbolic link that would be skipped can no
+  longer hide the release file it points to.
+- `snomed-cli export` refuses an output that is one of its inputs. Before,
+  it replaced the RF2 source with NDJSON and reported success.
+- `snomed-cli export` replaces an output file only once all of it is
+  written. Before, a later error left a valid-looking partial file in place
+  of the old one.
 
 ## [0.58.0] — 2026-12-03
 

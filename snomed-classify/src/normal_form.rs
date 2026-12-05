@@ -394,41 +394,39 @@ fn combine_groups(
     ctx: &Context<'_>,
     chains: Option<(&[PropertyChain], &NodeGraphs)>,
 ) -> Vec<GroupCandidate> {
-    let mut candidates: Vec<GroupCandidate> = Vec::new();
+    let mut own = Vec::new();
     for profile in class.iter().filter_map(|member| ctx.profiles.get(member)) {
-        for &attr in &profile.ungrouped {
-            insert_candidate(
-                &mut candidates,
-                GroupCandidate {
-                    group0: true,
-                    fragments: vec![attr],
-                },
-                ctx.role_ancestors,
-                ctx.classification,
-                chains,
-            );
-        }
-        for group in profile.groups.clone() {
-            insert_candidate(
-                &mut candidates,
-                GroupCandidate {
-                    group0: false,
-                    fragments: group,
-                },
-                ctx.role_ancestors,
-                ctx.classification,
-                chains,
-            );
-        }
+        own.extend(profile.ungrouped.iter().map(|&attr| GroupCandidate {
+            group0: true,
+            fragments: vec![attr],
+        }));
+        own.extend(profile.groups.iter().map(|group| GroupCandidate {
+            group0: false,
+            fragments: group.clone(),
+        }));
     }
-    for group in inherited {
-        insert_candidate(
-            &mut candidates,
-            group,
-            ctx.role_ancestors,
-            ctx.classification,
-            chains,
-        );
+    // Own groups go in before inherited ones, so they win a tie. Within each
+    // tier the order is canonical, never the axioms' (spec/14, spec/09 rule 5).
+    let mut candidates: Vec<GroupCandidate> = Vec::new();
+    for mut tier in [own, inherited.into_iter().collect()] {
+        for group in &mut tier {
+            group.fragments = reduce_fragments(
+                std::mem::take(&mut group.fragments),
+                ctx.role_ancestors,
+                ctx.classification,
+                chains,
+            );
+        }
+        tier.sort_by(|a, b| a.fragments.cmp(&b.fragments).then(b.group0.cmp(&a.group0)));
+        for group in tier {
+            insert_candidate(
+                &mut candidates,
+                group,
+                ctx.role_ancestors,
+                ctx.classification,
+                chains,
+            );
+        }
     }
     candidates
 }
@@ -510,18 +508,16 @@ fn reduce_fragments(
     fragments
 }
 
-/// `GroupSet.add`, ported: `new` has its own intra-group redundancy
-/// reduced first, is dropped if some existing candidate is already
+/// `GroupSet.add`, ported: `new`, already reduced within itself, is dropped if some existing candidate is already
 /// same-or-stronger, and otherwise replaces every existing candidate `new`
 /// makes redundant.
 fn insert_candidate(
     candidates: &mut Vec<GroupCandidate>,
-    mut new: GroupCandidate,
+    new: GroupCandidate,
     role_ancestors: &HashMap<SctId, HashSet<SctId>>,
     classification: &Classification,
     chains: Option<(&[PropertyChain], &NodeGraphs)>,
 ) {
-    new.fragments = reduce_fragments(new.fragments, role_ancestors, classification, chains);
     if candidates
         .iter()
         .any(|g| group_is_same_or_stronger(g, &new, role_ancestors, classification, chains))
@@ -1351,5 +1347,61 @@ mod tests {
         assert!(three_attrs
             .iter()
             .any(|a| a.type_id == r && a.destination_id == c));
+    }
+    #[test]
+    fn equivalent_fillers_give_the_same_form_in_any_axiom_order() {
+        let [a, b, c, r] = [id(2900), id(2901), id(2902), id(2903)];
+        for group in [false, true] {
+            let restriction = |filler| {
+                let plain = format!("ObjectSomeValuesFrom(:{r} :{filler})");
+                if group {
+                    format!("SubClassOf(:{a} ObjectSomeValuesFrom(:609096000 {plain}))")
+                } else {
+                    format!("SubClassOf(:{a} {plain})")
+                }
+            };
+            let same = format!("EquivalentClasses(:{b} :{c})");
+            let forward = axioms(&[same.clone(), restriction(b), restriction(c)]);
+            let backward = axioms(&[same, restriction(c), restriction(b)]);
+
+            let forward = necessary_normal_form(&forward).forms[&a].attributes.clone();
+            let backward = necessary_normal_form(&backward).forms[&a]
+                .attributes
+                .clone();
+
+            assert_eq!(forward, backward);
+            assert_eq!(forward.len(), 1);
+            assert_eq!(forward[0].destination_id, b);
+        }
+    }
+
+    #[test]
+    fn an_attribute_concluded_from_a_compound_premise_is_reported() {
+        let [a, b, c, r, d, s] = [id(2910), id(2911), id(2912), id(2913), id(2914), id(2915)];
+        let premise = format!("ObjectIntersectionOf(:{b} :{c})");
+        let skipped = |axiom: String| necessary_normal_form(&axioms(&[axiom])).skipped;
+        let reported = |attribute| SkippedConstruct::GeneralInclusionAttribute { attribute };
+        let some = |role| format!("ObjectSomeValuesFrom(:{role} :{d})");
+
+        assert_eq!(
+            skipped(format!("SubClassOf({premise} {})", some(r))),
+            [reported(r)]
+        );
+        assert_eq!(
+            skipped(format!(
+                "SubClassOf({premise} ObjectIntersectionOf(:{a} \
+                 ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf({} {}))))",
+                some(r),
+                some(s)
+            )),
+            [reported(r), reported(s)]
+        );
+        assert_eq!(
+            skipped(format!("EquivalentClasses({premise} {})", some(r))),
+            [reported(r)]
+        );
+        // A named conclusion loses nothing: it reaches forms by subsumption.
+        assert!(skipped(format!("SubClassOf({premise} :{a})")).is_empty());
+        assert!(skipped(format!("EquivalentClasses(:{a} {premise})")).is_empty());
     }
 }
