@@ -218,6 +218,11 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
 ### Release 0.59.0 (2026-12-05)
 
 - [x] Version, changelog, news and support table.
+- [x] Tag `v0.59.0`; all nine crates on crates.io (maintainer approved
+      `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`). The first try stopped
+      at `snomed-rf2`: cargo run by path compiled dependencies with the
+      default toolchain. Publish with `RUSTUP_TOOLCHAIN` set to the pinned one.
+      The site needed no push.
 
 ### High-priority audit fixes (2026-11-30)
 
