@@ -6,10 +6,10 @@
 //! (e.g. a refinement's `=`) could otherwise mask a more specific
 //! "not yet implemented" error behind a generic lex failure. OWL
 //! functional syntax doesn't have that problem: it's a fully bracketed,
-//! keyword-then-parens grammar, so an unrecognized keyword is caught the
-//! moment its identifier token is read, regardless of tokenization
-//! strategy. Don't "fix" this to match ECL's style without that same
-//! justification actually applying here.
+//! keyword-then-parens grammar. The one thing eagerness could mask, an
+//! unknown keyword ahead of text this lexer rejects, is handled by keeping the
+//! tokens before the error for the parser to read. Don't "fix" this to match
+//! ECL's style without a further reason.
 
 use snomed_core::sctid::SctId;
 
@@ -41,9 +41,15 @@ pub(crate) struct Token {
     pub pos: usize,
 }
 
-pub(crate) fn tokenize(input: &str) -> Result<Vec<Token>, OwlError> {
-    let chars: Vec<char> = input.chars().collect();
+/// Returns every token before the first lexical error, and that error.
+pub(crate) fn tokenize(input: &str) -> (Vec<Token>, Option<OwlError>) {
     let mut tokens = Vec::new();
+    let error = tokenize_into(input, &mut tokens).err();
+    (tokens, error)
+}
+
+fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Result<(), OwlError> {
+    let chars: Vec<char> = input.chars().collect();
     let mut i = 0;
     #[expect(
         clippy::arithmetic_side_effects,
@@ -137,7 +143,7 @@ pub(crate) fn tokenize(input: &str) -> Result<Vec<Token>, OwlError> {
             other => return Err(OwlError::UnexpectedChar { pos: i, ch: other }),
         }
     }
-    Ok(tokens)
+    Ok(())
 }
 
 /// Length of the identifier-word run starting at `chars[0]` (letters,
@@ -154,12 +160,15 @@ fn consume_word(chars: &[char]) -> usize {
 mod tests {
     use super::*;
 
+    fn lex(input: &str) -> Result<Vec<Token>, OwlError> {
+        match tokenize(input) {
+            (tokens, None) => Ok(tokens),
+            (_, Some(error)) => Err(error),
+        }
+    }
+
     fn kinds(input: &str) -> Vec<TokenKind> {
-        tokenize(input)
-            .unwrap()
-            .into_iter()
-            .map(|t| t.kind)
-            .collect()
+        lex(input).unwrap().into_iter().map(|t| t.kind).collect()
     }
 
     #[test]
@@ -198,7 +207,7 @@ mod tests {
 
     #[test]
     fn rejects_a_bare_colon_with_no_digits() {
-        let err = tokenize(":abc").unwrap_err();
+        let err = lex(":abc").unwrap_err();
         assert!(
             matches!(err, OwlError::UnexpectedChar { ch: ':', .. }),
             "{err:?}"
@@ -207,7 +216,7 @@ mod tests {
 
     #[test]
     fn rejects_an_unterminated_string() {
-        let err = tokenize("\"unterminated").unwrap_err();
+        let err = lex("\"unterminated").unwrap_err();
         assert!(
             matches!(err, OwlError::UnterminatedString { pos: 0 }),
             "{err:?}"
@@ -216,13 +225,13 @@ mod tests {
 
     #[test]
     fn rejects_an_invalid_sctid_check_digit() {
-        let err = tokenize(":1").unwrap_err();
+        let err = lex(":1").unwrap_err();
         assert!(matches!(err, OwlError::InvalidSctId { .. }), "{err:?}");
     }
 
     #[test]
     fn rejects_an_unrecognized_character() {
-        let err = tokenize("SubClassOf(#404684003)").unwrap_err();
+        let err = lex("SubClassOf(#404684003)").unwrap_err();
         assert!(
             matches!(err, OwlError::UnexpectedChar { ch: '#', .. }),
             "{err:?}"

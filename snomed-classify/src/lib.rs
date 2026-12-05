@@ -462,6 +462,29 @@ mod tests {
         assert!(report.classification.subsumers(unrelated).next().is_none());
     }
 
+    /// Only a hand-built axiom can hold an empty intersection. Its meaning
+    /// (owl:Thing) is not modeled, so it is reported, never silently dropped
+    /// (spec/13 "Scope").
+    #[test]
+    fn an_empty_intersection_is_reported_wherever_it_loses_something() {
+        use snomed_owl::ClassExpression;
+
+        let a = id(1095);
+        let role = id(2095);
+        let empty = || ClassExpression::ObjectIntersectionOf(vec![]);
+        let skipped = |sub, sup| classify(&[Axiom::SubClassOf { sub, sup }]).skipped;
+        let reported = vec![SkippedConstruct::EmptyIntersection];
+
+        assert_eq!(skipped(empty(), ClassExpression::Concept(a)), reported);
+        let some_thing = ClassExpression::ObjectSomeValuesFrom {
+            attribute: role,
+            filler: Box::new(empty()),
+        };
+        assert_eq!(skipped(some_thing, ClassExpression::Concept(a)), reported);
+        // `a ⊑ owl:Thing` is true of everything, so nothing is lost.
+        assert!(skipped(ClassExpression::Concept(a), empty()).is_empty());
+    }
+
     #[test]
     fn concepts_lists_exactly_what_the_axioms_named() {
         let a = id(1090);

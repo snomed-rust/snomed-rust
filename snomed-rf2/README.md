@@ -67,7 +67,8 @@ for row in Rf2Reader::<_, Concept>::new(data.as_bytes())? {
 
 `Rf2Reader::new` validates the header row against the type's exact expected
 columns before yielding any rows. The reader accepts a leading UTF-8 BOM and
-both LF and CRLF line endings, and skips blank lines. Errors carry the
+both LF and CRLF line endings, and skips blank lines. A line over 16 MiB is
+refused with `Rf2Error::LineTooLong`, and nothing after it is read. Errors carry the
 1-based line number and the RF2 column name that failed to parse — never a
 bare "parse failed".
 

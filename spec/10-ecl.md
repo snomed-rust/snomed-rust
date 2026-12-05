@@ -41,7 +41,7 @@ restricting a set to concepts whose own row matches — `active =
 true|false|*`, `definitionStatus = primitive|defined`, `moduleId =
 subExpressionConstraint`, and `effectiveTime (=|!=|<=|<|>=|>) "YYYYMMDD"`),
 evaluated against a [`SnapshotStore`]. Description filter
-constraints (`{{ D ... }}`, `term`/`type`/`active`) are implemented too,
+constraints (`{{ D ... }}`, `spec/10-ecl-filters.md`) are implemented too,
 and so is a **member filter constraint** (`{{ M ... }}`, restricting
 `^`'s referenced components — or `^R`'s result refsets — to those with a
 member row matching — `moduleId`/`effectiveTime`/`active`, the columns
@@ -104,7 +104,9 @@ subExpressionConstraint
                         -- refinement is accepted in nested positions the
                         -- official grammar reserves for the top level; a
                         -- deliberate leniency, never a misparse
-memberOf              := "^" conceptReference
+memberOf              := "^" (conceptReference | "*" | "(" expressionConstraint ")")
+                        -- also "^R"; any constraint operator, "!!>" and
+                        -- "!!<" included, may precede either (rules 16, 20)
 historySupplement     := "{{" "+" ("HISTORY-MIN" | "HISTORY-MOD"
                            | "HISTORY-MAX" | "HISTORY"
                              ["(" ("*" | expressionConstraint) ")"])
@@ -139,6 +141,7 @@ descriptionFilterConstraint
 descriptionFilter     := termFilter | typeTokenFilter | typeIdFilter
                         | languageFilter | dialectIdFilter
                         | dialectAliasFilter | activeFilter
+                        | moduleFilter | effectiveTimeFilter
 termFilter            := "term" ws booleanComparisonOp ws
                          (typedSearchTerm
                           | "(" ws typedSearchTerm *(mws typedSearchTerm) ws ")")
@@ -237,7 +240,8 @@ reverseFlag           := "R"
 ```
 
 Whitespace (space, tab, CR, LF) is insignificant between tokens. `/* ... */`
-comments are skipped like whitespace.
+comments are skipped like whitespace. Neither may split `^R`, `}}`, or a
+numeric value.
 
 ## Boolean set operators — confirmed from the official ABNF
 
@@ -380,11 +384,8 @@ column's own semantic type (confirmed against the official ABNF):
 reference, `numericComparisonOperator ws "#" numericValue`,
 `stringComparisonOperator ws (typedSearchTerm | typedSearchTermSet)`,
 `booleanComparisonOperator ws booleanValue`, or `timeComparisonOperator
-ws (timeValue | timeValueSet)`. Fifteen columns are implemented, spanning
-three of the five shapes (string, concept-reference, numeric), all for
-both `^` and `^R` — see `spec/10-ecl-filters.md` for the current
-per-column list. Every other column, and both remaining shapes
-(boolean, time), are not; see `spec/10-ecl-unimplemented.md`.
+ws (timeValue | timeValueSet)`. All five shapes are
+implemented; `spec/10-ecl-member-filters.md` lists the columns.
 
 Grammatically, `memberFilterConstraint` sits *inside* the
 `refsetOperator` branch, not in the trailing `*(conceptFilterConstraint |
@@ -463,7 +464,7 @@ concept in the store, so a store built from refset files with no Concept
 file still answers it. `^ ( X )` — the computed form — does resolve
 concepts, and returns nothing in that same store. The two spellings
 therefore differ on a partial release, which is why the AST keeps them as
-distinct `MemberOfTarget` cases instead of collapsing `^ X` into the
+distinct `RefsetOperand` cases instead of collapsing `^ X` into the
 general form.
 
 ### `^` returns referenced components, whatever their type
@@ -549,8 +550,8 @@ still governs it: nothing on that list may be silently accepted.
    after evaluation, so downstream filtering (e.g. "does concept X match
    this ECL") is cheap even though evaluating the whole set may not be.
 4. Every hierarchy/hierarchy-or-self operator MUST be implemented in terms
-   of the corresponding `SnapshotStore` primitive (spec/09) — never a fresh
-   traversal — so hierarchy semantics (active + inferred + IS-A only) stay
+   of the corresponding `SnapshotStore` primitive (spec/09), or for a set of
+   seeds a closure over its `parents`/`children`, so hierarchy semantics (active + inferred + IS-A only) stay
    in exactly one place.
 5. Compound expressions (AND/OR/MINUS) MUST reject mixing operator kinds at
    the same nesting level without parentheses, and MUST reject a `MINUS`
@@ -668,9 +669,8 @@ still governs it: nothing on that list may be silently accepted.
     stack overflows — a real crash the `ecl_parse` fuzz target found.
 20. `!!>` and `!!<` MUST evaluate their operand exactly once, then return
     respectively the members with no transitive ancestor or no transitive
-    descendant inside that evaluated set. They MUST use
-    `SnapshotStore::ancestors`/`descendants`, not a second hierarchy
-    traversal, and MUST preserve isolated members (including a singleton).
+    descendant inside that evaluated set. They MUST walk
+    only `SnapshotStore::parents`/`children`, and MUST preserve isolated members (including a singleton).
 21. A history supplement MUST preserve its operand's evaluated set and add
     the sources returned by `SnapshotStore::association_sources` for every
     selected refset/target pair. `HISTORY-MIN` MUST select SAME AS;

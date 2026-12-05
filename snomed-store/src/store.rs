@@ -4,7 +4,7 @@ mod validate;
 
 pub use validate::ValidationReport;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use snomed_core::components::{
     AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,
@@ -477,7 +477,7 @@ impl SnapshotStoreBuilder {
         // The candidate-set companion index: every component with at
         // least one row (active or inactive) in a refset, ascending —
         // `member_rows`'s key set, grouped by refset id.
-        let mut member_components: HashMap<SctId, Vec<SctId>> = HashMap::new();
+        let mut member_components: BTreeMap<SctId, Vec<SctId>> = BTreeMap::new();
         for &(refset_id, component_id) in member_rows.keys() {
             member_components
                 .entry(refset_id)
@@ -495,7 +495,7 @@ impl SnapshotStoreBuilder {
         // `^R X {{ M ... }}` (spec/10 rule 18), which — like `^ X {{ M
         // active = false }}` before it — needs a row `refsets_containing`
         // has already dropped.
-        let mut member_refsets: HashMap<SctId, Vec<SctId>> = HashMap::new();
+        let mut member_refsets: BTreeMap<SctId, Vec<SctId>> = BTreeMap::new();
         for &(refset_id, component_id) in member_rows.keys() {
             if component_id.component_type() == Some(ComponentType::Concept) {
                 member_refsets
@@ -664,7 +664,7 @@ impl SnapshotStoreBuilder {
         // structural pattern (spec/08). Built from each type's already-
         // filtered-to-active grouping keys, so this stays in sync with the
         // per-type indexes above by construction.
-        let mut refset_memberships: HashMap<SctId, HashSet<SctId>> = HashMap::new();
+        let mut refset_memberships: BTreeMap<SctId, Vec<SctId>> = BTreeMap::new();
         for &(refset_id, component_id) in simple_members
             .iter()
             .chain(association_members.keys())
@@ -688,7 +688,12 @@ impl SnapshotStoreBuilder {
             refset_memberships
                 .entry(refset_id)
                 .or_default()
-                .insert(component_id);
+                .push(component_id);
+        }
+        // Several rows, of one type or several, can name the same component.
+        for components in refset_memberships.values_mut() {
+            components.sort_unstable();
+            components.dedup();
         }
 
         let mut refsets_by_concept: HashMap<SctId, Vec<SctId>> = HashMap::new();
@@ -702,14 +707,11 @@ impl SnapshotStoreBuilder {
                 }
             }
         }
-        // Built by iterating a HashMap, so sorted before it is exposed
-        // (spec/09 rule 6).
-        for refsets in refsets_by_concept.values_mut() {
-            refsets.sort_unstable();
-            refsets.dedup();
-        }
+        let mut concept_ids: Vec<SctId> = self.concepts.keys().copied().collect();
+        concept_ids.sort_unstable();
 
         SnapshotStore {
+            concept_ids,
             member_rows,
             member_components,
             member_refsets,
@@ -775,13 +777,16 @@ pub struct SnapshotStore {
     member_rows: HashMap<(SctId, SctId), Vec<RefsetMemberCore>>,
     /// `member_rows`'s key set, grouped by refset id: every component
     /// with at least one row (active or inactive) in a refset, ascending.
-    member_components: HashMap<SctId, Vec<SctId>>,
+    member_components: BTreeMap<SctId, Vec<SctId>>,
     /// The reverse of `member_components`, restricted to Concept
     /// referenced components: every refset with at least one row (active
     /// or inactive) referencing this concept, ascending. See
     /// [`Self::member_refsets`].
-    member_refsets: HashMap<SctId, Vec<SctId>>,
+    member_refsets: BTreeMap<SctId, Vec<SctId>>,
     concepts: HashMap<SctId, Concept>,
+    /// The keys of `concepts`, ascending, so iterating them is
+    /// deterministic (spec/09 rule 6).
+    concept_ids: Vec<SctId>,
     descriptions: HashMap<SctId, Description>,
     relationships: HashMap<SctId, Relationship>,
     relationship_concrete_values: HashMap<SctId, RelationshipConcreteValue>,
@@ -799,7 +804,7 @@ pub struct SnapshotStore {
     /// Active refset memberships, any refset type: refsetId ->
     /// referencedComponentIds (spec/08: membership is refsetId +
     /// referencedComponentId + active, independent of refset pattern).
-    refset_memberships: HashMap<SctId, HashSet<SctId>>,
+    refset_memberships: BTreeMap<SctId, Vec<SctId>>,
     /// The reverse of `refset_memberships`, restricted to referenced
     /// components in the Concept partition: conceptId -> the refsets with
     /// an active member referencing it, ascending.
@@ -914,12 +919,16 @@ impl SnapshotStore {
         self.concepts.len()
     }
 
+    /// Every concept, in ascending id order (spec/09 rule 6).
     pub fn concepts(&self) -> impl Iterator<Item = &Concept> {
-        self.concepts.values()
+        self.concept_ids
+            .iter()
+            .filter_map(|id| self.concepts.get(id))
     }
 
+    /// The active concepts, in ascending id order (spec/09 rule 6).
     pub fn active_concepts(&self) -> impl Iterator<Item = &Concept> {
-        self.concepts.values().filter(|c| c.active)
+        self.concepts().filter(|c| c.active)
     }
 
     // -- Descriptions ------------------------------------------------------
@@ -1078,11 +1087,11 @@ impl SnapshotStore {
     pub fn is_member(&self, refset_id: SctId, component_id: SctId) -> bool {
         self.refset_memberships
             .get(&refset_id)
-            .is_some_and(|members| members.contains(&component_id))
+            .is_some_and(|members| members.binary_search(&component_id).is_ok())
     }
 
     /// All components with an active membership in `refset_id`, of any
-    /// refset type. Order is unspecified.
+    /// refset type, in ascending id order (spec/09 rule 6).
     pub fn refset_members(&self, refset_id: SctId) -> impl Iterator<Item = SctId> + '_ {
         self.refset_memberships
             .get(&refset_id)
@@ -1109,7 +1118,8 @@ impl SnapshotStore {
 
     /// Every distinct `refsetId` with at least one active membership row,
     /// of any refset type — i.e. every concept that is itself a refset
-    /// identifier with active content. Order is unspecified. This is
+    /// identifier with active content, in ascending id order (spec/09 rule
+    /// 6). This is
     /// `refset_memberships`'s key set, already unified across every
     /// refset type at `build()` time (spec/08 rule 4) — no separate index
     /// needed.
@@ -1118,8 +1128,8 @@ impl SnapshotStore {
     }
 
     /// Every distinct `refsetId` with at least one membership row — active
-    /// or inactive — of any refset type (spec/09 rule 4, spec/10 rule 18).
-    /// Order is unspecified. Unlike [`Self::refset_ids`], includes refsets
+    /// or inactive — of any refset type (spec/09 rule 4, spec/10 rule 18),
+    /// in ascending id order (spec/09 rule 6). Unlike [`Self::refset_ids`], includes refsets
     /// whose only retained members are inactive, which `^ * {{ M active =
     /// false }}` needs to surface.
     pub fn member_refset_ids(&self) -> impl Iterator<Item = SctId> + '_ {
@@ -1145,8 +1155,8 @@ impl SnapshotStore {
     }
 
     /// Every component with at least one member row — active or inactive
-    /// — in `refset_id`, across all eighteen refset types. Order is
-    /// unspecified.
+    /// — in `refset_id`, across all eighteen refset types, in ascending id
+    /// order (spec/09 rule 6).
     ///
     /// Unlike [`Self::refset_members`], includes components whose only
     /// membership in `refset_id` is inactive — the candidate set a
@@ -1177,8 +1187,8 @@ impl SnapshotStore {
     }
 
     /// Every concept with at least one refset member row — active or
-    /// inactive — referencing it, i.e. `member_refsets`'s key set. Order
-    /// is unspecified. Backs `^R * {{ M ... }}` (spec/10 rule 18): the
+    /// inactive — referencing it, i.e. `member_refsets`'s key set, in
+    /// ascending id order (spec/09 rule 6). Backs `^R * {{ M ... }}` (spec/10 rule 18): the
     /// wildcard operand has no single concept to look `member_refsets` up
     /// by, so this is what lets the evaluator enumerate every candidate
     /// instead.
@@ -1495,6 +1505,65 @@ mod tests {
             identifier_scheme_id: scheme,
             referenced_component_id: component,
         }
+    }
+
+    /// The whole-store iterators are fed from hash maps, so they are sorted
+    /// before they are exposed (spec/09 rule 6).
+    #[test]
+    fn whole_store_iterators_ascend_by_id() {
+        let ids: Vec<SctId> = (0..32)
+            .map(|n| SctId::compose(4000 + n, ComponentType::Concept, None).unwrap())
+            .collect();
+        let mut builder = SnapshotStore::builder();
+        for (n, &id) in ids.iter().enumerate().rev() {
+            builder.add_concept(concept(id, 20190731, n % 2 == 0));
+            builder.add_simple_member(SimpleRefsetMember {
+                core: core(
+                    MemberId::parse(&format!("80000000-0000-4000-8000-0000000001{n:02}")).unwrap(),
+                    20190731,
+                    true,
+                    id,
+                    id,
+                ),
+            });
+        }
+        let store = builder.build();
+        let active: Vec<SctId> = ids.iter().copied().step_by(2).collect();
+
+        assert_eq!(store.concepts().map(|c| c.id).collect::<Vec<_>>(), ids);
+        assert_eq!(
+            store.active_concepts().map(|c| c.id).collect::<Vec<_>>(),
+            active
+        );
+        assert_eq!(store.refset_ids().collect::<Vec<_>>(), ids);
+        assert_eq!(store.member_refset_ids().collect::<Vec<_>>(), ids);
+        assert_eq!(store.all_member_concepts().collect::<Vec<_>>(), ids);
+    }
+
+    /// Each refset's members ascend by id, once each, however many rows
+    /// name them (spec/09 rule 6).
+    #[test]
+    fn refset_members_ascend_by_id_without_repeats() {
+        let ids: Vec<SctId> = (0..32)
+            .map(|n| SctId::compose(5000 + n, ComponentType::Concept, None).unwrap())
+            .collect();
+        let mut builder = SnapshotStore::builder();
+        for (n, &id) in ids.iter().chain(&ids).rev().enumerate() {
+            builder.add_simple_member(SimpleRefsetMember {
+                core: core(
+                    MemberId::parse(&format!("80000000-0000-4000-8000-0000000002{n:02}")).unwrap(),
+                    20190731,
+                    true,
+                    ICD10_MAP,
+                    id,
+                ),
+            });
+        }
+        let store = builder.build();
+
+        assert_eq!(store.refset_members(ICD10_MAP).collect::<Vec<_>>(), ids);
+        assert!(ids.iter().all(|&id| store.is_member(ICD10_MAP, id)));
+        assert!(!store.is_member(ICD10_MAP, MI));
     }
 
     #[test]

@@ -24,8 +24,9 @@ combining SNOMED CT with other code systems is a hosting server's job, out
 of scope here (root `README.md`'s "where this fits" already draws this
 line — this crate stays a *toolchain* piece, not a *server*).
 
-**Single-system scope**: every function takes a `system: &str` and MUST
-reject anything other than `http://snomed.info/sct` — this crate has no
+**Single-system scope**: every operation MUST reject any system other than
+`http://snomed.info/sct`, taken as a `system: &str` argument, or for
+`$expand` from the base of the implicit value set URL — this crate has no
 concept of other terminologies to delegate to. A server fronting multiple
 code systems is expected to dispatch by `system` *before* calling in here.
 
@@ -46,7 +47,8 @@ code systems is expected to dispatch by `system` *before* calling in here.
   (`http://snomed.info/sct/900000000000207008/version/20240101?fhir_vs=...`).
   `parse_implicit_value_set` does **not** accept that form: it requires
   the base to be exactly the canonical system, and rejects anything else
-  with `FhirError::UnsupportedSystem` naming what it got. That is the
+  with `FhirError::UnsupportedSystem` naming what it got (text with no
+  scheme and no query names no system: `UnsupportedValueSet`). That is the
   single-system rule (rule 1) doing its job rather than a parsing gap —
   this crate has one store, loaded from one release, and honouring a
   version in the URL would mean either ignoring it (answering from the
@@ -154,7 +156,7 @@ Three consequences worth stating:
   grouping survives.
 - **A concept that lacks the attribute yields no entries, not an error.**
   Same "legitimate absence of data" convention as `display: None`. A
-  requested name that is neither a fixed property nor a valid SCTID is
+  requested name that is neither a fixed property nor a valid concept SCTID is
   still rejected with `FhirError::UnsupportedProperty` naming it
   (rule 4).
 - **IS-A needs no special case.** Asking for `116680003` returns the
@@ -174,7 +176,7 @@ the thinnest of the three, and the one implemented in this increment:
 
 | Condition | `outcome` |
 |---|---|
-| `code_a == code_b` (both exist) | `equivalent` |
+| `code_a == code_b` (both exist), or each subsumes the other (cyclic data) | `equivalent` |
 | `store.subsumes(code_a, code_b)` (and not equal) | `subsumes` |
 | `store.subsumes(code_b, code_a)` (and not equal) | `subsumed-by` |
 | neither | `not-subsumed` |

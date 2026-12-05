@@ -141,10 +141,17 @@ table above), `EquivalentClasses`, `ObjectIntersectionOf`,
 **Not yet implemented** — never silently treated as if it contributed no
 axioms without saying so; `classify` reports every skipped construct via
 `ClassificationReport::skipped`, one [`SkippedConstruct`] entry per
-occurrence. (The `SkippedConstruct` enum is shared with spec/14's
-`necessary_normal_form`, which adds a fourth variant —
-`UnmodeledAttributeShape` — that `classify` itself never emits; the
-three below are the complete set for classification proper.)
+occurrence. (A `DataHasValue` in an `EquivalentClasses` is reported once per
+direction. The `SkippedConstruct` enum is shared with spec/14:
+`UnmodeledAttributeShape`, `UnnumberableGroups`, and
+`GeneralInclusionAttribute` come only from `necessary_normal_form`. Besides
+the cases below, `classify` emits `EmptyRoleChain`, `EmptyIntersection`, and
+`ExcessiveNesting`, all only for hand-built axioms, per rule 1.)
+
+- **An empty `ObjectIntersectionOf`** (owl:Thing): reported as
+  `EmptyIntersection` when it is a premise, part of one, or a filler. A
+  premise that is only that is dropped; elsewhere it is an opaque atom. On
+  the right of `SubClassOf` it says nothing, so nothing is reported.
 
 - **`ReflexiveObjectProperty`**: EL can express reflexivity (it would
   seed `R(r) ∋ (X,X)` for every `X`, plus an extra completion rule), but

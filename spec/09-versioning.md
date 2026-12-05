@@ -127,10 +127,12 @@ Given any mix of Full, Snapshot, and Delta rows:
    iterating hash maps, whose order differs from run to run, so each index
    is sorted before it is exposed: component id sequences ascend by id
    (`descriptions_of`, `relationships_of`, `relationships_to`,
-   `relationship_concrete_values_of`, `parents`, `children`), and refset
-   member groups ascend by member UUID. Set-valued results
-   (`ancestors`/`descendants`/`refset_members`) are unordered by type;
-   callers that render them MUST sort.
+   `relationship_concrete_values_of`, `parents`, `children`), as do the
+   whole-store sequences (`concepts`, `active_concepts`, `refset_ids`,
+   `member_refset_ids`, `all_member_concepts`) and each refset's
+   components (`refset_members`, `member_components`). Refset member groups
+   ascend by member UUID. Set-valued results (`ancestors`/`descendants`)
+   are unordered by type; callers that render them MUST sort.
 
 ## Derived indexes
 

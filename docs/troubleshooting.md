@@ -194,10 +194,10 @@ concept-referencing refsets only.
 
 That should be impossible now, and it's worth reporting if you see it.
 Store query results are sorted before they're exposed (component ids
-ascending, refset members by member UUID), specifically so output is
+ascending, refset member rows by member UUID), specifically so output is
 byte-identical between runs — [`spec/09`](../spec/09-versioning.md)
 rules 5-6. The exception is genuinely *set*-valued results
-(`ancestors`, `descendants`, `refset_members`, ECL's `evaluate`): those
+(`ancestors`, `descendants`, ECL's `evaluate`): those
 are `HashSet`s by type, and callers that render them sort first — as
 `snomed-cli ecl` and `$expand` both do.
 

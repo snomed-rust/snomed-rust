@@ -34,7 +34,8 @@ Let `rows(id)` be all rows sharing a component id.
 
 - `Snapshot(id)` = the row in `rows(id)` with the greatest `effectiveTime`.
 - Applying rows in any order MUST converge: a store keeps a candidate row per
-  id and replaces it only when an incoming row's `effectiveTime` is greater.
+  id and replaces it only when an incoming row ranks higher: a greater
+  `effectiveTime`, with ties broken as in spec/09 rule 5.
 - Rows with equal `effectiveTime` and equal id are the same version; a
   well-formed release never contains two different rows with the same
   (id, effectiveTime). Parsers MAY treat a conflicting duplicate as an error.
@@ -77,7 +78,8 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
    match the requested type. Only after that MUST it treat two names as one
    file: aliases of one resolved file with the same content type and summary
    are loaded once, under the first such path. A skipped name MUST NOT hide a
-   loadable one.
+   loadable one. A link that cannot be resolved is not skipped: whatever its
+   name, it is an I/O error.
 3. A loader MUST skip-and-report any recognized file whose (content type,
    summary) combination it does not know how to load. It MUST error on a
    recognized, dispatched file that fails RF2 parsing (spec/01's format

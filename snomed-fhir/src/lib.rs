@@ -6,9 +6,9 @@
 //! (de)serializer, or a multi-terminology registry: it answers "what does
 //! this operation mean for SNOMED CT data this workspace already has",
 //! as plain Rust functions and structs. Wiring that into an actual FHIR
-//! request/response body is a hosting server's job. Every function takes a
-//! `system` argument and rejects anything other than [`SNOMED_CT_SYSTEM`]
-//! (spec/11 rule 1) — this crate has no concept of other terminologies to
+//! request/response body is a hosting server's job. Every operation rejects
+//! any system other than [`SNOMED_CT_SYSTEM`], from its `system` argument or,
+//! for `$expand`, the value set URL (spec/11 rule 1) — this crate has no concept of other terminologies to
 //! delegate to.
 //!
 //! All three operations spec/11-fhir.md scopes are implemented:

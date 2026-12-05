@@ -189,7 +189,9 @@ impl Normalizer {
     fn add_subclass_of(&mut self, sub: &ClassExpression, sup: &ClassExpression) {
         let conjuncts = self.normalize_conjuncts(sub);
         if conjuncts.is_empty() {
-            return; // sub contributed nothing classifiable (spec/13 scope)
+            // Only an empty intersection has no conjuncts (spec/13 scope).
+            self.tbox.skipped.push(SkippedConstruct::EmptyIntersection);
+            return;
         }
         self.emit_subsumption(&conjuncts, sup, 0);
     }
@@ -230,7 +232,11 @@ impl Normalizer {
                     .map(|op| self.normalize_concept_to_id(op, next_depth))
                     .collect();
                 match conjuncts.as_slice() {
-                    [] => self.fresh_concept(), // a hand-built empty intersection
+                    [] => {
+                        // A hand-built empty intersection: an opaque atom.
+                        self.tbox.skipped.push(SkippedConstruct::EmptyIntersection);
+                        self.fresh_concept()
+                    }
                     [single] => *single,
                     _ => {
                         let fresh = self.fresh_concept();

@@ -79,9 +79,15 @@ completion, and reflexivity is real but vanishingly rare in actual SNOMED
 CT content). `necessary_normal_form` extends the same enum with
 `SkippedConstruct::UnmodeledAttributeShape` for a stated attribute (role
 group or ungrouped) whose filler isn't a plain concept, and
-`SkippedConstruct::EmptyRoleChain` covers the one shape `snomed-owl`'s
-parser can't produce but a hand-built `Axiom` can: an
-`ObjectPropertyChain` with no operands. (A *one*-operand chain isn't
+`SkippedConstruct::EmptyRoleChain` and `SkippedConstruct::EmptyIntersection`
+cover shapes `snomed-owl`'s parser can't produce but a hand-built `Axiom`
+can: an `ObjectPropertyChain` or `ObjectIntersectionOf` with no operands.
+
+One gap matters when reading normal forms. An attribute that follows only
+from a compound premise (such as `B ⊓ C ⊑ ∃r.D`) takes part in
+classification, but is **not** emitted for the concepts it applies to. It is
+reported as `SkippedConstruct::GeneralInclusionAttribute`, so check for that
+before treating a normal form as complete. (A *one*-operand chain isn't
 skipped — it means exactly `r ⊑ target`, and is classified as such.
 No `Axiom` value panics this crate; see spec/13 rule 1.)
 

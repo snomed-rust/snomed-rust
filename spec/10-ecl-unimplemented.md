@@ -7,17 +7,14 @@ one that governs this list); nothing here is normative on its own.
 Tracked in `tasks.md`. None of these produce a silently *wrong* result —
 every one is rejected. Recognizable fixed-shape constructs get a
 feature-naming `EclError::NotYetImplemented`; an unknown future member
-field and the documented keyword-colliding alternate-identifier aliases
-still fall through to generic lexer/parser errors (rule 9).
+field still falls through to generic lexer/parser errors (rule 9).
 
 Rejected with a named `EclError::NotYetImplemented`:
 
 - `A#B` alternate identifiers — detected at the lexer by an alpha run
   (extended through trailing digits/dashes, per
-  `altIdentifierSchemeAlias`) followed by `#`. An alias spelled exactly
-  like a keyword (`R#...`, `C#...`) matches the keyword table first and
-  fails generically instead — an accepted tradeoff of lexing filter
-  keywords unconditionally (`agents/ecl-engineer.md`). RF2 Identifier-file
+  `altIdentifierSchemeAlias`) followed by `#`, before the keyword table, so
+  `R#...` is named too. RF2 Identifier-file
   parsing, snapshot/history retention, and lookup by
   `(identifierSchemeId, alternateIdentifier)` are implemented; what remains
   is the ECL-only policy mapping textual `altIdentifierSchemeAlias` values
@@ -57,8 +54,7 @@ fixed known shape:
   `^` and `^R`. `refsetFieldName` is `1*alpha` in the official grammar
   (confirmed against the ABNF, not a fixed keyword list), so any bare
   word lexes as `TokenKind::Word` and falls to the parser's generic
-  `UnexpectedKeyword`/`UnexpectedToken` — the same bucket a `{{ D }}`
-  language code lexes into when it isn't one this crate recognizes.
+  `UnexpectedKeyword`/`UnexpectedToken`.
   `memberFieldFilter` is itself not one grammar shape but five, chosen by
   the named column's own semantic type (confirmed against the ABNF, not
   assumed): `expressionComparisonOperator ws subExpressionConstraint` (a
@@ -293,5 +289,4 @@ fixed known shape:
   retention now backs every future `memberFieldFilter` column on those
   types too — each future column is a parser/eval increment only
   (plus, per column, confirming which of the five grammar shapes it
-  actually uses, and — if numeric — using `numeric_matches`, not
-  `numeric_matches`), not a further store decision.
+  actually uses, and — if numeric — using `numeric_matches`), not a further store decision.

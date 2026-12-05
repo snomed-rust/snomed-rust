@@ -12,8 +12,8 @@ Official sources:
   (SNOMED International's own RF2 ↔ OWL conversion/classification
   reference implementation) — the authoritative source for *which*
   constructs are actually used, found nowhere in docs.snomed.org's prose.
-  Every example axiom string in this spec and in `snomed-owl`'s tests is
-  copied verbatim from this repository's `src/test/resources/*` RF2
+  Example axioms in this spec, and the realistic ones in `snomed-owl`'s
+  tests (some with identifiers substituted), come from this repository's `src/test/resources/*` RF2
   fixtures and `AxiomRelationshipConversionServiceTest.java` — real,
   released-shape SNOMED CT content, not invented syntax. Fetched via `gh
   api repos/IHTSDO/snomed-owl-toolkit/contents/<path>` (its README is

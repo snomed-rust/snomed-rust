@@ -46,7 +46,7 @@ Three kinds of redundancy get eliminated:
    the more general statement) and gets dropped.
 3. **Property-chain redundancy** (the reference implementation's Rule 2):
    given a chain `t ∘ s ⊑ r`, an attribute `∃r.C` is redundant when the
-   concept also has `∃u.D` in the same group with `u ⊑ t`, and `D` reaches
+   concept also has `∃u.D` (in any group, on the whole-run pass) with `u ⊑ t`, and `D` reaches
    `C` by following `s`. Worked example: with
    `findingSite ∘ partOf ⊑ findingSite`, a concept stating both
    `findingSite = Hand` and `findingSite = Upper limb` needs only the
@@ -131,7 +131,8 @@ file; these are steps):
    (`Classification::subsumers(C)` excluding concepts equivalent to `C`),
    keep only the parents `P` for which no other strict entailed supertype
    `Q` of `C` has `Q ⊑ P` — i.e. drop any parent implied by a more
-   specific one already in the set.
+   specific one already in the set (mutually equivalent parents keep one,
+   per rule 5).
 2. **Attribute groups**: recursively (memoized) combine `C`'s equivalence
    class's own stated attribute groups (extracted directly from the axioms
    that name any member of the class as their subject — see "Stated
@@ -265,7 +266,7 @@ normalization) and classify each:
 
 6. Property-chain redundancy (rule 3 above) MUST fire on **reachability**,
    never on a chain's mere existence: `∃r.C` is redundant only when some
-   `∃u.D` in the same group actually reaches `C` from `D` by following
+   `∃u.D` among the attributes compared actually reaches `C` from `D` by following
    the chain's destination property. Over-elimination would drop an
    attribute the axioms do not entail, the one direction of error this
    document is arranged to avoid — the test suite pins it with a negative

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Push snomed-rust.github.io/ to the `github-pages` remote via git subtree,
+# Push snomed-rust.github.io/ to the `pages` remote via git subtree,
 # per spec/monorepo-github-pages/index.md. `make github-pages` (see the
 # Makefile) delegates here rather than inlining the command, so it can be
 # run and read standalone like any other bin/ script.
@@ -9,11 +9,12 @@
 # `make publish` day to day (dirty-tree guard, `--force-with-lease`); this
 # script is the direct command for when that's what you actually want.
 #
-# Requires a `github-pages` remote pointing at the deployed pages repo:
-#   git remote add github-pages git@github.com:snomed-rust/snomed-rust.github.io.git
+# Requires a `pages` remote (the Makefile's PAGES_REMOTE) pointing at the
+# deployed pages repo:
+#   git remote add pages git@github.com:snomed-rust/snomed-rust.github.io.git
 #
 # Run from the workspace root: bin/make-github-pages
 
 set -eu
 
-git subtree push --prefix=snomed-rust.github.io github-pages main
+git subtree push --prefix=snomed-rust.github.io pages main

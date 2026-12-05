@@ -1352,6 +1352,34 @@ fn export_reports_a_destination_it_cannot_write() {
 
 #[cfg(unix)]
 #[test]
+fn export_writes_through_a_link_whose_target_does_not_exist_yet() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new("export-dangling-link");
+    write(tmp.path(), CONCEPT_FILE, ONE_CONCEPT);
+    let input = tmp.path().join(CONCEPT_FILE);
+    fs::create_dir(tmp.path().join("sub")).unwrap();
+    // A chain: a relative link to another link, which names a new file.
+    let outer = tmp.path().join("outer.ndjson");
+    let inner = tmp.path().join("sub").join("inner.ndjson");
+    symlink("sub/inner.ndjson", &outer).unwrap();
+    symlink("real.ndjson", &inner).unwrap();
+
+    export(&input, &outer).unwrap();
+    for link in [&outer, &inner] {
+        assert!(fs::symlink_metadata(link).unwrap().is_symlink(), "{link:?}");
+    }
+    let real = tmp.path().join("sub").join("real.ndjson");
+    assert!(fs::read_to_string(real).unwrap().contains("138875005"));
+
+    let cycle = tmp.path().join("cycle.ndjson");
+    symlink("cycle.ndjson", &cycle).unwrap();
+    assert!(export(&input, &cycle).is_err());
+    assert!(fs::symlink_metadata(&cycle).unwrap().is_symlink());
+}
+
+#[cfg(unix)]
+#[test]
 fn export_keeps_a_destination_link_its_permissions_and_devices() {
     use std::os::unix::fs::PermissionsExt;
 

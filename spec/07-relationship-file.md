@@ -37,7 +37,7 @@ Identical to Relationship/StatedRelationship except column 6:
 
 - A decimal number: prefixed with `#`, e.g. `#500`, `#12.5`, `#-3`. The
   digits after `#` MUST form a valid decimal literal (optional leading `-`,
-  digits, at most one `.`).
+  digits, at most one `.` with a digit on both sides).
 - A string: wrapped in double quotes, e.g. `"250mg"`. The value is everything
   between the first and last `"` character.
 - Used for concrete domains — e.g. numeric drug strengths that don't warrant

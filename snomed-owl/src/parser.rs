@@ -14,13 +14,23 @@ const MAX_NESTING_DEPTH: usize = 100;
 
 /// Parses a single OWL axiom from an `owlExpression` column value.
 pub fn parse(input: &str) -> Result<Axiom, OwlError> {
-    let tokens = tokenize(input)?;
+    let (tokens, lex_error) = tokenize(input);
     let mut p = Parser {
         tokens,
         pos: 0,
         depth: 0,
     };
-    let axiom = p.parse_axiom()?;
+    let parsed = p.parse_axiom();
+    if let Some(error) = lex_error {
+        // The tokens stop at the lexical error, so an unknown keyword the
+        // parser met came before it, and is the better report (spec/12
+        // rule 3).
+        return Err(match parsed {
+            Err(unknown @ OwlError::UnknownKeyword { .. }) => unknown,
+            _ => error,
+        });
+    }
+    let axiom = parsed?;
     if let Some(tok) = p.tokens.get(p.pos) {
         return Err(OwlError::TrailingInput { pos: tok.pos });
     }
@@ -813,5 +823,40 @@ mod tests {
                 keyword: "Foo".to_string(),
             }
         );
+    }
+    /// spec/12 rule 3: the keyword is named even when its operands hold
+    /// characters this subset cannot tokenize.
+    #[test]
+    fn an_unknown_keyword_is_named_before_any_later_lexical_error() {
+        for (input, expected) in [
+            (
+                "SubClassOf(:404684003 ObjectMinCardinality(1 :363698007))",
+                "ObjectMinCardinality",
+            ),
+            (
+                "AnnotationAssertion(<http://example.test/p> :404684003 \"x\"@en)",
+                "AnnotationAssertion",
+            ),
+        ] {
+            assert!(
+                matches!(
+                    &parse(input),
+                    Err(OwlError::UnknownKeyword { keyword, .. }) if keyword == expected
+                ),
+                "{input}: {:?}",
+                parse(input)
+            );
+        }
+        // With no unknown keyword first, the lexical error is still reported,
+        // even after a complete axiom.
+        for input in [
+            "SubClassOf(:404684003 1)",
+            "ReflexiveObjectProperty(:404684003) 1",
+        ] {
+            assert!(
+                matches!(parse(input), Err(OwlError::UnexpectedChar { ch: '1', .. })),
+                "{input}"
+            );
+        }
     }
 }

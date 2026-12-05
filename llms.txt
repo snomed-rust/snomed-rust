@@ -76,6 +76,7 @@ The project homepage serves website-appropriate versions of this file at
 - [COMPARISONS.md](COMPARISONS.md): how this compares to Snowstorm, hermes, and the rest — and what it doesn't do
 - [BENCHMARKS.md](BENCHMARKS.md): measured performance, methodology
 - [docs/troubleshooting.md](docs/troubleshooting.md): common errors and questions, answered
+- [docs/cryptography.md](docs/cryptography.md): where cryptography is used around this project, and its post-quantum status
 - [CONTRIBUTING.md](CONTRIBUTING.md): how to help, and what would help most
 - [SECURITY.md](SECURITY.md): how to report a vulnerability
 - [MAINTAINERS.md](MAINTAINERS.md): who maintains this, and what happens if they stop

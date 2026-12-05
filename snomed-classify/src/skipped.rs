@@ -26,6 +26,11 @@ pub enum SkippedConstruct {
     /// it would have implied. `snomed-owl`'s parser rejects this shape;
     /// only a hand-built [`snomed_owl::Axiom`] can produce it.
     EmptyRoleChain(SctId),
+    /// A hand-built `ObjectIntersectionOf` with no operands, as (part of) a
+    /// premise or as a filler. It means owl:Thing, which is not modeled, so
+    /// subsumptions that depend on it are missing. `snomed-owl`'s parser
+    /// rejects this shape.
+    EmptyIntersection,
     /// A stated axiom shape `necessary_normal_form` couldn't turn into a
     /// `(type, value)` attribute pair — e.g. a role group or ungrouped
     /// existential whose filler isn't a plain concept (spec/14). `concept`
@@ -66,6 +71,12 @@ impl fmt::Display for SkippedConstruct {
                 write!(
                     f,
                     "an empty ObjectPropertyChain under :{target} implies nothing and was dropped"
+                )
+            }
+            SkippedConstruct::EmptyIntersection => {
+                write!(
+                    f,
+                    "an empty ObjectIntersectionOf (owl:Thing) is not modeled"
                 )
             }
             SkippedConstruct::UnnumberableGroups { concept } => {
@@ -119,6 +130,9 @@ mod tests {
             assert!(message.contains(&id.to_string()));
             assert!(!message.is_empty());
         }
+        assert!(SkippedConstruct::EmptyIntersection
+            .to_string()
+            .contains("owl:Thing"));
         assert!(SkippedConstruct::ExcessiveNesting { limit: 100 }
             .to_string()
             .contains("100"));

@@ -13,7 +13,7 @@ file/record types.
    (camelCase); `parse_fields` may index `fields` directly — the reader
    guarantees the count.
 4. Use the helpers in `record.rs` (`parse_sctid`, `parse_active`,
-   `parse_uuid`, …) so error messages stay uniform. Columns that may be empty
+   `parse_member_id`, …) so error messages stay uniform. Columns that may be empty
    (e.g. ExtendedMap `mapRule`) take `f[i].to_string()` — document that in
    the struct.
 5. Refset types embed `RefsetMemberCore` as `core` and build headers with the

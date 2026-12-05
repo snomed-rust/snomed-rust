@@ -154,10 +154,11 @@ the 3 December audit, and the export rewrite (M13) left finding 2.
       release's longest row.
 - [ ] **Maintainer: review `AI_STATEMENT.md` (§13).** It is due at each minor
       release; Annex A ends at 1.4.0, 2026-09-02.
-- [ ] **Low: one name for the Pages remote.** `Makefile` uses `pages` and
-      `bin/make-github-pages` uses `github-pages`. The sibling checkout
-      `../snomed-rust.github.io` last committed 2026-11-17; update or remove it.
-      Do both with the site publishing decision above.
+- [x] **Low: one name for the Pages remote.** 2026-12-05: `pages`, in both
+      `Makefile` and `bin/make-github-pages`.
+- [ ] **Maintainer: the sibling checkout `../snomed-rust.github.io`** last
+      committed 2026-11-17; update or remove it with the site publishing
+      decision below.
 
 ### Post-quantum cryptography (2026-12-04)
 
@@ -191,8 +192,20 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
       whose sibling was just published; the maintainer approved
       `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` for these publish
       commands.
-- [ ] Full documentation pass: only what 0.58.0 touched was updated; specs,
-      tutorial, guides, `llms.txt`, and `llms.json` were not re-audited.
+- [x] Documentation pass, mechanical part (2026-12-05): code names and paths
+      in 112 documents, tutorial output, `rust` blocks, counts and versions,
+      `llms.txt`/`llms.json`.
+- [x] Documentation pass, rest (2026-12-05): spec prose checked against the
+      code. Stale text fixed; an OWL unknown keyword hidden by a lexical error
+      and an export that replaced a dangling link fixed.
+- [x] **Low: `classify` dropped an empty-intersection left side unreported.**
+      (2026-12-05: `SkippedConstruct::EmptyIntersection`, also for fillers.)
+- [x] **Low: unordered store iterators.** (2026-12-05: the five whole-store
+      iterators and `refset_members` now ascend by id.)
+- [ ] **Low, check on real data:** whether `classify`/`nnf` report OWL
+      Ontology refset rows as parse failures (they parse every OWL member).
+- [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
+      its `<pre>`. Reproduced 2026-12-05; maintainer to file the drafted issue.
 - [ ] Decide how to publish the site next time: the Pages repository history
       has diverged from the subtree split, so `make publish` would force-push.
       On 2026-12-03 a normal commit with the split's tree was pushed instead.
@@ -201,8 +214,6 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
       removed.)
 - [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
       under heavy load, so its numbers were not recorded).
-- [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
-      its `<pre>`; the site uses a plain `<pre>` meanwhile.
 
 ### High-priority audit fixes (2026-11-30)
 

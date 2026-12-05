@@ -31,7 +31,7 @@ use std::error::Error;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -860,6 +860,21 @@ fn reject_input_as_output<'a>(
     }
 }
 
+/// Where a file that does not exist yet should be created: `destination`, or,
+/// if that is a symbolic link, the path the chain of links ends at.
+fn resolve_new_target(destination: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    let mut target = destination.to_path_buf();
+    // The usual platform limit on links followed in one path.
+    for _ in 0..40 {
+        let Ok(next) = fs::read_link(&target) else {
+            return Ok(target);
+        };
+        // An absolute `next` replaces the whole path.
+        target = target.with_file_name(next);
+    }
+    Err(format!("{}: too many symbolic links", destination.display()).into())
+}
+
 /// Publishes one output file only when all of it has been written
 /// (spec/02-release-types.md, "Exporting"): writes a temporary file beside
 /// the destination, then renames it into place. A destination that exists and
@@ -881,7 +896,7 @@ fn write_replacing(
             .write(true)
             .open(destination)
             .and_then(|_| fs::canonicalize(destination))?,
-        None => destination.to_path_buf(),
+        None => resolve_new_target(destination)?,
     };
     let temporary = target.with_file_name(format!(
         ".snomed-export-{}-{}.tmp",

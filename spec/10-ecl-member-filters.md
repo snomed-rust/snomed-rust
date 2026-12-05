@@ -11,8 +11,8 @@ are documented in [10-ecl-filters.md](10-ecl-filters.md).
 ## Member filter constraint (`{{ M ... }}`)
 
 `^ refsets {{ M memberFilter (, memberFilter)* }}` restricts `refsets`'s
-referenced components to those with at least one member row — active or
-inactive — satisfying every filter in the block; `^R concepts {{ M
+referenced components to those with at least one member row (active only,
+unless the block filters on `active`: rule 2) satisfying every filter in the block; `^R concepts {{ M
 memberFilter (, memberFilter)* }}` restricts `^R concepts`'s result
 refsets the same way, against the row that connects each candidate
 refset to `concepts`. Unlike `{{ C }}`/`{{ D }}`, it attaches only
@@ -73,9 +73,9 @@ named column's own semantic type (confirmed against the official ABNF,
 subExpressionConstraint` (a concept reference), `numericComparisonOperator
 ws "#" numericValue`, `stringComparisonOperator ws (typedSearchTerm |
 typedSearchTermSet)`, `booleanComparisonOperator ws booleanValue`, or
-`timeComparisonOperator ws (timeValue | timeValueSet)`. Thirty-seven
+`timeComparisonOperator ws (timeValue | timeValueSet)`. Thirty-eight field
 kinds are
-implemented, spanning all five shapes (string has seventeen,
+implemented, spanning all five shapes (string has eighteen,
 concept reference has twelve, numeric has five, boolean has one, time
 has two):
 

@@ -148,7 +148,7 @@ thing that will.
    descent structure (`parse_expression_constraint` →
    `parse_sub_expression_constraint` → …).
 5. Add the evaluation rule to `eval.rs`, implemented in terms of
-   `SnapshotStore`'s existing query primitives — never a fresh traversal
+   `SnapshotStore`'s existing query primitives (for a set of seeds, a closure over `parents`/`children`)
    (mirrors `agents/store-engineer.md`'s invariant 2 about hierarchy
    staying in one place).
 6. Move the construct out of `spec/10-ecl-unimplemented.md`'s list into the

@@ -109,7 +109,7 @@ Every crate README shows that crate in isolation. This is the thing none
 of them show individually: loading a release, querying it with ECL,
 classifying its stated OWL content, and answering a FHIR `$expand` over
 the result — one continuous pipeline. (Illustrative — assumes an unzipped
-RF2 release directory at `release_dir`; not a compiled doctest, since it
+RF2 release directory at `./release/Snapshot`; not a compiled doctest, since it
 needs real release data this repository can't ship, per the license
 note in the root [`README.md`](README.md).)
 

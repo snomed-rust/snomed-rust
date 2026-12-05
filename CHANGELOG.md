@@ -13,6 +13,16 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+- OWL: an unsupported construct is named (`UnknownKeyword`) even when its
+  operands would not tokenize, instead of `UnexpectedChar`.
+- CLI: `export` to a link whose target does not exist creates the target and
+  keeps the link, instead of replacing the link.
+- Store: `concepts`, `active_concepts`, `refset_ids`, `refset_members`,
+  `member_refset_ids`, and `all_member_concepts` now ascend by id. Their order
+  used to change from run to run.
+- Classification: a hand-built empty `ObjectIntersectionOf` is reported (new
+  `SkippedConstruct::EmptyIntersection`) instead of being silently ignored.
+
 **Needs a minor release, not a patch: ECL `!=` returns different results.**
 
 - **Breaking: attribute `!=` now follows official ECL.** It tests each row, and

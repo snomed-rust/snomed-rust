@@ -117,6 +117,8 @@ Implemented filter kinds:
 | `dialectIdFilter` | `dialectId (=\|!=) sctid [acceptabilitySet]` | active membership of that Language reference set (spec/08), optionally narrowed to `(preferred)` / `(acceptable)` |
 | `dialectAliasFilter` | `dialect (=\|!=) alias [acceptabilitySet]` | the same membership test after case-insensitive Appendix C alias resolution |
 | `activeFilter` | `active (=\|!=) (true\|false\|*)` | the description's own `active` column |
+| `moduleFilter` | `moduleId` with a subexpression or concept-reference set | the description's `moduleId` |
+| `effectiveTimeFilter` | `effectiveTime` with a comparison and date(s) | the description's `effectiveTime` |
 
 Three rules this section fixes, each a judgment call the official sources
 leave open or state only implicitly:
