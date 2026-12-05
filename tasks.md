@@ -215,6 +215,10 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
 - [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
       under heavy load, so its numbers were not recorded).
 
+### Release 0.59.0 (2026-12-05)
+
+- [x] Version, changelog, news and support table.
+
 ### High-priority audit fixes (2026-11-30)
 
 - [x] **`snomed-classify` NNF equivalence-class parents, Rule 2 soundness, intra-group reduction, and Pass 2 determinism.**

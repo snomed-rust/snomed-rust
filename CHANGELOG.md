@@ -13,33 +13,44 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
-- OWL: an unsupported construct is named (`UnknownKeyword`) even when its
-  operands would not tokenize, instead of `UnexpectedChar`.
-- CLI: `export` to a link whose target does not exist creates the target and
-  keeps the link, instead of replacing the link.
-- Store: `concepts`, `active_concepts`, `refset_ids`, `refset_members`,
-  `member_refset_ids`, and `all_member_concepts` now ascend by id. Their order
-  used to change from run to run.
-- Classification: a hand-built empty `ObjectIntersectionOf` is reported (new
-  `SkippedConstruct::EmptyIntersection`) instead of being silently ignored.
+## [0.59.0] — 2026-12-05
 
-**Needs a minor release, not a patch: ECL `!=` returns different results.**
+**Behavior changes, some breaking.** ECL `!=` returns different results, some
+queries that were accepted are now rejected, and several sequences now come
+back in a fixed order.
 
-- **Breaking: attribute `!=` now follows official ECL.** It tests each row, and
-  cardinality counts the rows that pass. Before, it negated the whole check.
+### Changed
+
+- **Breaking: ECL attribute `!=` now follows official ECL.** It tests each row,
+  and cardinality counts the rows that pass. Before, it negated the whole check.
   `a != V` now means "some value of `a` is outside `V`"; it used to mean "no
   value of `a` is in `V`". **To keep the old result, write `[0..0] a = V`.**
   `[0..0] a != V` now means "every value of `a`, if any, is in `V`". This
   applies to concept, number and string comparisons, with `R` and inside
   `{ }`. No error is raised, so review saved queries that use `!=`.
-
-### Changed
-
-- Tooling: `make test-coverage` uses `cargo-llvm-cov` instead of `cargo-tarpaulin`.
+- ECL: the `text` of a `wild:` `SearchTerm` now keeps its escapes.
+- Store: `concepts`, `active_concepts`, `refset_ids`, `refset_members`,
+  `member_refset_ids`, and `all_member_concepts` now ascend by id. Their order
+  used to change from run to run.
+- Tooling: `make test-coverage` uses `cargo-llvm-cov` instead of
+  `cargo-tarpaulin`.
 - Tooling: the exact coverage gate fails when the report has no branch records.
+
+### Added
+
+- `SkippedConstruct::GeneralInclusionAttribute` and
+  `SkippedConstruct::EmptyIntersection`.
+- `Rf2Error::LineTooLong`.
+- An inventory of cryptography use (`docs/cryptography.md`).
 
 ### Fixed
 
+- OWL: an unsupported construct is named (`UnknownKeyword`) even when its
+  operands would not tokenize, instead of `UnexpectedChar`.
+- CLI: `export` to a link whose target does not exist creates the target and
+  keeps the link, instead of replacing the link.
+- Classification: a hand-built empty `ObjectIntersectionOf` is reported instead
+  of being silently ignored.
 - ECL: on a partial release, `< id` and `< (id)` now agree, as do `< *` and
   `< (*)`. **Results change** there: a hierarchy operator on a concept with
   no row matches nothing.
