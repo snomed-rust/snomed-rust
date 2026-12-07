@@ -91,6 +91,17 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
 
 ## Next up
 
+### Code audit, 7 December 2026
+
+- [x] Reviewed 0.59.0 and recorded six findings with evidence and recommended
+      regression checks in the [audit report](docs/audits/codex/2026-12-07.md).
+- [ ] Protect every release view during directory export and detect output
+      links that share a publication path (findings 1 and 3).
+- [ ] Preserve a role-group restriction when property chains imply one
+      another cyclically, and correct the redundancy overview (findings 2 and 6).
+- [ ] Distinguish unknown module versions during validation (finding 4) and
+      enforce the separator between typed ECL search terms (finding 5).
+
 ### Code audit, 3 December 2026 (open)
 
 A Codex audit of `2102319` (0.58.0). The report was assessed on 2026-12-04, turned
