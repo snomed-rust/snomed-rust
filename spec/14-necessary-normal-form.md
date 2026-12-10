@@ -39,11 +39,11 @@ Three kinds of redundancy get eliminated:
    parent is redundant — `B` already implies it transitively. Only the
    most specific (*proximal*) entailed parents survive.
 2. **Attribute redundancy**: if a concept has (directly stated, or
-   inherited from an ancestor) an attribute `∃r.C` and also `∃s.D` where
+   inherited from an ancestor) both `∃s.D` and `∃r.C` where
    `s ⊑ r` (role hierarchy, spec/12) and `D ⊑ C` (concept subsumption),
-   the second is implied by the first (monotonicity of existential
-   restrictions: a more specific role with a more specific filler entails
-   the more general statement) and gets dropped.
+   the more specific restriction `∃s.D` implies the more general
+   restriction `∃r.C` (monotonicity of existential restrictions), so `∃r.C`
+   is redundant and gets dropped while `∃s.D` survives.
 3. **Property-chain redundancy** (the reference implementation's Rule 2):
    given a chain `t ∘ s ⊑ r`, an attribute `∃r.C` is redundant when the
    concept also has `∃u.D` (in any group, on the whole-run pass) with `u ⊑ t`, and `D` reaches
@@ -158,11 +158,18 @@ minus the parts out of scope below):
   pool as real numbered groups; nothing in either the OWL toolkit's docs
   or the official ECL/model guides suggests group 0 gets special
   treatment here, and the reference implementation treats it uniformly),
-  a group surviving must not be redundant with respect to any other
-  surviving group, in either direction. A tie (each redundant against the
-  other, as with equivalent fillers) keeps an own-stated group over an
-  inherited one, as the reference's `GroupSet.add` does; within either,
-  it keeps the smallest attribute tuples. Axiom order MUST NOT matter.
+  Across the whole set of a concept's groups (grouped *and* ungrouped —
+  an ungrouped attribute is modeled as its own singleton group, per the
+  Java reference's `toZeroGroups`, and competes in the *same* redundancy
+  pool as real numbered groups; nothing in either the OWL toolkit's docs
+  or the official ECL/model guides suggests group 0 gets special
+  treatment here, and the reference implementation treats it uniformly),
+  redundancy elimination closes implication transitively across the
+  compared groups (and within each group's fragments) and keeps one
+  deterministic representative from each cycle of implications that has no
+  strictly stronger surviving witness: an own-stated group beats an
+  inherited one, and within each tier the smallest attribute tuples win.
+  Axiom order MUST NOT matter.
 - Group numbers: every surviving group that originated as `relationshipGroup 0`
   in its *own* concept's stated axioms (traced through inheritance, not
   recomputed) stays numbered `0`; every other surviving group gets a
@@ -271,3 +278,7 @@ normalization) and classify each:
    attribute the axioms do not entail, the one direction of error this
    document is arranged to avoid — the test suite pins it with a negative
    case (two sibling fillers, neither part of the other, both surviving).
+   When property-chain or inclusion implications form a cycle among
+   fragments or groups with no strictly stronger witness, redundancy
+   elimination MUST retain one deterministic representative rather than
+   eliminating the whole cycle or role group.

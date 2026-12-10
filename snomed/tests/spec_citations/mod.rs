@@ -43,9 +43,15 @@ fn markdown_and_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
         let path = entry.path();
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        // Skip build output, frontend dependencies, and the verbatim archives,
-        // whose citations were correct when written and are history now.
-        if name == "target" || name == ".git" || name == "node_modules" || name.contains("archive")
+        // Skip build output, frontend dependencies, generated fuzz output,
+        // and verbatim archives, whose citations were correct when written
+        // and are history now.
+        if name == "target"
+            || name == ".git"
+            || name == "node_modules"
+            || name.contains("archive")
+            || (dir.file_name().and_then(|n| n.to_str()) == Some("fuzz")
+                && (name == "corpus" || name == "artifacts"))
         {
             continue;
         }
@@ -194,4 +200,29 @@ fn bare_spec_07_means_the_relationship_file() {
         Some("07-identifier-file.md")
     );
     assert_eq!(resolve("10", &specs), Some("10-ecl.md"));
+}
+
+#[test]
+fn citation_walker_skips_generated_fuzz_corpora_and_artifacts() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = std::env::temp_dir().join(format!(
+        "snomed-spec-citations-{}-{nanos}",
+        std::process::id()
+    ));
+    let corpus_file = root.join("fuzz/corpus/ecl_parse/seed.rs");
+    let artifact_file = root.join("fuzz/artifacts/ecl_parse/crash.md");
+    let target_file = root.join("fuzz/fuzz_targets/target.rs");
+    for file in [&corpus_file, &artifact_file, &target_file] {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "").unwrap();
+    }
+
+    let mut found = Vec::new();
+    markdown_and_rust_files(&root, &mut found);
+    let _ = fs::remove_dir_all(&root);
+
+    assert_eq!(found, vec![target_file]);
 }

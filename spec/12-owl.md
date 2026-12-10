@@ -134,9 +134,11 @@ Also out of scope, not merely unimplemented:
 - **Classification / reasoning.** Turning axioms into an inferred
   hierarchy needs a DL reasoner; this crate stops at parsing. See
   `snomed-classify` (spec/13) for the reasoning half.
-- **The OWL Ontology reference set** (header/prefix/ontology-IRI
-  declarations, a separate, singular-per-module refset from the OWL
-  Expression member rows this crate parses) — not read at all.
+- **The OWL Ontology reference set** (`762103008`, carrying `Prefix(...)` and
+  `Ontology(...)` header/prefix/ontology-IRI declarations in the same
+  `sct2_sRefset_OWLExpression` file pattern as `733073007 |OWL axiom reference set|`)
+  — not parsed as axioms; callers iterating `all_owl_expression_members()` for
+  classification skip `refsetId == 762103008` (`constants::OWL_ONTOLOGY_REFSET`).
 - **String literal escape sequences.** `stringLiteral`'s content is taken
   verbatim between the quotes with no backslash-escape processing.
   SNOMED CT's concrete values in practice are plain numbers or simple

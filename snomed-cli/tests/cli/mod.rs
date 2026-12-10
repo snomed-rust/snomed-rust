@@ -968,6 +968,30 @@ fn nnf_reports_parse_failures_without_aborting() {
 }
 
 #[test]
+fn classify_and_nnf_skip_owl_ontology_header_rows() {
+    let tmp = TempDir::new("owl-ontology-refset");
+    write_synthetic_release(tmp.path());
+    write(
+        tmp.path(),
+        "Snapshot/Refset/OWL/der2_sRefset_OWLExpressionSnapshot_INT_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression\n\
+         80000000-0000-4000-8000-000000000061\t20190731\t1\t900000000000207008\t762103008\t900000000000207008\tPrefix(:=<http://snomed.info/id/>)\n\
+         80000000-0000-4000-8000-000000000062\t20190731\t1\t900000000000207008\t762103008\t900000000000207008\tOntology(<http://snomed.info/sct/900000000000207008>)\n\
+         80000000-0000-4000-8000-000000000063\t20190731\t1\t900000000000207008\t733073007\t22298006\tSubClassOf(:22298006 :64572001)\n",
+    );
+    let dir = tmp.path().to_str().unwrap().to_string();
+
+    for cmd in ["classify", "nnf"] {
+        let out = snomed_cli::run(&[cmd.into(), dir.clone(), "22298006".into()]).unwrap();
+        assert!(
+            out.contains("OWL axioms: 1 parsed, 0 failed to parse"),
+            "{cmd}: {out}"
+        );
+        assert!(out.contains("64572001  Disease (disorder)"), "{cmd}: {out}");
+    }
+}
+
+#[test]
 fn validate_reports_a_clean_release() {
     let tmp = TempDir::new("validate-clean");
     write_synthetic_release(tmp.path());
@@ -1226,6 +1250,113 @@ fn validate_reports_an_unsatisfied_module_dependency() {
 }
 
 #[test]
+fn validate_distinguishes_unverified_and_declared_module_versions() {
+    let tmp = TempDir::new("validate-module-version-flags");
+    // Core module's only concept changed in January; extension depends on
+    // core at June 30. Without a declaration this is unverified, not
+    // known-old; `--module-version` distinguishes old from current.
+    let ext = SctId::compose(9900, ComponentType::Concept, Some(1000124)).unwrap();
+    let member = "80000000-0000-4000-8000-000000000502";
+    write(
+        tmp.path(),
+        "Snapshot/Terminology/sct2_Concept_Snapshot_INT_20260630.txt",
+        &format!(
+            "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+             138875005\t20260131\t1\t900000000000207008\t900000000000074008\n\
+             {ext}\t20260630\t1\t{ext}\t900000000000074008\n"
+        ),
+    );
+    let rel = SctId::compose(9901, ComponentType::Relationship, Some(1000124)).unwrap();
+    write(
+        tmp.path(),
+        "Snapshot/Terminology/sct2_Relationship_Snapshot_INT_20260630.txt",
+        &format!(
+            "id\teffectiveTime\tactive\tmoduleId\tsourceId\tdestinationId\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId\n\
+             {rel}\t20260630\t1\t{ext}\t{ext}\t138875005\t0\t116680003\t900000000000011006\t900000000000451002\n"
+        ),
+    );
+    write(
+        tmp.path(),
+        "Snapshot/Refset/Metadata/der2_ssRefset_ModuleDependencySnapshot_INT_20260630.txt",
+        &format!(
+            "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tsourceEffectiveTime\ttargetEffectiveTime\n\
+             {member}\t20260630\t1\t{ext}\t900000000000534007\t900000000000207008\t20260630\t20260630\n"
+        ),
+    );
+    let dir = tmp.path().to_str().unwrap().to_string();
+
+    // No declaration -> unverified, exit failure.
+    let err = snomed_cli::run(&["validate".into(), dir.clone()]).unwrap_err();
+    let out = &err
+        .downcast_ref::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+    assert!(out.contains("1 issue(s) found"), "{out}");
+    assert!(
+        out.contains("version is not verified (spec/08 rule 5) (1):"),
+        "{out}"
+    );
+    assert!(out.contains(member), "{out}");
+
+    // Declared old -> unsatisfied, exit failure.
+    let err_old = snomed_cli::run(&[
+        "validate".into(),
+        dir.clone(),
+        "--module-version".into(),
+        "900000000000207008=20260131".into(),
+    ])
+    .unwrap_err();
+    let out_old = &err_old
+        .downcast_ref::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+    assert!(
+        out_old.contains("not loaded at the required version (spec/08 rule 5) (1):"),
+        "{out_old}"
+    );
+    assert!(out_old.contains(member), "{out_old}");
+
+    // Declared current -> clean.
+    let ok = snomed_cli::run(&[
+        "validate".into(),
+        dir.clone(),
+        "--module-version".into(),
+        "900000000000207008=20260630".into(),
+    ])
+    .unwrap();
+    assert!(ok.contains("no issues found (2 concepts checked)"), "{ok}");
+
+    // `--full` flag with validate (no Full files here -> empty release error)
+    // and bad `--module-version` flag shapes.
+    assert!(snomed_cli::run(&["validate".into(), "--full".into(), dir.clone()]).is_err());
+    for bad in [
+        vec!["validate".into(), dir.clone(), "--module-version".into()],
+        vec![
+            "validate".into(),
+            dir.clone(),
+            "--module-version".into(),
+            "missing-equals".into(),
+        ],
+        vec![
+            "validate".into(),
+            dir.clone(),
+            "--module-version".into(),
+            "bad=20260630".into(),
+        ],
+        vec![
+            "validate".into(),
+            dir.clone(),
+            "--module-version".into(),
+            "900000000000207008=bad".into(),
+        ],
+        vec!["validate".into(), dir.clone(), "--bogus".into()],
+        vec!["validate".into(), dir.clone(), "extra-dir".into()],
+    ] {
+        assert!(snomed_cli::run(&bad).is_err(), "{bad:?}");
+    }
+}
+
+#[test]
 fn cli_usage_lookup_without_fsn_and_export_full_non_dir_errors() {
     let usage = snomed_cli::run(&[]).unwrap();
     assert!(usage.contains("snomed-cli"), "{usage}");
@@ -1431,4 +1562,129 @@ fn directory_export_refuses_an_output_that_is_an_input_before_writing_any() {
         ONE_CONCEPT
     );
     assert_eq!(names_in(&out), ["sct2_Concept_Snapshot_XX_20190731.ndjson"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_export_protects_all_release_views_in_both_directions() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new("export-mixed-views");
+    let release = tmp.path().join("release");
+    let full_rel = "Full/sct2_Concept_Full_INT_20190731.txt";
+    let snap_rel = "Snapshot/sct2_Concept_Snapshot_INT_20190731.txt";
+    let full_body = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+                     138875005\t20180131\t1\t900000000000207008\t900000000000074008\n\
+                     138875005\t20190731\t1\t900000000000207008\t900000000000074008\n";
+    let snap_body = ONE_CONCEPT;
+    write(&release, full_rel, full_body);
+    write(&release, snap_rel, snap_body);
+
+    // Snapshot export must refuse an output link targeting the Full input.
+    let snap_out = tmp.path().join("snap-out");
+    fs::create_dir_all(&snap_out).unwrap();
+    symlink(
+        release.join(full_rel),
+        snap_out.join("sct2_Concept_Snapshot_INT_20190731.ndjson"),
+    )
+    .unwrap();
+    let err = export(&release, &snap_out).unwrap_err();
+    assert!(err.contains("is an input file"), "{err}");
+    assert_eq!(
+        fs::read_to_string(release.join(full_rel)).unwrap(),
+        full_body
+    );
+    assert_eq!(
+        fs::read_to_string(release.join(snap_rel)).unwrap(),
+        snap_body
+    );
+
+    // Full export must refuse an output hard link targeting the Snapshot input.
+    let full_out = tmp.path().join("full-out");
+    fs::create_dir_all(&full_out).unwrap();
+    fs::hard_link(
+        release.join(snap_rel),
+        full_out.join("sct2_Concept_Full_INT_20190731.ndjson"),
+    )
+    .unwrap();
+    let err = snomed_cli::run(&[
+        "export".to_string(),
+        "--full".to_string(),
+        release.display().to_string(),
+        full_out.display().to_string(),
+    ])
+    .unwrap_err()
+    .to_string();
+    assert!(err.contains("is an input file"), "{err}");
+    assert_eq!(
+        fs::read_to_string(release.join(full_rel)).unwrap(),
+        full_body
+    );
+    assert_eq!(
+        fs::read_to_string(release.join(snap_rel)).unwrap(),
+        snap_body
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn directory_export_refuses_shared_publication_paths_including_dangling_links() {
+    use std::os::unix::fs::symlink;
+
+    let tmp = TempDir::new("export-shared-publication");
+    let release = tmp.path().join("release");
+    write(&release, CONCEPT_FILE, ONE_CONCEPT);
+    write(
+        &release,
+        "sct2_Concept_Snapshot_US1000124_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+         404684003\t20190731\t1\t900000000000207008\t900000000000074008\n",
+    );
+
+    // Case A: two outputs linked to one existing regular file.
+    let out_existing = tmp.path().join("out-existing");
+    fs::create_dir_all(&out_existing).unwrap();
+    let shared = tmp.path().join("shared.ndjson");
+    fs::write(&shared, "PREVIOUS\n").unwrap();
+    symlink(
+        &shared,
+        out_existing.join("sct2_Concept_Snapshot_INT_20190731.ndjson"),
+    )
+    .unwrap();
+    symlink(
+        &shared,
+        out_existing.join("sct2_Concept_Snapshot_US1000124_20190731.ndjson"),
+    )
+    .unwrap();
+    let err = export(&release, &out_existing).unwrap_err();
+    assert!(err.contains("would both publish to"), "{err}");
+    assert_eq!(fs::read_to_string(&shared).unwrap(), "PREVIOUS\n");
+
+    // Case B: two outputs linked to a not-yet-created common target.
+    let out_dangling = tmp.path().join("out-dangling");
+    fs::create_dir_all(out_dangling.join("sub")).unwrap();
+    symlink(
+        "sub/future.ndjson",
+        out_dangling.join("sct2_Concept_Snapshot_INT_20190731.ndjson"),
+    )
+    .unwrap();
+    symlink(
+        "sub/../sub/FUTURE.ndjson",
+        out_dangling.join("sct2_Concept_Snapshot_US1000124_20190731.ndjson"),
+    )
+    .unwrap();
+    let err = export(&release, &out_dangling).unwrap_err();
+    assert!(err.contains("would both publish to"), "{err}");
+    assert!(!out_dangling.join("sub/future.ndjson").exists());
+
+    // Case C: destination symlink cycle is reported before writing.
+    let out_cycle = tmp.path().join("out-cycle");
+    fs::create_dir_all(&out_cycle).unwrap();
+    symlink(
+        "sct2_Concept_Snapshot_INT_20190731.ndjson",
+        out_cycle.join("sct2_Concept_Snapshot_INT_20190731.ndjson"),
+    )
+    .unwrap();
+    let err = export(&release, &out_cycle).unwrap_err();
+    assert!(err.contains("too many symbolic links"), "{err}");
 }

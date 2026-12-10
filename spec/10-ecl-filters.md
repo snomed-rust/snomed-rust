@@ -219,7 +219,11 @@ silently treated as an empty dialect.
 
 A search term may name how it should be compared: `term = wild:"heart*"`,
 `term = exact:"Heart attack"`, or `term = match:"heart att"` — and a set
-may mix them, since the prefix belongs to the term, not the filter.
+may mix them, since the prefix belongs to the term, not the filter. In a
+parenthesized search-term set (both `{{ D term = (...) }}` and string-shaped
+`{{ M ... }}` member filters), successive terms MUST be separated by
+whitespace or a block comment (`mws` in `spec/10-ecl.md`'s `termFilter`
+grammar).
 
 | Type | Meaning |
 |---|---|

@@ -125,7 +125,8 @@ if !report.is_clean() {
     for id in &report.dangling_relationship_sources { /* relationship ids whose sourceId doesn't resolve */ }
     for id in &report.dangling_relationship_destinations { /* ... destinationId ... */ }
     for id in &report.rootless_concepts { /* active concepts with no IS-A parent */ }
-    for id in &report.unsatisfied_module_dependencies { /* module dependency rows whose target is not loaded at the required version */ }
+    for id in &report.unsatisfied_module_dependencies { /* module dependency rows whose target is absent or declared older than required */ }
+    for id in &report.unverified_module_dependencies { /* module dependency rows whose target has loaded rows, no declared version, and older observed row dates */ }
 }
 # }
 ```

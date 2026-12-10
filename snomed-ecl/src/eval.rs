@@ -10482,4 +10482,78 @@ mod tests {
             HashSet::from([y])
         );
     }
+
+    #[test]
+    fn typed_search_term_sets_require_separators_and_evaluate_separated_terms() {
+        const MAP_REFSET: SctId = SctId::new_unchecked(447562003);
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(DISEASE));
+        b.add_concept(concept(MI));
+        b.add_description(Description {
+            id: SctId::compose(2001, ComponentType::Description, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            concept_id: DISEASE,
+            language_code: "en".to_string(),
+            type_id: constants::SYNONYM,
+            term: "red".to_string(),
+            case_significance_id: constants::CASE_INSENSITIVE,
+        });
+        b.add_description(Description {
+            id: SctId::compose(2002, ComponentType::Description, None).unwrap(),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active: true,
+            module_id: constants::CORE_MODULE,
+            concept_id: MI,
+            language_code: "en".to_string(),
+            type_id: constants::SYNONYM,
+            term: "blue".to_string(),
+            case_significance_id: constants::CASE_INSENSITIVE,
+        });
+        b.add_simple_map_member(SimpleMapRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000091").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: MAP_REFSET,
+                referenced_component_id: DISEASE,
+            },
+            map_target: "A".to_string(),
+        });
+        b.add_simple_map_member(SimpleMapRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000092").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: MAP_REFSET,
+                referenced_component_id: MI,
+            },
+            map_target: "B".to_string(),
+        });
+        let store = b.build();
+
+        assert!(parse(r#"* {{ D term = ("red""blue") }}"#).is_err());
+        assert!(parse(r#"^ 447562003 {{ M mapTarget = ("A"exact:"B") }}"#).is_err());
+
+        let expected = HashSet::from([DISEASE, MI]);
+        assert_eq!(eval(r#"* {{ D term = ("red" "blue") }}"#, &store), expected);
+        assert_eq!(
+            eval(r#"* {{ D term = ("red"/*c*/exact:"blue") }}"#, &store),
+            expected
+        );
+        assert_eq!(
+            eval(r#"^ 447562003 {{ M mapTarget = ("A" "B") }}"#, &store),
+            expected
+        );
+        assert_eq!(
+            eval(
+                r#"^ 447562003 {{ M mapTarget = ("A"/*c*/exact:"B") }}"#,
+                &store
+            ),
+            expected
+        );
+    }
 }

@@ -39,12 +39,18 @@ pub struct ValidationReport {
     /// one — can ever find it.
     pub rootless_concepts: Vec<SctId>,
     /// Ids of active Module Dependency refset rows whose target module is
-    /// not loaded at the version the row requires (spec/08 rule 5): the
-    /// target module is absent, or its latest loaded version is older than
-    /// the row's `targetEffectiveTime`. A clean hierarchy does not rule
-    /// this out — an extension loaded on the wrong (older) base can still
-    /// be structurally consistent.
+    /// absent from the store or has an authoritative declared version older
+    /// than the row's `targetEffectiveTime` (spec/08 rule 5). A clean hierarchy
+    /// does not rule this out — an extension loaded on the wrong (older) base
+    /// can still be structurally consistent.
     pub unsatisfied_module_dependencies: Vec<MemberId>,
+    /// Ids of active Module Dependency refset rows whose target module has
+    /// loaded rows in the store, no authoritative module version declared, and
+    /// an observed latest row date older than `targetEffectiveTime` (spec/08
+    /// rule 5). An unchanged module can keep older row dates in a newer
+    /// release, so this marks insufficient version evidence rather than a
+    /// confirmed old base.
+    pub unverified_module_dependencies: Vec<MemberId>,
 }
 
 impl ValidationReport {
@@ -56,20 +62,22 @@ impl ValidationReport {
             && self.cyclic_concepts.is_empty()
             && self.rootless_concepts.is_empty()
             && self.unsatisfied_module_dependencies.is_empty()
+            && self.unverified_module_dependencies.is_empty()
     }
 
     /// Total finding count across every category.
     pub fn issue_count(&self) -> usize {
         #[expect(
             clippy::arithmetic_side_effects,
-            reason = "RCA-EXC-2: each Vec stores >= 8-byte ids so sum of 6 lengths fits in usize"
+            reason = "RCA-EXC-2: each Vec stores >= 8-byte ids so sum of 7 lengths fits in usize"
         )]
         let total = self.dangling_description_concepts.len()
             + self.dangling_relationship_sources.len()
             + self.dangling_relationship_destinations.len()
             + self.cyclic_concepts.len()
             + self.rootless_concepts.len()
-            + self.unsatisfied_module_dependencies.len();
+            + self.unsatisfied_module_dependencies.len()
+            + self.unverified_module_dependencies.len();
         total
     }
 }
@@ -87,6 +95,31 @@ impl SnapshotStore {
     /// per-refset-type knowledge this check doesn't have. Tracked as a
     /// documented gap in the root `tasks.md`, not silently skipped.
     pub fn validate(&self) -> ValidationReport {
+        self.validate_with_module_versions(std::iter::empty())
+    }
+
+    /// Validates referential integrity, IS-A acyclicity, and module
+    /// dependencies, overlaying caller-supplied authoritative per-module
+    /// versions (`(module_id, version)`) onto any declared on the builder
+    /// (spec/08 rule 5).
+    pub fn validate_with_module_versions(
+        &self,
+        module_versions: impl IntoIterator<Item = (SctId, EffectiveTime)>,
+    ) -> ValidationReport {
+        let mut declared = self.module_versions.clone();
+        let mut overrides: HashMap<SctId, EffectiveTime> = HashMap::new();
+        for (module, version) in module_versions {
+            overrides
+                .entry(module)
+                .and_modify(|existing| {
+                    if version > *existing {
+                        *existing = version;
+                    }
+                })
+                .or_insert(version);
+        }
+        declared.extend(overrides);
+
         let mut report = ValidationReport {
             cyclic_concepts: self.find_cyclic_concepts(),
             ..Default::default()
@@ -123,7 +156,9 @@ impl SnapshotStore {
             .collect();
         report.rootless_concepts.sort_unstable();
 
-        report.unsatisfied_module_dependencies = self.unsatisfied_module_dependencies();
+        let (unsatisfied, unverified) = self.classify_module_dependencies(&declared);
+        report.unsatisfied_module_dependencies = unsatisfied;
+        report.unverified_module_dependencies = unverified;
 
         report.dangling_description_concepts.sort_unstable();
         report.dangling_relationship_sources.sort_unstable();
@@ -132,17 +167,13 @@ impl SnapshotStore {
         report
     }
 
-    /// Active Module Dependency rows whose target module is not loaded at
-    /// the required version (spec/08 rule 5), sorted by member id.
-    ///
-    /// A module's loaded version is the latest `effectiveTime` among its
-    /// concepts, descriptions, relationships, and the `sourceEffectiveTime`
-    /// of any dependency row it declares itself. It is a lower bound on the
-    /// release the module was published in (a module unchanged in a release
-    /// keeps older component dates), which is why the check only fails when
-    /// that bound is *below* the required date — never on an equal or newer
-    /// one.
-    fn unsatisfied_module_dependencies(&self) -> Vec<MemberId> {
+    /// Classifies active Module Dependency rows whose target module is not
+    /// confirmed at the required version (spec/08 rule 5) into
+    /// `(unsatisfied, unverified)`, each sorted by member id.
+    fn classify_module_dependencies(
+        &self,
+        declared: &HashMap<SctId, EffectiveTime>,
+    ) -> (Vec<MemberId>, Vec<MemberId>) {
         let mut loaded: HashMap<SctId, EffectiveTime> = HashMap::new();
         let mut note = |module: SctId, time: EffectiveTime| {
             let slot = loaded.entry(module).or_insert(time);
@@ -173,19 +204,25 @@ impl SnapshotStore {
         for row in self.module_dependency_members.values().flatten() {
             note(row.core.module_id, row.source_effective_time);
         }
-        let mut found: Vec<MemberId> = self
-            .module_dependency_members
-            .values()
-            .flatten()
-            .filter(|row| {
-                loaded
-                    .get(&row.core.referenced_component_id)
-                    .is_none_or(|&have| have < row.target_effective_time)
-            })
-            .map(|row| row.core.id)
-            .collect();
-        found.sort_unstable();
-        found
+        let mut unsatisfied = Vec::new();
+        let mut unverified = Vec::new();
+        for row in self.module_dependency_members.values().flatten() {
+            let target = row.core.referenced_component_id;
+            let required = row.target_effective_time;
+            let Some(&observed) = loaded.get(&target) else {
+                unsatisfied.push(row.core.id);
+                continue;
+            };
+            match declared.get(&target) {
+                Some(&version) if version < required => unsatisfied.push(row.core.id),
+                Some(_) => {}
+                None if observed < required => unverified.push(row.core.id),
+                None => {}
+            }
+        }
+        unsatisfied.sort_unstable();
+        unverified.sort_unstable();
+        (unsatisfied, unverified)
     }
 
     /// Finds the strongly connected components of the active inferred IS-A
@@ -541,12 +578,121 @@ mod tests {
                 });
             }
             b.add_module_dependency_member(dependency(1, ext, constants::CORE_MODULE, required));
-            b.build().validate().unsatisfied_module_dependencies
+            let report = b.build().validate();
+            (
+                report.unsatisfied_module_dependencies,
+                report.unverified_module_dependencies,
+            )
         };
-        assert!(build(Some(20190731), 20190731).is_empty());
-        assert!(build(Some(20200131), 20190731).is_empty());
-        assert_eq!(build(Some(20180131), 20190731).len(), 1);
-        assert_eq!(build(None, 20190731).len(), 1);
+        assert_eq!(build(Some(20190731), 20190731), (vec![], vec![]));
+        assert_eq!(build(Some(20200131), 20190731), (vec![], vec![]));
+        // Target loaded with older row date and no declared version -> unverified, not unsatisfied.
+        let (_, unverified) = build(Some(20180131), 20190731);
+        assert_eq!(unverified.len(), 1);
+        // Absent target module -> unsatisfied.
+        let (unsatisfied, _) = build(None, 20190731);
+        assert_eq!(unsatisfied.len(), 1);
+
+        // Same component rows (target at 20260131, dependency requires 20260630)
+        // under old, current, and absent authoritative module-version declarations.
+        let make_unchanged_module_store = |declared: Option<u32>| {
+            let mut b = SnapshotStore::builder();
+            b.add_concept(Concept {
+                effective_time: EffectiveTime::new_unchecked(20260131),
+                ..concept(ROOT)
+            });
+            b.add_concept(Concept {
+                effective_time: EffectiveTime::new_unchecked(20260630),
+                module_id: ext,
+                ..concept(MI)
+            });
+            b.add_relationship(Relationship {
+                effective_time: EffectiveTime::new_unchecked(20260630),
+                module_id: ext,
+                ..is_a(1, MI, ROOT)
+            });
+            b.add_module_dependency_member(dependency(10, ext, constants::CORE_MODULE, 20260630));
+            if let Some(v) = declared {
+                b.add_module_versions([(constants::CORE_MODULE, EffectiveTime::new_unchecked(v))]);
+            }
+            b.build()
+        };
+
+        let store_no_decl = make_unchanged_module_store(None);
+        assert_eq!(store_no_decl.module_version(constants::CORE_MODULE), None);
+        let r_unverified = store_no_decl.validate();
+        assert!(!r_unverified.is_clean());
+        assert_eq!(r_unverified.issue_count(), 1);
+        assert!(r_unverified.unsatisfied_module_dependencies.is_empty());
+        assert_eq!(r_unverified.unverified_module_dependencies.len(), 1);
+
+        // Overlay current vs old declaration via validate_with_module_versions,
+        // including duplicate keys in both orders to verify max wins.
+        let v_old = EffectiveTime::new_unchecked(20260131);
+        let v_cur = EffectiveTime::new_unchecked(20260630);
+        let r_current = store_no_decl.validate_with_module_versions([
+            (constants::CORE_MODULE, v_old),
+            (constants::CORE_MODULE, v_cur),
+        ]);
+        assert!(r_current.is_clean(), "{r_current:?}");
+        let r_current_rev = store_no_decl.validate_with_module_versions([
+            (constants::CORE_MODULE, v_cur),
+            (constants::CORE_MODULE, v_old),
+        ]);
+        assert!(r_current_rev.is_clean(), "{r_current_rev:?}");
+
+        let r_old_override =
+            store_no_decl.validate_with_module_versions([(constants::CORE_MODULE, v_old)]);
+        assert!(!r_old_override.is_clean());
+        assert_eq!(r_old_override.unsatisfied_module_dependencies.len(), 1);
+        assert!(r_old_override.unverified_module_dependencies.is_empty());
+
+        let store_cur = make_unchanged_module_store(Some(20260630));
+        assert_eq!(
+            store_cur.module_version(constants::CORE_MODULE),
+            Some(v_cur)
+        );
+        assert!(store_cur.validate().is_clean());
+
+        let store_old = make_unchanged_module_store(Some(20260131));
+        let r_old = store_old.validate();
+        assert_eq!(r_old.unsatisfied_module_dependencies.len(), 1);
+        assert!(r_old.unverified_module_dependencies.is_empty());
+
+        // Builder add_module_version keeps the greater version regardless of call order.
+        let mut order_a = SnapshotStore::builder();
+        order_a
+            .add_module_version(constants::CORE_MODULE, v_old)
+            .add_module_version(constants::CORE_MODULE, v_cur);
+        assert_eq!(
+            order_a.build().module_version(constants::CORE_MODULE),
+            Some(v_cur)
+        );
+        let mut order_b = SnapshotStore::builder();
+        order_b
+            .add_module_version(constants::CORE_MODULE, v_cur)
+            .add_module_version(constants::CORE_MODULE, v_old);
+        assert_eq!(
+            order_b.build().module_version(constants::CORE_MODULE),
+            Some(v_cur)
+        );
+
+        // Absent target module stays unsatisfied even with a declared version.
+        let mut absent_with_decl = SnapshotStore::builder();
+        absent_with_decl.add_concept(Concept {
+            module_id: ext,
+            ..concept(MI)
+        });
+        absent_with_decl.add_module_dependency_member(dependency(
+            11,
+            ext,
+            constants::CORE_MODULE,
+            20260630,
+        ));
+        absent_with_decl.add_module_version(constants::CORE_MODULE, v_cur);
+        let r_absent = absent_with_decl.build().validate();
+        assert_eq!(r_absent.unsatisfied_module_dependencies.len(), 1);
+        assert!(r_absent.unverified_module_dependencies.is_empty());
 
         // Refset members and alternate identifiers also supply a target
         // module's loaded version (spec/08 rule 5).

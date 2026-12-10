@@ -81,6 +81,10 @@ fn main() -> Result<(), Box<dyn Error>> {
             "unsatisfied module dependencies",
             report.unsatisfied_module_dependencies.len(),
         ),
+        (
+            "unverified module dependencies",
+            report.unverified_module_dependencies.len(),
+        ),
     ] {
         println!("{label}: {count}");
     }

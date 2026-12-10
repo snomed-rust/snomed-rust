@@ -109,7 +109,8 @@ fixtures. So `lookup` takes an optional `nnf_report:
 Option<&NecessaryNormalFormReport>` parameter instead: the caller
 computes it **once** (typically at startup, or whenever the underlying
 release changes) over the store's OWL axioms
-(`store.all_owl_expression_members()` parsed via `snomed_owl::parse`,
+(`store.all_owl_expression_members()`, skipping `constants::OWL_ONTOLOGY_REFSET`
+header rows per `spec/12-owl.md`, parsed via `snomed_owl::parse`,
 then `snomed_classify::necessary_normal_form`) and passes the same
 report into every `lookup` call — the same "caller supplies context only
 it has" pattern `version` already uses (see "System and version URIs"

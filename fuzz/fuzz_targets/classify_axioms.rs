@@ -13,6 +13,8 @@ use std::collections::HashSet;
 
 use libfuzzer_sys::fuzz_target;
 use snomed_classify::{classify, necessary_normal_form};
+use snomed_core::constants::ROLE_GROUP;
+use snomed_owl::{Axiom, ClassExpression};
 
 fuzz_target!(|data: &str| {
     let axioms: Vec<_> = data
@@ -49,7 +51,27 @@ fuzz_target!(|data: &str| {
     // non-redundant, and never empty for a concept that has any strict
     // entailed subsumer — an equivalence class of parents must not
     // eliminate itself.
+    let mut concepts_with_stated_object_attr = HashSet::new();
+    for axiom in &axioms {
+        if let Axiom::SubClassOf {
+            sub: ClassExpression::Concept(c),
+            sup: ClassExpression::ObjectSomeValuesFrom { attribute, filler },
+        } = axiom
+        {
+            if *attribute != ROLE_GROUP && matches!(filler.as_ref(), ClassExpression::Concept(_)) {
+                concepts_with_stated_object_attr.insert(*c);
+            }
+        }
+    }
     let nnf = necessary_normal_form(&axioms);
+    for concept in concepts_with_stated_object_attr {
+        if let Some(form) = nnf.forms.get(&concept) {
+            assert!(
+                !form.attributes.is_empty(),
+                "a concept with a stated object attribute must retain at least one attribute"
+            );
+        }
+    }
     for (&concept, form) in &nnf.forms {
         let strict_subsumers: HashSet<_> = classification
             .subsumers(concept)

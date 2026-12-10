@@ -659,30 +659,20 @@ impl Parser {
     /// tokenized for `{{ C }}`, so no new lexer keywords were needed for
     /// them. The fourth, `memberFieldFilter`, is `refsetFieldName` —
     /// `1*alpha` in the official grammar, not a fixed keyword list, so it
-    /// lexes as a plain `TokenKind::Word` — and only the twelve spellings
-    /// this crate implements, `mapTarget`, `correlationId`, `mapGroup`,
-    /// `mapPriority`, `mapRule`, `mapAdvice`, `mapCategoryId`,
-    /// `targetComponentId`, `valueId`, `owlExpression`, `order`, and
-    /// `mrcmRuleRefsetId`
-    /// (spec/10 rule 18), are recognized here; any other word falls
+    /// lexes as a plain `TokenKind::Word` (plus `typeId`, which already
+    /// lexes as `TokenKind::TypeIdKeyword`) — and the thirty-eight
+    /// spellings documented in `spec/10-ecl-member-filters.md`
+    /// (spec/10 rule 18) are recognized here; any other word falls
     /// through to the generic "unexpected keyword"
-    /// bucket rule 9 describes rather than being named. `correlationId`/
-    /// `mapCategoryId`/`targetComponentId`/`valueId`/
-    /// `mrcmRuleRefsetId (=|!=)
-    /// subExpressionConstraint` reuse `moduleId`'s own parse shape
-    /// verbatim (all are
-    /// `booleanComparisonOperator`-spelled `=`/`!=`, confirmed against
-    /// the official ABNF, even though `moduleFilter` and
-    /// `memberFieldFilter` name that operator differently —
-    /// `booleanComparisonOperator` vs. `expressionComparisonOperator` —
-    /// the two productions are the same two symbols). `mapGroup`/
-    /// `mapPriority`/`order (=|!=|<=|<|>=|>) "#"
-    /// numericValue` all reuse `eclAttribute`'s own
-    /// `numericComparisonOperator "#" numericValue` value form
-    /// (`parse_numeric_field_filter`, shared by all three) —
-    /// `memberFieldFilter`'s numeric shape has no set alternative (no
-    /// `numericValueSet` production exists for it), unlike
-    /// `effectiveTimeFilter`'s.
+    /// bucket rule 9 describes rather than being named. Concept-reference
+    /// fields (`correlationId`, `mapCategoryId`, `targetComponentId`,
+    /// `valueId`, `mrcmRuleRefsetId`, `attributeDescription`,
+    /// `attributeType`, `descriptionFormat`, `domainId`, `ruleStrengthId`,
+    /// `contentTypeId`, `typeId`) reuse `subExpressionConstraint`, string
+    /// fields reuse `typedSearchTerm` sets, numeric fields reuse
+    /// `parse_numeric_field_filter`, `grouped` uses `booleanValue`, and
+    /// `sourceEffectiveTime`/`targetEffectiveTime` reuse
+    /// `EffectiveTimeFilter`.
     fn parse_member_filter_kind(&mut self) -> Result<MemberFilterKind, EclError> {
         match &self.peek().kind {
             TokenKind::ModuleIdKeyword => {
@@ -1092,6 +1082,12 @@ impl Parser {
             self.advance()?;
             let mut values = vec![self.parse_typed_search_term()?];
             while !matches!(self.peek().kind, TokenKind::RParen) {
+                if !self.lexer.has_separator_before(self.peek().pos) {
+                    return Err(Self::unexpected(
+                        self.peek(),
+                        "whitespace or a comment before the next search term",
+                    ));
+                }
                 values.push(self.parse_typed_search_term()?);
             }
             self.expect(TokenKind::RParen, "`)`")?;
@@ -5117,6 +5113,36 @@ mod tests {
         }
         for bad in ["#007", "#00", "#-01", "#01.5"] {
             assert!(parse(&format!("* : 363698007 = {bad}")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn typed_search_term_sets_require_a_separator_between_terms() {
+        for good in [
+            r#"* {{ D term = ("red" "blue") }}"#,
+            r#"* {{ D term = ("red"/*c*/"blue") }}"#,
+            r#"* {{ D term = ("red"/*c*/exact:"blue") }}"#,
+            r#"^ 447562003 {{ M mapTarget = ("A" "B") }}"#,
+            r#"^ 447562003 {{ M mapTarget = ("A"/*c*/wild:"B*") }}"#,
+        ] {
+            assert!(parse(good).is_ok(), "{good}");
+        }
+        for bad in [
+            r#"* {{ D term = ("red""blue") }}"#,
+            r#"* {{ D term = ("red"exact:"blue") }}"#,
+            r#"* {{ D term = (match:"red""blue") }}"#,
+            r#"^ 447562003 {{ M mapTarget = ("A""B") }}"#,
+            r#"^ 447562003 {{ M mapTarget = ("A"exact:"B") }}"#,
+            r#"^ 447562003 {{ M mapTarget = (match:"A""B") }}"#,
+        ] {
+            assert!(
+                matches!(
+                    parse(bad),
+                    Err(EclError::UnexpectedToken { .. } | EclError::UnexpectedKeyword { .. })
+                ),
+                "{bad}: {:?}",
+                parse(bad)
+            );
         }
     }
 }

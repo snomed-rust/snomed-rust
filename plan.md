@@ -160,6 +160,19 @@ and harmonizes it with the sibling repositories (`hl7-rust`, `er7-rust`,
   integrity) are now `spec/docs-budget-and-links/`, enforced by
   `bin/check-docs` in the CI `docs` job.
 
+## Lessons from FerroTERM (2026-12-08)
+
+Prioritize ECL compatibility evidence. Our parser accepted 109 of the 121
+official ECL 2.3 examples. Start with the two numeric active-filter
+spellings, then track expected outcomes by example so stricter identifier
+validation and unsupported syntax remain visible. For FHIR, settle which
+RF2 evidence identifies an explicitly defined refset in a partial snapshot,
+then use the existing licensed-release rehearsal for an optional comparison
+of the three shared operations. HTTP integration belongs in `fhir-loco`.
+Keep on-demand hierarchy traversal until repeated-query measurements justify
+the build and memory costs of an index. The [FerroTERM assessment](spec/lessons/ferrohealth/index.md)
+records the corpus pin, individual rejections, and comparison method.
+
 ## Open decisions (priced, awaiting a call)
 
 - **Should `^` (memberOf) filter its result to the Concept partition?**

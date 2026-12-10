@@ -106,6 +106,8 @@ directly).
 | `733618005` | Ordered association type reference set |
 | `1292992004` | Component annotation with string value reference set |
 | `1292995002` | Member annotation with string value reference set |
+| `733073007` | OWL axiom reference set |
+| `762103008` | OWL ontology reference set |
 
 ## Rules
 
@@ -137,15 +139,30 @@ directly).
    not a precondition for it.
 5. **Module dependencies.** An active Module Dependency row (`moduleId` =
    dependent module, `referencedComponentId` = target module,
-   `targetEffectiveTime` = required target version) is *satisfied* when the
-   target module is loaded at that version or later.
-   `SnapshotStore::validate()` reports each unsatisfied row's member id, sorted,
-   as `unsatisfied_module_dependencies`. A module's loaded version is the
-   latest date among its concept, description, relationship (including
+   `targetEffectiveTime` = required target version) is evaluated against both
+   loaded rows and any authoritative per-module versions supplied by the loader
+   or host (`SnapshotStoreBuilder::add_module_version`,
+   `SnapshotStore::validate_with_module_versions`, and `snomed-cli validate
+   --module-version <module-id>=<YYYYMMDD>`). A target module's observed version
+   is the latest date among its concept, description, relationship (including
    concrete-value relationships), refset member, and alternate-identifier
-   `effectiveTime` values, plus the `sourceEffectiveTime`
-   of dependency rows it declares itself — a
-   lower bound on its release date, so the check never fails on an equal or
-   newer version, and an absent target module is unsatisfied. A hierarchy
-   with no cycles or dangling references does not imply this: an extension
-   loaded on an older base can be structurally consistent.
+   `effectiveTime` values, plus the `sourceEffectiveTime` of active dependency
+   rows it declares itself — a **lower bound** on its release date, because an
+   unchanged module can ship in a later release without newer row dates:
+   - **Satisfied**: the target module has loaded rows in the store, and either
+     its authoritative declared version is at least `targetEffectiveTime`, or
+     no authoritative version is declared for it and its observed lower bound is
+     at least `targetEffectiveTime`.
+   - **Unsatisfied** (`ValidationReport::unsatisfied_module_dependencies`,
+     sorted by member id): the target module has no loaded rows in the store
+     (absent), or its authoritative declared version is older than
+     `targetEffectiveTime` (known-old).
+   - **Unverified** (`ValidationReport::unverified_module_dependencies`,
+     sorted by member id): the target module has loaded rows in the store, no
+     authoritative version is declared for it, and its observed lower bound is
+     older than `targetEffectiveTime` (insufficient version evidence).
+   Both `unsatisfied_module_dependencies` and `unverified_module_dependencies`
+   count as validation findings (`ValidationReport::is_clean` is false when
+   either is non-empty). A hierarchy with no cycles or dangling references does
+   not imply module compatibility: an extension loaded on an older base can be
+   structurally consistent.

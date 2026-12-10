@@ -33,6 +33,7 @@ pub struct SnapshotStoreBuilder {
     relationships: HashMap<SctId, Relationship>,
     relationship_concrete_values: HashMap<SctId, RelationshipConcreteValue>,
     alternate_identifiers: HashMap<SctId, HashMap<String, AlternateIdentifier>>,
+    module_versions: HashMap<SctId, EffectiveTime>,
     // Refset members, all keyed by member UUID (spec/08: versioning is
     // identical to components, keyed by the member UUID).
     simple_members: HashMap<MemberId, SimpleRefsetMember>,
@@ -248,6 +249,33 @@ impl SnapshotStoreBuilder {
         let key = row.alternate_identifier.clone();
         upsert(by_id, key, row, |identifier| {
             identifier.effective_time.as_u32()
+        });
+        self
+    }
+
+    /// Records an authoritative loaded version for `module_id` (spec/08 rule 5).
+    /// When called more than once for the same module, the greater version wins
+    /// regardless of call order (spec/09 rule 3).
+    pub fn add_module_version(&mut self, module_id: SctId, version: EffectiveTime) -> &mut Self {
+        self.module_versions
+            .entry(module_id)
+            .and_modify(|existing| {
+                if version > *existing {
+                    *existing = version;
+                }
+            })
+            .or_insert(version);
+        self
+    }
+
+    /// Records authoritative loaded versions for multiple modules (spec/08
+    /// rule 5).
+    pub fn add_module_versions(
+        &mut self,
+        versions: impl IntoIterator<Item = (SctId, EffectiveTime)>,
+    ) -> &mut Self {
+        versions.into_iter().for_each(|(module_id, version)| {
+            self.add_module_version(module_id, version);
         });
         self
     }
@@ -720,6 +748,7 @@ impl SnapshotStoreBuilder {
             relationships: self.relationships,
             relationship_concrete_values: self.relationship_concrete_values,
             alternate_identifiers: self.alternate_identifiers,
+            module_versions: self.module_versions,
             descriptions_by_concept,
             relationships_by_source,
             relationships_by_destination,
@@ -791,6 +820,7 @@ pub struct SnapshotStore {
     relationships: HashMap<SctId, Relationship>,
     relationship_concrete_values: HashMap<SctId, RelationshipConcreteValue>,
     alternate_identifiers: HashMap<SctId, HashMap<String, AlternateIdentifier>>,
+    module_versions: HashMap<SctId, EffectiveTime>,
     descriptions_by_concept: HashMap<SctId, Vec<SctId>>,
     relationships_by_source: HashMap<SctId, Vec<SctId>>,
     relationships_by_destination: HashMap<SctId, Vec<SctId>>,
@@ -913,6 +943,12 @@ impl SnapshotStore {
     /// True when the concept exists and its latest version is active.
     pub fn is_active(&self, id: SctId) -> bool {
         self.concepts.get(&id).map(|c| c.active).unwrap_or(false)
+    }
+
+    /// Authoritative version declared for `module_id` on the builder, if any
+    /// (spec/08 rule 5).
+    pub fn module_version(&self, module_id: SctId) -> Option<EffectiveTime> {
+        self.module_versions.get(&module_id).copied()
     }
 
     pub fn concept_count(&self) -> usize {

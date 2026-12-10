@@ -153,6 +153,7 @@ jobs:
         uses: dtolnay/rust-toolchain@1.98
 
       - name: Cache cargo registry and build artifacts
+        id: cache
         uses: actions/cache@v6
         with:
           path: |
@@ -174,9 +175,14 @@ jobs:
           cargo check --all-targets --workspace
 
       # See the `test` job above for why this workspace's target/ is worth
-      # emptying before it gets cached rather than kept around.
+      # emptying before it gets cached rather than kept around. Run only on a
+      # cache miss (actions/cache skips saving on exact hits) and pass the
+      # MSRV toolchain so rustup does not download rust-toolchain.toml's pin.
       - name: Clean workspace-member artifacts before caching
-        run: cargo clean --workspace
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          msrv="$(sed -nE 's/^rust-version *= *"(1\.[0-9]+)".*/\1/p' Cargo.toml | head -1)"
+          RUSTUP_TOOLCHAIN="${msrv}" cargo clean --workspace
 
   fuzz:
     name: Fuzz targets (build + smoke run)
@@ -206,6 +212,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache cargo registry and build artifacts
+        id: cache
         uses: actions/cache@v6
         with:
           path: |
@@ -257,8 +264,9 @@ jobs:
       # itself, which is the only part of this target/ that changes on
       # nearly every commit. Everything else it built stays cached.
       - name: Clean the fuzz package's own artifacts before caching
+        if: steps.cache.outputs.cache-hit != 'true'
         working-directory: fuzz
-        run: cargo clean --workspace
+        run: cargo +nightly clean --workspace
 
   bench:
     name: Benchmarks (compile + smoke run)
@@ -280,6 +288,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Cache cargo registry and build artifacts
+        id: cache
         uses: actions/cache@v6
         with:
           path: |
@@ -307,4 +316,5 @@ jobs:
       # crates it benchmarks (snomed-core and friends, real recompile cost)
       # intact — `--workspace` scopes to benches/Cargo.toml's one member.
       - name: Clean the benches package's own artifacts before caching
+        if: steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace --manifest-path benches/Cargo.toml

@@ -194,14 +194,6 @@ they're used).
 with `$lookup` via `pub(crate) fn display_for`/`designations_for` in
 `lookup.rs` — don't reimplement that logic in `expand.rs`; import it.
 
-**No percent-decoding.** `url` is matched/split as plain text (`split_once`,
-`strip_prefix`) — this crate doesn't parse percent-encoding (zero
-dependencies), so a caller must decode the query string (especially the
-`ecl/` form's ECL text, which may contain spaces) before calling in here.
-Don't add a decoder "just in case" — that's exactly the kind of
-convenience creep the zero-dependency stance exists to push back on (root
-`AGENTS.md` rule 3).
-
 ## Tests
 
 Same fixture style as `snomed-store`/`snomed-ecl`: small hand-built

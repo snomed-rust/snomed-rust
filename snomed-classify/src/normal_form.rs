@@ -407,7 +407,7 @@ fn combine_groups(
     }
     // Own groups go in before inherited ones, so they win a tie. Within each
     // tier the order is canonical, never the axioms' (spec/14, spec/09 rule 5).
-    let mut candidates: Vec<GroupCandidate> = Vec::new();
+    let mut all = Vec::new();
     for mut tier in [own, inherited.into_iter().collect()] {
         for group in &mut tier {
             group.fragments = reduce_fragments(
@@ -418,17 +418,11 @@ fn combine_groups(
             );
         }
         tier.sort_by(|a, b| a.fragments.cmp(&b.fragments).then(b.group0.cmp(&a.group0)));
-        for group in tier {
-            insert_candidate(
-                &mut candidates,
-                group,
-                ctx.role_ancestors,
-                ctx.classification,
-                chains,
-            );
-        }
+        all.extend(tier);
     }
-    candidates
+    reduce_by_implication(all, |a, b| {
+        group_is_same_or_stronger(a, b, ctx.role_ancestors, ctx.classification, chains)
+    })
 }
 
 /// Computes (and caches) `c`'s first-pass redundancy-reduced attribute
@@ -475,7 +469,8 @@ fn recompute_groups(
 
 /// Reduces redundant attributes *within* a single group using the same
 /// Rules 1 and 2 that compare whole groups, deduplicating exact copies and
-/// breaking mutual-redundancy ties deterministically by attribute tuple.
+/// keeping one deterministic representative per implication cycle (spec/14
+/// rule 6).
 fn reduce_fragments(
     mut fragments: Vec<RawAttribute>,
     role_ancestors: &HashMap<SctId, HashSet<SctId>>,
@@ -484,49 +479,52 @@ fn reduce_fragments(
 ) -> Vec<RawAttribute> {
     fragments.sort_unstable();
     fragments.dedup();
-    if fragments.len() <= 1 {
-        return fragments;
-    }
-    let all = fragments.clone();
-    fragments.retain(|&weaker| {
-        !all.iter().any(|&stronger| {
-            if stronger == weaker
-                || !fragment_is_same_or_stronger(
-                    stronger,
-                    weaker,
-                    role_ancestors,
-                    classification,
-                    chains,
-                )
-            {
-                return false;
-            }
-            !fragment_is_same_or_stronger(weaker, stronger, role_ancestors, classification, chains)
-                || stronger < weaker
-        })
-    });
-    fragments
+    reduce_by_implication(fragments, |&stronger, &weaker| {
+        fragment_is_same_or_stronger(stronger, weaker, role_ancestors, classification, chains)
+    })
 }
 
-/// `GroupSet.add`, ported: `new`, already reduced within itself, is dropped if some existing candidate is already
-/// same-or-stronger, and otherwise replaces every existing candidate `new`
-/// makes redundant.
-fn insert_candidate(
-    candidates: &mut Vec<GroupCandidate>,
-    new: GroupCandidate,
-    role_ancestors: &HashMap<SctId, HashSet<SctId>>,
-    classification: &Classification,
-    chains: Option<(&[PropertyChain], &NodeGraphs)>,
-) {
-    if candidates
-        .iter()
-        .any(|g| group_is_same_or_stronger(g, &new, role_ancestors, classification, chains))
-    {
-        return;
+/// Drops any item implied transitively by a surviving witness, while keeping
+/// the lowest-index representative from any implication cycle that has no
+/// strictly stronger witness (`items` is already sorted in preference order).
+fn reduce_by_implication<T>(items: Vec<T>, implies_step: impl Fn(&T, &T) -> bool) -> Vec<T> {
+    if items.len() <= 1 {
+        return items;
     }
-    candidates
-        .retain(|g| !group_is_same_or_stronger(&new, g, role_ancestors, classification, chains));
-    candidates.push(new);
+    let n = items.len();
+    let mut direct = vec![Vec::new(); n];
+    for (i, lhs) in items.iter().enumerate() {
+        for (j, rhs) in items.iter().enumerate() {
+            if i != j && implies_step(lhs, rhs) {
+                direct[i].push(j);
+            }
+        }
+    }
+    let mut reaches = vec![HashSet::new(); n];
+    for (start, reach_from_start) in reaches.iter_mut().enumerate() {
+        let mut stack = vec![start];
+        while let Some(node) = stack.pop() {
+            for &next in &direct[node] {
+                if next != start && reach_from_start.insert(next) {
+                    stack.push(next);
+                }
+            }
+        }
+    }
+    items
+        .into_iter()
+        .enumerate()
+        .filter(|&(weaker, _)| {
+            !reaches
+                .iter()
+                .enumerate()
+                .any(|(stronger, stronger_reaches)| {
+                    stronger_reaches.contains(&weaker)
+                        && (!reaches[weaker].contains(&stronger) || stronger < weaker)
+                })
+        })
+        .map(|(_, item)| item)
+        .collect()
 }
 
 /// `candidate` is same-or-stronger than `other` when every fragment in
@@ -1403,5 +1401,110 @@ mod tests {
         // A named conclusion loses nothing: it reaches forms by subsumption.
         assert!(skipped(format!("SubClassOf({premise} :{a})")).is_empty());
         assert!(skipped(format!("EquivalentClasses(:{a} {premise})")).is_empty());
+    }
+
+    #[test]
+    fn cyclic_property_chain_implications_retain_one_group_representative() {
+        // spec/14 rule 6: a cycle of three property-chain implications inside
+        // one role group must retain one deterministic representative (lowest
+        // tuple) rather than eliminating the whole group.
+        let [a, x, y, z, w] = [id(2920), id(2921), id(2922), id(2923), id(2924)];
+        let [t, p, q, r] = [id(2930), id(2931), id(2932), id(2933)];
+        let probe = id(2934);
+
+        let group_members = format!(
+            "ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf(\
+             ObjectSomeValuesFrom(:{t} :{x}) \
+             ObjectSomeValuesFrom(:{t} :{y}) \
+             ObjectSomeValuesFrom(:{t} :{z})))"
+        );
+        let base_axioms = [
+            format!("SubClassOf(:{a} {group_members})"),
+            format!("SubClassOf(:{x} ObjectSomeValuesFrom(:{p} :{y}))"),
+            format!("SubClassOf(:{y} ObjectSomeValuesFrom(:{q} :{z}))"),
+            format!("SubClassOf(:{z} ObjectSomeValuesFrom(:{r} :{x}))"),
+            format!("SubObjectPropertyOf(ObjectPropertyChain(:{t} :{p}) :{t})"),
+            format!("SubObjectPropertyOf(ObjectPropertyChain(:{t} :{q}) :{t})"),
+            format!("SubObjectPropertyOf(ObjectPropertyChain(:{t} :{r}) :{t})"),
+        ];
+
+        let forward = axioms(&base_axioms);
+        let mut reversed = forward.clone();
+        reversed.reverse();
+        let mut rotated = forward.clone();
+        rotated.rotate_left(3);
+
+        for ordered in [&forward, &reversed, &rotated] {
+            let report = necessary_normal_form(ordered);
+            assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+            assert_eq!(
+                report.forms[&a].attributes,
+                vec![Attribute {
+                    group: 1,
+                    type_id: t,
+                    destination_id: x,
+                }]
+            );
+        }
+
+        // Confirm the single surviving attribute in group 1 still entails
+        // all three original restrictions under EL classification.
+        let surviving = &necessary_normal_form(&forward).forms[&a].attributes[0];
+        let mut verify_axioms = forward[1..].to_vec();
+        verify_axioms.push(ax(&format!(
+            "SubClassOf(:{a} ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:{} :{})))",
+            surviving.type_id, surviving.destination_id
+        )));
+        verify_axioms.push(ax(&format!("EquivalentClasses(:{probe} {group_members})")));
+        assert!(classify(&verify_axioms)
+            .classification
+            .is_subsumed_by(a, probe));
+
+        // When a strictly stronger witness W (higher SCTID than X) implies X
+        // and Y (creating a diamond), only W survives and the cycle drops.
+        let mut dominated = forward[1..].to_vec();
+        dominated.push(ax(&format!(
+            "SubClassOf(:{w} ObjectIntersectionOf(\
+             ObjectSomeValuesFrom(:{p} :{x}) \
+             ObjectSomeValuesFrom(:{p} :{y})))"
+        )));
+        dominated.push(ax(&format!(
+            "SubClassOf(:{a} ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf(\
+             ObjectSomeValuesFrom(:{t} :{x}) \
+             ObjectSomeValuesFrom(:{t} :{y}) \
+             ObjectSomeValuesFrom(:{t} :{z}) \
+             ObjectSomeValuesFrom(:{t} :{w}))))"
+        )));
+        assert_eq!(
+            necessary_normal_form(&dominated).forms[&a].attributes,
+            vec![Attribute {
+                group: 1,
+                type_id: t,
+                destination_id: w,
+            }]
+        );
+
+        // Across groups, an own-stated member of a cycle beats inherited ones
+        // even when an inherited member has a smaller SCTID.
+        let parent = id(2935);
+        let child = id(2936);
+        let mut inter_group = forward[1..].to_vec();
+        inter_group.push(ax(&format!(
+            "SubClassOf(:{parent} ObjectIntersectionOf(\
+             ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:{t} :{x})) \
+             ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:{t} :{y}))))"
+        )));
+        inter_group.push(ax(&format!("SubClassOf(:{child} :{parent})")));
+        inter_group.push(ax(&format!(
+            "SubClassOf(:{child} ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:{t} :{z})))"
+        )));
+        assert_eq!(
+            necessary_normal_form(&inter_group).forms[&child].attributes,
+            vec![Attribute {
+                group: 1,
+                type_id: t,
+                destination_id: z,
+            }]
+        );
     }
 }

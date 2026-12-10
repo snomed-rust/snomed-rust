@@ -117,9 +117,14 @@ skip report must use `load_release_dir`.
 exists:
 
 - A destination that is the same file as an input, whether by path, symbolic
-  link, or hard link, MUST be refused. Directory mode checks every
-  destination before writing any. (Without a Unix file identity a hard link
-  is not detected; the next point still keeps the input's content.)
+  link, or hard link, MUST be refused. Directory mode protects every RF2 release
+  file under the input directory across all release views (`Full`, `Snapshot`,
+  and `Delta`), not only the view being exported, and checks every destination
+  before writing any. (Without a Unix file identity a hard link is not detected;
+  the next point still keeps the input's content.)
+- Directory mode MUST also check each destination's resolved publication path
+  (following existing or not-yet-created symbolic-link targets) before writing
+  and refuse any collision where two inputs would publish to the same file.
 - A destination MUST be published only when complete: written to a temporary
   file beside it, then renamed into place. After an error the previous file,
   or the absence of one, remains. An existing file keeps its permissions, one

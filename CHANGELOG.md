@@ -13,6 +13,20 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+### Added
+- Module-version verification for `SnapshotStore::validate_with_module_versions`, `SnapshotStore::add_module_version` / `add_module_versions` / `module_version`, `ValidationReport::unverified_module_dependencies`, and `snomed-cli validate --module-version MODULE=DATE`.
+- `constants::OWL_AXIOM_REFSET` (`733073007`) and `constants::OWL_ONTOLOGY_REFSET` (`762103008`) constants in `snomed-core`.
+
+### Changed
+- `snomed-cli export` directory export now protects input files across all release views (`Full`, `Snapshot`, and `Delta`) and rejects colliding resolved publication paths (including dangling symlink targets) before writing.
+- `snomed-cli classify` and `snomed-cli nnf` skip OWL Ontology refset (`762103008`) header rows instead of attempting to parse them as OWL axiom expressions.
+- Updated `spec/14-necessary-normal-form.md` redundancy overview and `agents/fhir-engineer.md` percent-decoding documentation to match implementation behavior.
+
+### Fixed
+- Retained a representative group when role groups mutually imply one another through cyclic property chains during necessary normal form reduction in `snomed-classify`.
+- Required at least one whitespace character or comment between consecutive terms in typed ECL search-term sets (`snomed-ecl`).
+- Excluded generated `fuzz/corpus/` and `fuzz/artifacts/` directories from the spec-citation walker and gated CI post-build cache cleans on cache misses with matching toolchains.
+
 ## [0.59.0] — 2026-12-05
 
 **Behavior changes, some breaking.** ECL `!=` returns different results, some

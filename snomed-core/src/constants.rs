@@ -102,6 +102,11 @@ pub const COMPONENT_ANNOTATION_REFSET: SctId = SctId::new_unchecked(1292992004);
 /// `1292995002 |Member annotation with string value reference set|`
 /// (spec/08).
 pub const MEMBER_ANNOTATION_REFSET: SctId = SctId::new_unchecked(1292995002);
+/// `733073007 |OWL axiom reference set|` (spec/08, spec/12).
+pub const OWL_AXIOM_REFSET: SctId = SctId::new_unchecked(733073007);
+/// `762103008 |OWL ontology reference set|` (spec/08, spec/12): carries
+/// `Prefix(...)` and `Ontology(...)` header rows rather than axioms.
+pub const OWL_ONTOLOGY_REFSET: SctId = SctId::new_unchecked(762103008);
 
 // -- Historical association reference sets -------------------------------
 
@@ -160,6 +165,8 @@ mod tests {
             ORDERED_ASSOCIATION_TYPE_REFSET,
             COMPONENT_ANNOTATION_REFSET,
             MEMBER_ANNOTATION_REFSET,
+            OWL_AXIOM_REFSET,
+            OWL_ONTOLOGY_REFSET,
             HISTORICAL_ASSOCIATION_REFSET,
             SAME_AS_ASSOCIATION_REFSET,
             REPLACED_BY_ASSOCIATION_REFSET,

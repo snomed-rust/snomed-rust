@@ -36,7 +36,7 @@ snomed-cli lookup <release-dir> <id>        look up a concept: FSN, synonyms, pa
 snomed-cli ecl <release-dir> <expression>   evaluate an ECL expression (quote it)
 snomed-cli export <rf2-file> [output-file]  convert one RF2 file to NDJSON (stdout if no output file)
 snomed-cli export <release-dir> <output-dir> [--full]  convert every exportable file in a release directory to NDJSON
-snomed-cli validate <release-dir> [--full]  check referential integrity and IS-A acyclicity
+snomed-cli validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  check referential integrity, IS-A acyclicity, and module dependencies
 snomed-cli classify <release-dir> [concept-id] [--full]  classify the release's OWL axioms
 snomed-cli nnf <release-dir> [concept-id] [--full]  necessary normal form: proximal parents + reduced attributes
 ```
@@ -201,9 +201,11 @@ Concept/Relationship files — one clean, one with a relationship whose
 `sourceId` doesn't resolve to a loaded concept; only the file count/elapsed
 time in the first block are illustrative.) Checks referential integrity
 (every description's `conceptId`, every relationship's `sourceId`/
-`destinationId`, resolve to a loaded concept) and IS-A acyclicity (no
+`destinationId`, resolve to a loaded concept), IS-A acyclicity (no
 concept sits on a cycle in the active inferred `116680003 |is a|` graph —
-spec/07 rule 3). Findings are grouped by category, each listing the ids of
+spec/07 rule 3), and module dependencies (spec/08 rule 5, distinguishing
+unsatisfied dependencies from unverified ones when no authoritative version
+is declared via `--module-version <id>=<YYYYMMDD>`). Findings are grouped by category, each listing the ids of
 the offending components. Concrete-value relationships contribute a
 source reference. A release with missing concept rows still reports the
 offending relationship and description ids. Refset `referencedComponentId` dangling checks

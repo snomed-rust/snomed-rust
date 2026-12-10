@@ -39,6 +39,7 @@ use snomed_core::components::{
     AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,
 };
 use snomed_core::sctid::SctId;
+use snomed_core::time::EffectiveTime;
 use snomed_rf2::filename::ReleaseFileName;
 use snomed_rf2::reader::Rf2Reader;
 use snomed_rf2::record::Rf2Record;
@@ -100,8 +101,8 @@ fn usage() -> String {
             "convert every exportable file in a release directory to NDJSON",
         ),
         (
-            "validate <release-dir> [--full]",
-            "check referential integrity and IS-A acyclicity",
+            "validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...",
+            "check referential integrity, IS-A acyclicity, and module dependencies",
         ),
         (
             "classify <release-dir> [concept-id] [--full]",
@@ -244,10 +245,53 @@ impl std::fmt::Display for ValidationFailed {
 
 impl Error for ValidationFailed {}
 
+type ValidateArgs<'a> = (&'a str, ReleaseType, Vec<(SctId, EffectiveTime)>);
+
+fn parse_validate_args(args: &[String]) -> Result<ValidateArgs<'_>, Box<dyn Error>> {
+    let usage_msg = "validate <release-dir> [--full] [--module-version <module-id>=<YYYYMMDD>]...";
+    let mut dir = None;
+    let mut release_type = ReleaseType::Snapshot;
+    let mut module_versions = Vec::new();
+    let mut iter = args.iter();
+    while let Some(arg) = iter.next() {
+        match arg.as_str() {
+            "--full" => release_type = ReleaseType::Full,
+            "--module-version" => {
+                let spec = iter.next().ok_or_else(|| {
+                    format!(
+                        "`--module-version` requires `<module-id>=<YYYYMMDD>`\nusage: {usage_msg}"
+                    )
+                })?;
+                module_versions.push(parse_module_version_flag(spec)?);
+            }
+            other if other.starts_with('-') => {
+                return Err(format!("unknown option `{other}`\nusage: {usage_msg}").into());
+            }
+            other => {
+                if dir.replace(other).is_some() {
+                    return Err(format!("unexpected argument `{other}`\nusage: {usage_msg}").into());
+                }
+            }
+        }
+    }
+    let dir = dir.ok_or_else(|| format!("usage: {usage_msg}"))?;
+    Ok((dir, release_type, module_versions))
+}
+
+fn parse_module_version_flag(spec: &str) -> Result<(SctId, EffectiveTime), Box<dyn Error>> {
+    let Some((module, date)) = spec.split_once('=') else {
+        return Err(format!(
+            "invalid `--module-version` `{spec}`: expected `<module-id>=<YYYYMMDD>`"
+        )
+        .into());
+    };
+    Ok((SctId::parse(module)?, EffectiveTime::parse(date)?))
+}
+
 fn cmd_validate(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, release_type) = parse_load_args(args, "validate <release-dir> [--full]")?;
+    let (dir, release_type, module_versions) = parse_validate_args(args)?;
     let (store, mut out) = load(dir, release_type)?;
-    let report = store.validate();
+    let report = store.validate_with_module_versions(module_versions);
 
     if report.is_clean() {
         if store.concept_count() == 0 {
@@ -295,6 +339,16 @@ fn cmd_validate(args: &[String]) -> Result<String, Box<dyn Error>> {
             report.unsatisfied_module_dependencies.len()
         );
         for id in &report.unsatisfied_module_dependencies {
+            let _ = writeln!(out, "    {id}");
+        }
+    }
+    if !report.unverified_module_dependencies.is_empty() {
+        let _ = writeln!(
+            out,
+            "  module dependencies whose target module version is not verified (spec/08 rule 5) ({}):",
+            report.unverified_module_dependencies.len()
+        );
+        for id in &report.unverified_module_dependencies {
             let _ = writeln!(out, "    {id}");
         }
     }
@@ -393,6 +447,12 @@ fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Vec<Axiom> {
     let mut axioms = Vec::new();
     let mut parse_failures: Vec<(SctId, String)> = Vec::new();
     for member in store.all_owl_expression_members() {
+        // spec/12: OWL Ontology refset rows (762103008) carry Prefix/Ontology
+        // headers rather than concept axioms, even though both share the
+        // `sct2_sRefset_OWLExpression` pattern.
+        if member.core.refset_id == snomed_core::constants::OWL_ONTOLOGY_REFSET {
+            continue;
+        }
         match snomed_owl::parse(&member.owl_expression) {
             Ok(axiom) => axioms.push(axiom),
             Err(e) => parse_failures.push((member.core.referenced_component_id, e.to_string())),
@@ -635,7 +695,15 @@ fn cmd_export_dir(args: &[String]) -> Result<String, Box<dyn Error>> {
         _ => return Err(usage.into()),
     };
 
-    let files = snomed_store::list_release_files(Path::new(dir), release_type)?;
+    let mut protected = Vec::new();
+    let mut files = Vec::new();
+    for view in [ReleaseType::Full, ReleaseType::Snapshot, ReleaseType::Delta] {
+        let found = snomed_store::list_release_files(Path::new(dir), view)?;
+        protected.extend(found.iter().map(|(path, _)| path.clone()));
+        if view == release_type {
+            files = found;
+        }
+    }
     let mut jobs = Vec::new();
     let mut skipped = Vec::new();
     let mut outputs = std::collections::BTreeMap::new();
@@ -662,9 +730,22 @@ fn cmd_export_dir(args: &[String]) -> Result<String, Box<dyn Error>> {
         jobs.push((path, destination, export));
     }
 
-    // Every destination is checked before any is written.
-    for (_, destination, _) in &jobs {
-        reject_input_as_output(files.iter().map(|(path, _)| path.as_path()), destination)?;
+    // Every destination is checked before any is written: reject inputs across
+    // all release views and refuse distinct outputs whose resolved publication
+    // paths target the same file (spec/02-release-types.md, "Exporting").
+    let mut published = std::collections::BTreeMap::new();
+    for (path, destination, _) in &jobs {
+        reject_input_as_output(protected.iter().map(PathBuf::as_path), destination)?;
+        let target = publication_key(destination)?;
+        if let Some(first) = published.insert(target, path.as_path()) {
+            return Err(format!(
+                "{} and {} would both publish to {}",
+                first.display(),
+                path.display(),
+                destination.display(),
+            )
+            .into());
+        }
     }
 
     fs::create_dir_all(out_dir)?;
@@ -873,6 +954,24 @@ fn resolve_new_target(destination: &Path) -> Result<PathBuf, Box<dyn Error>> {
         target = target.with_file_name(next);
     }
     Err(format!("{}: too many symbolic links", destination.display()).into())
+}
+
+/// Canonicalizes a destination's resolved publication path so directory export
+/// can detect two jobs targeting the same existing or not-yet-created file.
+fn publication_key(destination: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    if let Ok(canonical) = fs::canonicalize(destination) {
+        return Ok(PathBuf::from(
+            canonical.to_string_lossy().to_ascii_lowercase(),
+        ));
+    }
+    let resolved = resolve_new_target(destination)?;
+    let parent = resolved.parent().unwrap_or(Path::new(""));
+    let name = resolved.file_name().unwrap_or(resolved.as_os_str());
+    let target = match fs::canonicalize(parent) {
+        Ok(canonical_parent) => canonical_parent.join(name),
+        Err(_) => resolved,
+    };
+    Ok(PathBuf::from(target.to_string_lossy().to_ascii_lowercase()))
 }
 
 /// Publishes one output file only when all of it has been written

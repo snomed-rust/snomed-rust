@@ -64,6 +64,21 @@ fuzz_target!(|data: &str| {
                 Ok(ExpressionConstraint::Top(_) | ExpressionConstraint::Bottom(_))
             ));
         }
+        // Successive typed search terms require mws (whitespace or comment).
+        for bad in [
+            "* {{ D term = (\"a\"\"b\") }}",
+            "^ 447562003 {{ M mapTarget = (\"a\"\"b\") }}",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+        for good in [
+            "* {{ D term = (\"a\" \"b\") }}",
+            "* {{ D term = (\"a\"/*c*/\"b\") }}",
+            "^ 447562003 {{ M mapTarget = (\"a\" \"b\") }}",
+            "^ 447562003 {{ M mapTarget = (\"a\"/*c*/\"b\") }}",
+        ] {
+            assert!(parse(good).is_ok(), "{good}");
+        }
     });
 
     // Check the language-code production independently of whether the
