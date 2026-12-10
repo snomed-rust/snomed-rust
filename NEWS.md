@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.59.0**, released 2026-12-05 |
+| Version | **0.60.0**, released 2026-12-10 |
 | Crates | nine, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -19,11 +19,12 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.59.0 changes what ECL attribute `!=` returns, to match official ECL: it
-now tests each value, where it used to negate the whole check. No error is
-raised, so review saved queries that use `!=`. Some other queries that were
-accepted before are now rejected, store sequences now come back in a fixed
-order, and several audit findings are fixed. Full detail is in the
+0.60.0 fixes six audit findings. A directory export can no longer
+overwrite a Full input file or write two outputs to one place; necessary
+normal forms no longer lose a role group when property chains make its
+restrictions imply each other; `validate` accepts authoritative module
+versions and reports dependencies it cannot verify; and ECL search-term
+sets need a space between terms. Full detail is in the
 [changelog](CHANGELOG.md).
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
@@ -86,6 +87,7 @@ project is young and says so.
 | 2026-09-13 | 0.55.0 — `{{ M ... }}`'s `typeId` extends to `MemberAnnotationRefsetMember` |
 | 2026-09-13 | 0.56.0 — `{{ M ... }}`'s `value` extends to `MemberAnnotationRefsetMember` |
 | 2026-12-03 | 0.58.0 — audit fixes: classifier soundness, exact ECL numeric comparison, nesting-depth limits |
+| 2026-12-10 | 0.60.0 — export input protection, normal-form cycle fix, module-version validation |
 | 2026-12-05 | 0.59.0 — ECL `!=` follows the official per-value reading; deterministic store order; audit fixes |
 
 ## Following updates

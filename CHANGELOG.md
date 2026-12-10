@@ -13,6 +13,14 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+## [0.60.0] — 2026-12-10
+
+**Behavior changes.** `snomed-cli export` now refuses some directory
+exports it used to perform (shared publication paths, outputs linked to
+any release view), ECL typed term sets reject adjacent strings with no
+separator, and `validate` reports dependencies it cannot verify separately
+from unsatisfied ones.
+
 ### Added
 - Module-version verification for `SnapshotStore::validate_with_module_versions`, `SnapshotStore::add_module_version` / `add_module_versions` / `module_version`, `ValidationReport::unverified_module_dependencies`, and `snomed-cli validate --module-version MODULE=DATE`.
 - `constants::OWL_AXIOM_REFSET` (`733073007`) and `constants::OWL_ONTOLOGY_REFSET` (`762103008`) constants in `snomed-core`.

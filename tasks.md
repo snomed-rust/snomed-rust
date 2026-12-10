@@ -115,6 +115,13 @@ from 2026-11-25 through release 0.59.0 are in
       multi-parent hierarchy. Record build time, peak memory, and query cost
       before proposing a closure index.
 
+### Release 0.60.0 (2026-12-10)
+
+- [x] Bumped all nine crates to 0.60.0 (the 7 December audit fixes,
+      module-version validation, OWL refset constants); updated the site's
+      SvelteKit/Vite and the fuzz and bench lockfiles; checked on Rust 1.98,
+      1.99 and 1.100.1.
+
 ### Test automation audit, 7 December 2026
 
 - [x] Audited test automation on 7 December 2026 using five CI runs on
