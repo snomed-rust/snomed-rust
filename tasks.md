@@ -121,6 +121,10 @@ from 2026-11-25 through release 0.59.0 are in
       module-version validation, OWL refset constants); updated the site's
       SvelteKit/Vite and the fuzz and bench lockfiles; checked on Rust 1.98,
       1.99 and 1.100.1.
+- [x] Published all nine crates at 0.60.0 on 2026-12-10 from signed tag
+      `v0.60.0` (CI green on `9b5173e`). `snomed-core` went first; the
+      other eight needed `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
+      (maintainer-approved) to get past the 2-day `global-min-publish-age`.
 
 ### Test automation audit, 7 December 2026
 
