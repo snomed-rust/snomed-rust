@@ -98,6 +98,7 @@ directly).
 | `900000000000497000` | CTV3 simple map |
 | `447562003` | ICD-10 extended map |
 | `900000000000534007` | Module dependency |
+| `900000000000456007` | Reference set descriptor |
 | `723560006` | MRCM Domain international reference set |
 | `723561005` | MRCM Attribute Domain international reference set |
 | `723562003` | MRCM Attribute Range international reference set |

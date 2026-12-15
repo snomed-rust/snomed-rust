@@ -21,4 +21,15 @@ fuzz_target!(|data: &str| {
     let first = evaluate(&expr, store);
     let second = evaluate(&expr, store);
     assert_eq!(first, second, "evaluation must be deterministic");
+    // A published snapshot has no unassigned times (spec/10). Adding
+    // that exclusion to a concept filter cannot change its result.
+    if let snomed_ecl::ExpressionConstraint::ConceptFilter { mut filters, inner } = expr {
+        use snomed_ecl::ast::{ConceptFilterKind, EffectiveTimeFilter, TimeComparisonOp};
+        filters.push(ConceptFilterKind::EffectiveTime(EffectiveTimeFilter {
+            operator: TimeComparisonOp::NotEq,
+            values: Vec::new(),
+        }));
+        let filtered = snomed_ecl::ExpressionConstraint::ConceptFilter { inner, filters };
+        assert_eq!(first, evaluate(&filtered, store));
+    }
 });

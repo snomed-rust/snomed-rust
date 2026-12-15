@@ -24,8 +24,8 @@ pub enum ImplicitValueSet {
     /// `?fhir_vs=ecl/[ecl]` — an arbitrary ECL expression, evaluated via
     /// `snomed-ecl`. Holds the UTF-8 ECL text after the URL parser decodes it.
     Ecl(String),
-    /// `?fhir_vs=refset` (bare, no `[sctid]`) — every concept that is
-    /// itself a refset identifier with at least one active member.
+    /// `?fhir_vs=refset` — refsets with active members or an active
+    /// order-zero descriptor, including empty refsets (spec/11 rule 8).
     AllRefsets,
 }
 
@@ -180,6 +180,8 @@ pub fn expand(
     let value_set = parse_implicit_value_set(url)?;
     let mut filtered = candidate_ids(store, &value_set)?;
     filtered.sort_unstable();
+    // A populated refset can also have an explicit descriptor (spec/11 rule 8).
+    filtered.dedup();
     let needle = options.filter.map(str::to_lowercase);
     // Hierarchy, membership, and ECL queries can yield ids without a loaded
     // concept row. Resolve them before counting or paging (spec/11 rule 6).
@@ -274,7 +276,16 @@ fn candidate_ids(
             let expr = snomed_ecl::parse(text).map_err(|e| FhirError::InvalidEcl(e.to_string()))?;
             snomed_ecl::evaluate(&expr, store).into_iter().collect()
         }
-        ImplicitValueSet::AllRefsets => store.refset_ids().collect(),
+        ImplicitValueSet::AllRefsets => {
+            use snomed_core::constants::REFSET_DESCRIPTOR;
+            let described = store.refset_members(REFSET_DESCRIPTOR).filter(|&id| {
+                store
+                    .refset_descriptor_members(REFSET_DESCRIPTOR, id)
+                    .iter()
+                    .any(|row| row.attribute_order == 0)
+            });
+            store.refset_ids().chain(described).collect()
+        }
     })
 }
 
@@ -675,6 +686,105 @@ mod tests {
         .unwrap();
         let codes: Vec<SctId> = result.contains.iter().map(|c| c.code).collect();
         assert_eq!(codes, vec![DISEASE]);
+    }
+
+    #[test]
+    fn bare_refsets_include_explicit_definitions_independently_of_members() {
+        use snomed_rf2::refset::{
+            RefsetDescriptorRefsetMember, RefsetMemberCore, SimpleRefsetMember,
+        };
+
+        let [empty, retired_members, populated, missing, inactive, extra_only, withdrawn, historical] =
+            [7100, 7101, 7102, 7103, 7104, 7105, 7106, 7107]
+                .map(|item| SctId::compose(item, ComponentType::Concept, None).unwrap());
+        let mut b = SnapshotStore::builder();
+        for id in [
+            empty,
+            retired_members,
+            populated,
+            extra_only,
+            withdrawn,
+            historical,
+            FINDING,
+        ] {
+            b.add_concept(concept(id, true));
+        }
+        b.add_concept(concept(inactive, false));
+        let core = |uuid, refset_id, referenced_component_id, active| RefsetMemberCore {
+            id: MemberId::from_u128(uuid),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active,
+            module_id: constants::CORE_MODULE,
+            refset_id,
+            referenced_component_id,
+        };
+        for (uuid, id, active, attribute_order) in [
+            (1, empty, true, 0),
+            (2, retired_members, true, 0),
+            (3, populated, true, 0),
+            (4, missing, true, 0),
+            (5, inactive, true, 0),
+            (6, extra_only, true, 1),
+            (7, withdrawn, false, 0),
+        ] {
+            b.add_refset_descriptor_member(RefsetDescriptorRefsetMember {
+                core: core(uuid, constants::REFSET_DESCRIPTOR, id, active),
+                attribute_description_id: ROOT,
+                attribute_type_id: ROOT,
+                attribute_order,
+            });
+        }
+        for (uuid, id, active) in [
+            (8, retired_members, false),
+            (9, populated, true),
+            (10, historical, false),
+        ] {
+            b.add_simple_member(SimpleRefsetMember {
+                core: core(uuid, id, FINDING, active),
+            });
+        }
+        let store = b.build();
+        let bare = "http://snomed.info/sct?fhir_vs=refset";
+        let codes = |url: &str, options: ExpandOptions| {
+            let page = expand(&store, url, &options).unwrap();
+            (
+                page.total,
+                page.contains
+                    .into_iter()
+                    .map(|c| c.code)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(
+            codes(bare, ExpandOptions::default()),
+            (4, vec![empty, retired_members, populated, inactive])
+        );
+        assert_eq!(
+            codes(
+                bare,
+                ExpandOptions {
+                    active_only: true,
+                    offset: 1,
+                    count: Some(2),
+                    ..Default::default()
+                }
+            ),
+            (3, vec![retired_members, populated])
+        );
+        for id in [empty, retired_members] {
+            assert_eq!(
+                codes(&format!("{bare}/{id}"), ExpandOptions::default()),
+                (0, vec![])
+            );
+        }
+        assert_eq!(
+            codes(&format!("{bare}/{populated}"), ExpandOptions::default()),
+            (1, vec![FINDING])
+        );
+        assert_eq!(
+            store.refset_ids().collect::<Vec<_>>(),
+            vec![populated, constants::REFSET_DESCRIPTOR]
+        );
     }
 
     #[test]

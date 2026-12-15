@@ -37,23 +37,44 @@ example, a newly rejected example, or an unexpected success should prompt
 review. Keep the routine regression tests synthetic and offline.
 [Local filter semantics](../../10-ecl-filters.md) · [Documented ECL limits](../../10-ecl-unimplemented.md)
 
+### Repeating the check
+
+On 15 December 2026 the parser accepted 113 examples. The remaining
+eight rejections are checked by path and error. Four examples use a
+six-digit placeholder with partition 11, which requires at least 11
+digits (spec/04 rule 2). Synthetic tests exercise those shapes with
+generated identifiers. Example 8.4.4 uses `en-nhs-clinical` where the
+supported Appendix C alias is `en-x-nhs-clinical`. The other three use
+the unsupported features in the table above.
+
+From the workspace root, point `ECL_GRAMMAR` at an absolute path to a
+clean checkout of the [pinned revision](https://github.com/IHTSDO/snomed-expression-constraint-language/tree/b0e07105ae395821bcc953f3d6084b57dc7bef2c).
+The test reads the example paths from that commit and checks the working
+tree before parsing. Routine workspace tests need no checkout.
+
+```sh
+ECL_GRAMMAR=/path/to/snomed-expression-constraint-language \
+  cargo test -p snomed official_ecl_examples -- --ignored
+```
+
 ## Establish which refsets a FHIR expansion should list
 
 FerroTERM's December comparison with Snowstorm Lite reports 26 agreements
 in 30 comparisons over one International Edition. One divergence was the
 bare `?fhir_vs=refset` URL. HL7 defines it in terms of refsets explicitly
-defined in the edition. Here, `expand` takes the keys of the active membership
-index, then drops identifiers without a loaded concept. An active refset
-concept whose last member was inactivated can disappear from that index even
-though the concept and its descriptor are still present. The existing tests
-cover an active member and a missing concept. [Upstream run and divergences](https://github.com/FerroHEALTH/FerroTERM/blob/396eb77ca3317917210a8b916db68ffb1565c765/conformance/differential/runs/2026-12-07-snowstorm-lite-int-20261101.md) · [HL7 R4 implicit value sets](https://hl7.org/fhir/R4/snomedct.html#implicit) · [Local expansion and tests](../../../snomed-fhir/src/expand.rs)
+defined in the edition. On 8 December, `expand` took the keys of the active
+membership index and dropped identifiers without a loaded concept. An active
+refset concept whose last member was inactivated could disappear from that
+index even though the concept and its descriptor were still present.
+[Upstream run and divergences](https://github.com/FerroHEALTH/FerroTERM/blob/396eb77ca3317917210a8b916db68ffb1565c765/conformance/differential/runs/2026-12-07-snowstorm-lite-int-20261101.md) · [HL7 R4 implicit value sets](https://hl7.org/fhir/R4/snomedct.html#implicit) · [Local expansion and tests](../../../snomed-fhir/src/expand.rs)
 
-Start with a hand-written snapshot containing a described refset with zero
-members, one with only inactive members, and a populated control. Determine
-what RF2 evidence establishes a defined refset when only part of an edition
-is loaded. Record that decision in the FHIR spec before changing selection.
-Assert the actual codes and total for both the bare URL and the per-refset
-URL. Preserve the store's active membership contract for ECL callers.
+On 15 December 2026 [spec/11 rule 8](../../11-fhir.md) settled the
+partial-snapshot policy. An active order-zero descriptor or active
+membership identifies a refset. Individual expansions and ECL membership
+still use only active members. The test
+`bare_refsets_include_explicit_definitions_independently_of_members`
+checks both URL forms on a synthetic snapshot with empty, inactive-only
+and populated refsets.
 [RF2 descriptor columns](../../08-refset-files.md) · [FHIR expansion contract](../../11-fhir.md)
 
 For an operator with licensed data, extend the existing release rehearsal
@@ -81,6 +102,10 @@ per query on the same machine. Pursue a std-only index experiment only if a
 consumer workload shows traversal is a bottleneck. Compare result IDs on
 partial and cyclic graphs before considering adoption.
 [Benchmark policy](../../rust-bench.md) · [FerroTERM measurement conditions](https://github.com/FerroHEALTH/FerroTERM/blob/396eb77ca3317917210a8b916db68ffb1565c765/bench/records/2026-09-23-apple-m2/README.md)
+
+The [15 December baseline](../../../BENCHMARKS.md#repeated-descendant-queries)
+records build time, process peak RSS and repeated query costs on a seeded
+multi-parent hierarchy. Keep on-demand traversal pending consumer evidence.
 
 ## Trademarks
 

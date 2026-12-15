@@ -18,6 +18,24 @@ never to an arbitrary `subExpressionConstraint` — see 10-ecl.md's
 specific refset to look member rows up against, which an arbitrary
 already-evaluated set doesn't carry).
 
+## Shared filter values
+
+The [pinned brief grammar](https://github.com/IHTSDO/snomed-expression-constraint-language/blob/b0e07105ae395821bcc953f3d6084b57dc7bef2c/syntax/abnf-brief.txt)
+allows `1` and `0` in `active` filters on concepts, descriptions, and
+members (spec/10 rule 11). Each is exactly one digit. Both `=` and `!=`
+use the same semantics as the word forms. The member field `grouped`
+still takes only `true` or `false`.
+
+An [empty time literal](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-expression-constraint-language/behaviour-specification-with-examples/6.9-concept-filters)
+(`""`) denotes an unassigned date. RF2 dates in this workspace are
+mandatory (spec/09). No stored date equals or orders against an unassigned
+date, and every stored date differs from it. Thus the parser MUST omit
+empty literals from the list of comparison dates in every time filter,
+including member fields. An empty list matches only `!=`. This preserves
+the existing any/none semantics for mixed sets. The syntax still requires
+at least one quoted value, with whitespace or a comment separating values.
+Nonempty literals still require calendar validation (spec/10 rule 13).
+
 ## Concept filter constraint (`{{ C ... }}`)
 
 `inner {{ C filter (, filter)* }}` restricts `inner`'s evaluated set to
@@ -72,7 +90,7 @@ chain, each seeing only what the previous one let through.
   is a deliberately separate type from `NumericComparisonOp` even though
   the six operator symbols are identical, specifically so this
   simplicity isn't lost by reusing a type whose `Eq`/`NotEq` mean
-  something more complicated elsewhere. A malformed `timeValue` (not
+  something more complicated elsewhere. A malformed nonempty `timeValue` (not
   `YYYYMMDD`, or an invalid calendar date) is rejected via
   `EclError::InvalidEffectiveTime`, wrapping the same
   `EffectiveTimeError` RF2 parsing uses (spec/09) — the same "reuse the
@@ -110,15 +128,24 @@ Implemented filter kinds:
 
 | Filter | Form | Matches |
 |---|---|---|
+| `descriptionIdFilter` | `id` with `=` or `!=` and one ID or a parenthesized set | the same description's own `id` (spec/10 rule 14) |
 | `termFilter` | `term (=\|!=) (typedSearchTerm \| typedSearchTermSet)` | the description's `term`, by the search type each term names (`match:` when none is written) |
 | `typeTokenFilter` | `type (=\|!=) (typeToken \| typeTokenSet)`, tokens `fsn`/`syn`/`def` | the description's `typeId` against spec/06's three types |
 | `typeIdFilter` | `typeId` with a subexpression or concept-reference set | the same question as `type`, with a concept expression instead of a keyword — what a generated query carries |
 | `languageFilter` | `language (=\|!=) (languageCode \| languageCodeSet)`, codes bare (`en`, not `"en"`) | the description's `languageCode` column (spec/06), case-insensitively |
 | `dialectIdFilter` | `dialectId (=\|!=) sctid [acceptabilitySet]` | active membership of that Language reference set (spec/08), optionally narrowed to `(preferred)` / `(acceptable)` |
 | `dialectAliasFilter` | `dialect (=\|!=) alias [acceptabilitySet]` | the same membership test after case-insensitive Appendix C alias resolution |
-| `activeFilter` | `active (=\|!=) (true\|false\|*)` | the description's own `active` column |
+| `activeFilter` | `active (=\|!=) (true\|false\|1\|0\|*)` | the description's own `active` column |
 | `moduleFilter` | `moduleId` with a subexpression or concept-reference set | the description's `moduleId` |
 | `effectiveTimeFilter` | `effectiveTime` with a comparison and date(s) | the description's `effectiveTime` |
+
+The [description ID production](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-expression-constraint-language/design/5-syntax-specification)
+requires one or more bare description SCTIDs. Validate each SCTID per
+spec/10 rule 1 and require partition 01 or 11 (spec/06 rule 1). Compare
+the description ID directly, without resolving it as a concept. Equality
+requires membership in the set, and inequality requires absence from it.
+A different description of the same concept can satisfy `!=` only if it
+also meets every other filter in that block.
 
 Three rules this section fixes, each a judgment call the official sources
 leave open or state only implicitly:

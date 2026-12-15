@@ -158,12 +158,6 @@ minus the parts out of scope below):
   pool as real numbered groups; nothing in either the OWL toolkit's docs
   or the official ECL/model guides suggests group 0 gets special
   treatment here, and the reference implementation treats it uniformly),
-  Across the whole set of a concept's groups (grouped *and* ungrouped —
-  an ungrouped attribute is modeled as its own singleton group, per the
-  Java reference's `toZeroGroups`, and competes in the *same* redundancy
-  pool as real numbered groups; nothing in either the OWL toolkit's docs
-  or the official ECL/model guides suggests group 0 gets special
-  treatment here, and the reference implementation treats it uniformly),
   redundancy elimination closes implication transitively across the
   compared groups (and within each group's fragments) and keeps one
   deterministic representative from each cycle of implications that has no

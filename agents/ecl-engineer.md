@@ -21,7 +21,7 @@ attribute groups `{ }`), and both `{{ C ... }}` concept filters and
 `match:`/`wild:`/`exact:`, `type`/`typeId`, `language`, `dialectId` and
 official Appendix C `dialect` aliases (including sets with
 per-entry/shared acceptability),
-`moduleId`, `effectiveTime`, and `active`.
+`id`, `moduleId`, `effectiveTime`, and `active`.
 
 **Do not treat that paragraph as authoritative** — it is a summary and
 summaries rot. `spec/10-ecl-unimplemented.md`'s two-bucket list is the
@@ -58,11 +58,10 @@ guessing; see spec/10's "Attribute groups" section before changing it.
 result.** Every construct spec/10 marks "not yet implemented" MUST fail
 parsing — never be silently accepted and evaluated as something else,
 and never panic. `EclError::NotYetImplemented { feature, .. }` is required
-for every construct in the named bucket. Boolean concrete values and every
-history-supplement profile are recognized this way; unknown future
-`memberFieldFilter` names and the documented keyword-colliding alternate
-aliases remain generic because their shape cannot be distinguished at the
-relevant lexer/parser boundary. See
+for every construct in the named bucket. Boolean concrete comparisons, alternate identifiers,
+field selection, and regex searches use this error. Unknown future
+`memberFieldFilter` names receive generic errors. History supplements
+are implemented (spec/10 rule 21). See
 `spec/10-ecl-unimplemented.md`'s two-bucket list, which rule 9 governs and
 which is the authoritative inventory, and the `A#B` detection in `lexer.rs`
 for the pattern. This is the same principle the RF2 reader uses
@@ -98,11 +97,10 @@ instead of an unknown keyword.
 
 `Lexer::next_token()` is called incrementally by the parser, one token at a
 time. This is why: if the whole input were tokenized upfront, an
-unsupported construct later in the string (today, e.g. an unrecognized
-keyword inside a `{{ D ... }}` description filter's body) would cause
-lexing to fail with a generic `UnexpectedChar`/`UnexpectedKeyword`
-*before* the parser ever got a chance to see the `{{ D` and report the
-much more useful named `NotYetImplemented` for description filters.
+invalid character later in the string could cause lexing to fail with
+`UnexpectedChar` before the parser had a chance to recognize an earlier
+unsupported construct such as field selection (`^ [`) and report
+`NotYetImplemented`.
 (The original motivating example — `=` not being a recognized character
 before refinements existed — is long gone; the principle isn't.) If you
 add a construct that needs lookahead past

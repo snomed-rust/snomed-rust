@@ -177,9 +177,9 @@ concept), `?fhir_vs=isa/[sctid]` (self + descendants, via
 `?fhir_vs=refset/[sctid]` (`SnapshotStore::refset_members`),
 `?fhir_vs=ecl/[ecl]` (`snomed_ecl::parse`/`evaluate` directly, so an
 invalid ECL expression comes back as `FhirError::InvalidEcl`, never a
-panic), and the bare `?fhir_vs=refset` (`SnapshotStore::refset_ids` — the
-key set of the same unified refset-membership index `refset_members`/
-`is_member` already use; no new index was needed). `activeOnly`/`count`/
+panic), and the bare `?fhir_vs=refset` (refset concepts
+with active members or an active order-zero descriptor, including empty
+refsets, per spec/11 rule 8). `activeOnly`/`count`/
 `offset`/`includeDesignations` are supported; `filter` does a
 case-insensitive substring match against active description terms — a
 deliberate simplification, not full-text search. `total` always reflects

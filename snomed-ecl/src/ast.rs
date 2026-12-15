@@ -234,6 +234,13 @@ pub enum RefsetOperand {
 /// description".
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DescriptionFilterKind {
+    /// Compare the description's own SCTID with one or more literal IDs (spec/10 rule 14).
+    Id {
+        /// `true` for `!=`, which excludes all listed IDs.
+        negated: bool,
+        /// Description SCTIDs in source order (spec/06 rule 1).
+        values: Vec<SctId>,
+    },
     /// `term (=|!=) (typedSearchTerm | typedSearchTermSet)` — spec/10.
     /// The search type defaults to the grammar's `match:`; `wild:` and
     /// `exact:` are implemented too (see [`SearchType`]). `regex:` is
@@ -267,7 +274,7 @@ pub enum DescriptionFilterKind {
     /// `effectiveTime (=|!=|<=|<|>=|>) (timeValue | timeValueSet)` — the
     /// description's own `effectiveTime` (spec/06), not its concept's.
     EffectiveTime(EffectiveTimeFilter),
-    /// `active (=|!=) (true|false|*)` — the same filter the concept
+    /// `active (=|!=) (true|false|1|0|*)` — the same filter the concept
     /// constraint has, applied to the description's own `active` column.
     /// Its presence also turns off the active-only default (spec/10).
     Active(ActiveFilter),
@@ -387,7 +394,7 @@ pub enum DescriptionTypeValue {
 /// `effectiveTimeFilter` — see [`ExpressionConstraint::ConceptFilter`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConceptFilterKind {
-    /// `active (=|!=) (true|false|*)` — spec/10.
+    /// `active (=|!=) (true|false|1|0|*)` — spec/10.
     Active(ActiveFilter),
     /// `definitionStatus (=|!=) (definitionStatusToken | definitionStatusTokenSet)`
     /// — spec/10, the `primitive`/`defined` keyword form. The concept
@@ -581,7 +588,7 @@ pub enum MemberFilterKind {
     /// `effectiveTime (=|!=|<=|<|>=|>) (timeValue | timeValueSet)` — the
     /// member row's own `effectiveTime` (spec/08).
     EffectiveTime(EffectiveTimeFilter),
-    /// `active (=|!=) (true|false|*)` — the member row's own `active`
+    /// `active (=|!=) (true|false|1|0|*)` — the member row's own `active`
     /// column. Its presence turns off the implicit active-only default,
     /// the same override rule `{{ D }}`'s `active` filter has (spec/10
     /// rule 14) — without it, `active = false` could never match.
@@ -1296,9 +1303,8 @@ pub struct ModuleFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EffectiveTimeFilter {
     pub operator: TimeComparisonOp,
-    /// 1+ entries; 2+ only for a `timeValueSet` (`("20200101" "20210101")`)
-    /// — matching is OR'd across the set (true if `operator` holds
-    /// against *any* value), same shape as `AttributeComparison::String.values`.
+    /// Published dates in source order. Unassigned dates (`""`) are omitted,
+    /// so an empty list matches only `!=` (spec/10, shared filter values).
     pub values: Vec<EffectiveTime>,
 }
 

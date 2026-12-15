@@ -78,6 +78,8 @@ pub const ACCEPTABLE: SctId = SctId::new_unchecked(900000000000549004);
 
 /// `900000000000534007 |Module dependency reference set|`.
 pub const MODULE_DEPENDENCY_REFSET: SctId = SctId::new_unchecked(900000000000534007);
+/// `900000000000456007 |Reference set descriptor|` (spec/08, spec/11 rule 8).
+pub const REFSET_DESCRIPTOR: SctId = SctId::new_unchecked(900000000000456007);
 /// `447562003 |ICD-10 complex map reference set|`.
 pub const ICD10_EXTENDED_MAP_REFSET: SctId = SctId::new_unchecked(447562003);
 /// `723560006 |MRCM domain international reference set|` (spec/08).
@@ -156,6 +158,7 @@ mod tests {
             PREFERRED,
             ACCEPTABLE,
             MODULE_DEPENDENCY_REFSET,
+            REFSET_DESCRIPTOR,
             ICD10_EXTENDED_MAP_REFSET,
             MRCM_DOMAIN_REFERENCE_SET,
             MRCM_ATTRIBUTE_DOMAIN_REFERENCE_SET,

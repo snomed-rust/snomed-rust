@@ -12,6 +12,7 @@
 use std::sync::Once;
 
 use libfuzzer_sys::fuzz_target;
+use snomed_core::{ComponentType, SctId};
 use snomed_ecl::{parse, EclError, ExpressionConstraint};
 
 static STATIC_CHECKS: Once = Once::new();
@@ -64,14 +65,28 @@ fuzz_target!(|data: &str| {
                 Ok(ExpressionConstraint::Top(_) | ExpressionConstraint::Bottom(_))
             ));
         }
-        // Successive typed search terms require mws (whitespace or comment).
+        // Only activeValue permits digits, not booleanValue (spec/10 rule 11).
+        for (digit, word) in [("0", "false"), ("1", "true")] {
+            for op in ["=", "!="] {
+                for prefix in ["* {{ C", "* {{ D", "^ * {{ M", "^R * {{ M"] {
+                    let query = |value: &str| format!("{prefix} active {op} {value} }}}}");
+                    assert_eq!(parse(&query(digit)).unwrap(), parse(&query(word)).unwrap());
+                }
+                assert!(parse(&format!("^ * {{{{ M grouped {op} {digit} }}}}")).is_err());
+            }
+        }
+        // Successive quoted values require mws (whitespace or comment).
         for bad in [
+            r#"* : 363698007 = ("a""b")"#,
+            r#"* {{ C effectiveTime = ("""20190731") }}"#,
             "* {{ D term = (\"a\"\"b\") }}",
             "^ 447562003 {{ M mapTarget = (\"a\"\"b\") }}",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
         for good in [
+            r#"* : 363698007 = ("a"/*or*/"b")"#,
+            r#"* {{ C effectiveTime = (""/*or*/"20190731") }}"#,
             "* {{ D term = (\"a\" \"b\") }}",
             "* {{ D term = (\"a\"/*c*/\"b\") }}",
             "^ 447562003 {{ M mapTarget = (\"a\" \"b\") }}",
@@ -81,6 +96,15 @@ fuzz_target!(|data: &str| {
         }
     });
 
+    if data.len() <= 18 && data.bytes().all(|b| b.is_ascii_digit()) {
+        let valid = SctId::parse(data)
+            .is_ok_and(|id| id.component_type() == Some(ComponentType::Description));
+        assert_eq!(parse(&format!("* {{{{ D id = {data} }}}}")).is_ok(), valid);
+        assert_eq!(
+            parse(&format!("* {{{{ C active = {data} }}}}")).is_ok(),
+            matches!(data, "0" | "1")
+        );
+    }
     // Check the language-code production independently of whether the
     // same input is a complete expression (spec/10). Bound the generated
     // query and keep delimiters out of the candidate token.

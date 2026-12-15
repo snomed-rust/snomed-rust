@@ -93,27 +93,41 @@ from 2026-11-25 through release 0.59.0 are in
 
 ## Next up
 
+### Review and verification, 15 December 2026
+
+- [x] Reviewed the changes from `08227bf` through `be73f5d`. Extended the
+      ECL separator fix to quoted dates and concrete strings in sets.
+      Corrected the builder API names in the changelog, stale ECL history
+      guidance and a duplicated normal-form paragraph.
+- [x] Workspace tests passed (717 plus the opt-in corpus run separately).
+      Checked formatting, Clippy, Rust 1.98, benchmark smoke tests and the
+      exact production coverage gate (100% of regions, functions, lines
+      and branches). Ten-second fuzz runs passed for `ecl_parse`,
+      `ecl_evaluate` and `fhir_value_set_url`.
+
 ### FerroTERM comparison, 8 December 2026
 
 - [x] Reviewed a pinned FerroTERM revision and ran our parser over the
       121 official ECL 2.3 examples. The [assessment](spec/lessons/ferrohealth/index.md)
       records the 109 successes and identifies all 12 rejected cases.
-- [ ] Update spec/10 and the shared active-filter parser for `1` and `0`.
-      Test equivalence to the word forms for concept, description, and
-      member rows with both equality operators. Cover the distinction from
-      ordinary boolean values in the parser fuzz target.
-- [ ] Add an opt-in check over a local checkout of the pinned grammar.
-      Verify the file list and each expected result. Triage description
-      `id` and empty time literals against the ABNF and the local data model.
-- [ ] Resolve bare `?fhir_vs=refset` for a described refset with zero or
-      only inactive members. Record the RF2 evidence in spec/11 and test
-      both URL forms, including the existing partial-snapshot behavior.
+- [x] Added `active` values `1` and `0` to spec/10 and the shared parser.
+      Tested both operators across concept, description and member rows.
+      The parser fuzz target also checks that `grouped` stays word-only.
+- [x] Checked the pinned grammar revision, example paths and each result
+      with the opt-in `official_ecl_examples` test. On 15 December, 113
+      parsed and eight failed as expected. Added description `id` and
+      unassigned time literals while keeping RF2 dates mandatory.
+- [x] Documented and tested both refset URL forms (spec/11 rule 8).
+      An active order-zero descriptor makes empty and inactive-only
+      refsets discoverable. Active membership still suffices in a partial
+      snapshot, and an individual expansion still needs active members.
 - [ ] When a matching licensed edition and reference server are available,
       extend the rehearsal with display, subsumption, and full expansion
       comparisons. Record edition, dialect, versions, and divergence reasons.
-- [ ] Benchmark repeated broad and small-subtree queries on a seeded
-      multi-parent hierarchy. Record build time, peak memory, and query cost
-      before proposing a closure index.
+- [x] Measured [repeated descendant queries](BENCHMARKS.md#repeated-descendant-queries)
+      on 15 December using a seeded multi-parent hierarchy. Recorded build
+      time, process peak RSS, query counts and per-call intervals. Retain
+      on-demand traversal pending a consumer workload.
 
 ### Release 0.60.0 (2026-12-10)
 

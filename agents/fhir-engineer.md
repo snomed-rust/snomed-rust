@@ -183,7 +183,7 @@ or a bespoke ECL evaluator:
 | `?fhir_vs=isa/[sctid]` | `store.descendants(id)` plus `id` itself iff `store.concept(id).is_some()` — mirrors `snomed-ecl`'s `<<` (`DescendantOrSelfOf`) exactly; see `eval.rs`'s `evaluate_concept` if you need to re-verify the equivalence |
 | `?fhir_vs=refset/[sctid]` | `SnapshotStore::refset_members` |
 | `?fhir_vs=ecl/[ecl]` | `snomed_ecl::{parse, evaluate}` directly on the given ECL text — a parse failure becomes `FhirError::InvalidEcl`, never a panic |
-| `?fhir_vs=refset` (bare) | `SnapshotStore::refset_ids()` — turned out to need **no new index**: `refset_memberships` was already keyed by `refsetId` (spec/08 rule 4's unification), so its key set *is* "every refsetId with active content". Don't assume a gap needs new storage before checking whether an existing index's keys already answer it. |
+| `?fhir_vs=refset` (bare) | Combine `store.refset_ids()` with refsets identified by active order-zero descriptors. Deduplicate before paging (spec/11 rule 8). |
 
 `snomed-ecl` is a real dependency of this crate now (added when this
 landed — it deliberately wasn't one before, since `$subsumes`/`$lookup`

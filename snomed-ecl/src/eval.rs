@@ -1375,17 +1375,17 @@ fn description_matches(
 /// at concept level, since a concept has many descriptions.
 enum PreparedDescriptionFilter {
     Term(Vec<PreparedSearch>),
-    /// `typeId` / `moduleId` — the evaluated set the column must be in.
-    Concepts(HashSet<SctId>),
+    /// The literal description IDs or evaluated `typeId` / `moduleId` set.
+    Ids(HashSet<SctId>),
     /// `type`, `language`, `dialectId`, `effectiveTime`, `active`: nothing
     /// to precompute, since they compare against literals.
     Literal,
 }
 
 impl PreparedDescriptionFilter {
-    fn concept_matches(&self, candidate: SctId, negated: bool) -> bool {
+    fn id_matches(&self, candidate: SctId, negated: bool) -> bool {
         match self {
-            Self::Concepts(values) => values.contains(&candidate) != negated,
+            Self::Ids(values) => values.contains(&candidate) != negated,
             _ => false,
         }
     }
@@ -1420,6 +1420,9 @@ fn prepare_filter(
     store: &SnapshotStore,
 ) -> PreparedDescriptionFilter {
     match filter {
+        DescriptionFilterKind::Id { values, .. } => {
+            PreparedDescriptionFilter::Ids(values.iter().copied().collect())
+        }
         DescriptionFilterKind::Term(TermFilter { values, .. }) => PreparedDescriptionFilter::Term(
             values
                 .iter()
@@ -1432,7 +1435,7 @@ fn prepare_filter(
         ),
         DescriptionFilterKind::TypeId(ModuleFilter { value, .. })
         | DescriptionFilterKind::Module(ModuleFilter { value, .. }) => {
-            PreparedDescriptionFilter::Concepts(evaluate(value, store))
+            PreparedDescriptionFilter::Ids(evaluate(value, store))
         }
         _ => PreparedDescriptionFilter::Literal,
     }
@@ -1446,6 +1449,7 @@ fn description_filter_matches(
     store: &SnapshotStore,
 ) -> bool {
     match filter {
+        DescriptionFilterKind::Id { negated, .. } => prepared.id_matches(description.id, *negated),
         DescriptionFilterKind::Term(TermFilter { negated, values }) => {
             prepared.term_matches(&description.term, values, *negated)
         }
@@ -1461,7 +1465,7 @@ fn description_filter_matches(
             matches != *negated
         }
         DescriptionFilterKind::TypeId(ModuleFilter { negated, .. }) => {
-            prepared.concept_matches(description.type_id, *negated)
+            prepared.id_matches(description.type_id, *negated)
         }
         DescriptionFilterKind::Language(LanguageFilter { negated, values }) => {
             let code = description.language_code.to_ascii_lowercase();
@@ -1497,7 +1501,7 @@ fn description_filter_matches(
             matches != *negated
         }
         DescriptionFilterKind::Module(ModuleFilter { negated, .. }) => {
-            prepared.concept_matches(description.module_id, *negated)
+            prepared.id_matches(description.module_id, *negated)
         }
         DescriptionFilterKind::EffectiveTime(filter) => {
             time_filter_matches(filter, description.effective_time)
@@ -9453,6 +9457,123 @@ mod tests {
     }
 
     #[test]
+    fn numeric_active_filters_match_the_same_rows_as_words() {
+        let mut builder = SnapshotStore::builder();
+        builder.add_concept(concept(ROOT)).add_concept(Concept {
+            active: false,
+            ..concept(MI)
+        });
+        builder.add_simple_member(simple_member(
+            "80000000-0000-4000-8000-000000000001",
+            20190731,
+            false,
+            ICD10_MAP,
+            ROOT,
+        ));
+        builder.add_simple_member(simple_member(
+            "80000000-0000-4000-8000-000000000002",
+            20190731,
+            true,
+            ICD10_MAP,
+            MI,
+        ));
+        let store = builder.build();
+        let descriptions = description_store();
+        for (prefix, snapshot, active, inactive) in [
+            ("* {{ C", &store, HashSet::from([ROOT]), HashSet::from([MI])),
+            (
+                "* {{ D",
+                &descriptions,
+                HashSet::from([MI, FINDING]),
+                HashSet::from([MI]),
+            ),
+            (
+                "^ * {{ M",
+                &store,
+                HashSet::from([MI]),
+                HashSet::from([ROOT]),
+            ),
+        ] {
+            for (op, digit, word, expected) in [
+                ("=", "1", "true", &active),
+                ("!=", "0", "false", &active),
+                ("=", "0", "false", &inactive),
+                ("!=", "1", "true", &inactive),
+            ] {
+                for value in [digit, word] {
+                    let query = format!("{prefix} active {op} {value} }}}}");
+                    assert_eq!(&eval(&query, snapshot), expected, "{query}");
+                }
+            }
+        }
+        assert_eq!(
+            eval("^R 138875005 {{ M active = 0 }}", &store),
+            HashSet::from([ICD10_MAP])
+        );
+    }
+
+    #[test]
+    fn description_id_and_other_filters_must_match_one_row() {
+        let store = description_store();
+        let [fsn, syn, retired, other] = [5001, 5002, 5003, 5004]
+            .map(|n| SctId::compose(n, ComponentType::Description, None).unwrap());
+        let query = |body: String| eval(&format!("* {{{{ D {body} }}}}"), &store);
+        assert_eq!(
+            eval(&format!("* {{{{ ID = ({syn}) }}}}"), &store),
+            HashSet::from([MI])
+        );
+        assert_eq!(
+            query(format!("id = ({syn}/*or*/{other})")),
+            HashSet::from([MI, FINDING])
+        );
+        assert!(query(format!("id = {fsn}, term = \"heart\"")).is_empty());
+        assert_eq!(
+            query(format!("id != {fsn}, term = \"heart\"")),
+            HashSet::from([MI])
+        );
+        assert_eq!(
+            query(format!("id != ({fsn} {syn})")),
+            HashSet::from([FINDING])
+        );
+        assert!(query(format!("id = {retired}")).is_empty());
+        assert_eq!(
+            query(format!("id = {retired}, active = 0")),
+            HashSet::from([MI])
+        );
+    }
+
+    #[test]
+    fn unassigned_time_has_no_order_or_equality_with_published_dates() {
+        let store = description_store();
+        for op in ["=", "<", "<=", ">", ">="] {
+            assert!(eval(&format!("* {{{{ C effectiveTime {op} \"\" }}}}"), &store).is_empty());
+        }
+        assert_eq!(
+            eval(r#"* {{ C effectiveTime != "" }}"#, &store),
+            eval("*", &store)
+        );
+        assert_eq!(
+            eval(r#"* {{ D effectiveTime = (""/*or*/"20190731") }}"#, &store),
+            HashSet::from([MI, FINDING])
+        );
+        assert!(eval(r#"* {{ D effectiveTime != ("20190731" "") }}"#, &store).is_empty());
+        let mut builder = SnapshotStore::builder();
+        builder.add_simple_member(simple_member(
+            "80000000-0000-4000-8000-000000000001",
+            20190731,
+            true,
+            ICD10_MAP,
+            ROOT,
+        ));
+        let store = builder.build();
+        assert!(eval(r#"^ * {{ M effectiveTime = "" }}"#, &store).is_empty());
+        assert_eq!(
+            eval(r#"^ * {{ M effectiveTime != "" }}"#, &store),
+            HashSet::from([ROOT])
+        );
+    }
+
+    #[test]
     fn description_filter_term_matching() {
         let store = description_store();
         // The grammar's default `match:` type: each search word must
@@ -10033,7 +10154,7 @@ mod tests {
         assert!(!PreparedMemberFilter::Concepts(HashSet::from([ROOT])).concept_matches(None, true));
 
         let description_literal = PreparedDescriptionFilter::Literal;
-        assert!(!description_literal.concept_matches(ROOT, false));
+        assert!(!description_literal.id_matches(ROOT, false));
         assert!(!description_literal.term_matches("value", &[search], false));
         assert!(!PreparedConceptFilter::Literal.matches(ROOT, false));
 

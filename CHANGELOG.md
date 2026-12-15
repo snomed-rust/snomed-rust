@@ -13,6 +13,17 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+### Added
+- ECL accepts numeric `active` values, description `id` filters, and empty time literals for unassigned dates. RF2 dates remain mandatory.
+- `snomed_core::constants::REFSET_DESCRIPTOR` identifies the reference set descriptor.
+
+### Changed
+- **Breaking** for exhaustive matches on `DescriptionFilterKind`. Handle the new `Id` variant. `EffectiveTimeFilter::values` omits unassigned dates and can now be empty.
+- FHIR `?fhir_vs=refset` includes refset concepts with an active order-zero descriptor even when they have no active members. Expanding one refset still returns only active memberships.
+
+### Fixed
+- ECL rejects adjacent quoted dates and concrete strings in sets. Separate them with whitespace or a block comment.
+
 ## [0.60.0] — 2026-12-10
 
 **Behavior changes.** `snomed-cli export` now refuses some directory
@@ -22,7 +33,7 @@ separator, and `validate` reports dependencies it cannot verify separately
 from unsatisfied ones.
 
 ### Added
-- Module-version verification for `SnapshotStore::validate_with_module_versions`, `SnapshotStore::add_module_version` / `add_module_versions` / `module_version`, `ValidationReport::unverified_module_dependencies`, and `snomed-cli validate --module-version MODULE=DATE`.
+- Module-version verification for `SnapshotStore::validate_with_module_versions`, `SnapshotStoreBuilder::add_module_version` / `add_module_versions`, `SnapshotStore::module_version`, `ValidationReport::unverified_module_dependencies`, and `snomed-cli validate --module-version MODULE=DATE`.
 - `constants::OWL_AXIOM_REFSET` (`733073007`) and `constants::OWL_ONTOLOGY_REFSET` (`762103008`) constants in `snomed-core`.
 
 ### Changed

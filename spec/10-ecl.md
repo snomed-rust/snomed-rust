@@ -38,7 +38,7 @@ concrete value comparisons including `concreteStringSet`, `AND`/`OR`,
 attribute cardinality `[min..max]`, the reverse flag `R`, and attribute
 groups `{ }`) plus a **concept filter constraint** (`{{ C ... }}`,
 restricting a set to concepts whose own row matches — `active =
-true|false|*`, `definitionStatus = primitive|defined`, `moduleId =
+true|false|1|0|*`, `definitionStatus = primitive|defined`, `moduleId =
 subExpressionConstraint`, and `effectiveTime (=|!=|<=|<|>=|>) "YYYYMMDD"`),
 evaluated against a [`SnapshotStore`]. Description filter
 constraints (`{{ D ... }}`, `spec/10-ecl-filters.md`) are implemented too,
@@ -138,10 +138,14 @@ descriptionFilterConstraint
                          *(ws "," ws descriptionFilter) ws "}}"
                         -- the `D` marker is optional: an unmarked block
                         -- is a description filter
-descriptionFilter     := termFilter | typeTokenFilter | typeIdFilter
+descriptionFilter     := descriptionIdFilter | termFilter | typeTokenFilter | typeIdFilter
                         | languageFilter | dialectIdFilter
                         | dialectAliasFilter | activeFilter
                         | moduleFilter | effectiveTimeFilter
+idComparisonOp        := "=" | "!="
+descriptionIdFilter   := "id" ws idComparisonOp ws
+                         (descriptionId | "(" ws descriptionId *(mws descriptionId) ws ")")
+descriptionId         := sctid  -- description partition (spec/06 rule 1)
 termFilter            := "term" ws booleanComparisonOp ws
                          (typedSearchTerm
                           | "(" ws typedSearchTerm *(mws typedSearchTerm) ws ")")
@@ -181,10 +185,7 @@ acceptabilityToken    := "preferred" | "prefer" | "acceptable" | "accept"
                         -- subExpressionConstraint
 activeFilter          := "active" ws booleanComparisonOp ws activeValue
 booleanComparisonOp   := "=" | "!="
-activeValue           := "true" | "false" | "*"
-                        -- the official grammar also allows "1"/"0"; not
-                        -- implemented here (real ECL essentially always
-                        -- uses the textual form)
+activeValue           := "true" | "false" | "1" | "0" | "*"
 definitionStatusTokenFilter
                       := "definitionStatus" ws booleanComparisonOp ws
                          (definitionStatusToken | definitionStatusTokenSet)
@@ -199,9 +200,8 @@ eclConceptReferenceSet := "(" ws eclConceptReference 1*(mws eclConceptReference)
 effectiveTimeFilter   := "effectiveTime" ws timeComparisonOp ws
                          (timeValue | timeValueSet)
 timeComparisonOp      := "=" | "!=" | "<=" | "<" | ">=" | ">"
-timeValue             := '"' YYYYMMDD '"'
-timeValueSet          := "(" timeValue *(ws timeValue) ")"
-                        -- single-element sets accepted (leniency, as above)
+timeValue             := '"' [YYYYMMDD] '"'
+timeValueSet          := "(" ws timeValue *(mws timeValue) ws ")"
 
 eclRefinement         := subRefinement *(("AND" | "OR") subRefinement)
                         -- one level only: every operator at one level must
@@ -230,8 +230,7 @@ numericComparisonOp   := "=" | "!=" | "<=" | "<" | ">=" | ">"
 numericValue          := ["-" | "+"] int ["." digit+]      -- no ws from "#" on
 int                   := "0" | nonZeroDigit *digit
 concreteString        := '"' <any char except unescaped '"'> '"'  -- escapes: \" \\ \*; no other \
-concreteStringSet     := "(" concreteString *(ws concreteString) ")"
-                        -- single-element sets accepted (leniency, as above)
+concreteStringSet     := "(" ws concreteString *(mws concreteString) ws ")"
                         -- an OR'd set of strings, e.g. ("mild" "moderate")
 cardinality           := "[" minValue ".." maxValue "]"
 minValue              := nonNegativeInteger
@@ -239,7 +238,8 @@ maxValue              := nonNegativeInteger | "*"          -- "*" = unbounded
 reverseFlag           := "R"
 ```
 
-Whitespace (space, tab, CR, LF) is insignificant between tokens. `/* ... */`
+Whitespace (space, tab, CR, LF) is optional between tokens except where
+`mws` requires at least one whitespace character or block comment. `/* ... */`
 comments are skipped like whitespace. Neither may split `^R`, `}}`, or a
 numeric value.
 
@@ -588,6 +588,8 @@ still governs it: nothing on that list may be silently accepted.
     legitimately appear anywhere upstream of a concept filter (e.g. via
     `*`, `^ refsetId`, or a hierarchy operator that includes an inactive
     descendant).
+    In all three filter kinds, `active` MUST treat `1` as `true` and `0` as
+    `false`. Numeric spellings do not extend ordinary Boolean values.
 12. `{{ C definitionStatus ... }}` MUST compare against the well-known
     `PRIMITIVE`/`DEFINED` SctIds (`snomed_core::constants`), never a
     string comparison against the token spelling — `primitive`/`defined`

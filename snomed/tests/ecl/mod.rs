@@ -1,6 +1,8 @@
 //! End-to-end: build a small snapshot, then parse and evaluate ECL
 //! expressions against it through the `snomed` facade.
 
+mod official_examples;
+
 use snomed::core::MemberId;
 use snomed::prelude::*;
 use snomed::rf2::refset::RefsetMemberCore;

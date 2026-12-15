@@ -218,7 +218,8 @@ against `cardinality` (default `[1..*]`):
   concrete value comparison: a concrete value has no "other concept" for
   `R` to reverse the source/destination roles of, so the combination is
   syntactically legal per the official grammar but semantically empty.
-- `concreteStringSet` (`("a" "b" ...)`) is an OR'd set: the same per-row
+- `concreteStringSet` requires whitespace or a block comment between
+  adjacent literals (spec/10 grammar). It is an OR'd set: the same per-row
   `String` equality check, applied across every value. Disambiguating it
   from a parenthesized `subExpressionConstraint` (both follow `=`/`!=`
   with `(`) needs no backtracking despite the one-token lookahead: once

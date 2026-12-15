@@ -1,6 +1,6 @@
 //! Recursive-descent parser for the ECL subset in `spec/10-ecl.md`.
 
-use snomed_core::sctid::SctId;
+use snomed_core::sctid::{ComponentType, SctId};
 use snomed_core::time::EffectiveTime;
 
 use crate::ast::{
@@ -1036,16 +1036,17 @@ impl Parser {
     }
 
     /// `activeValue = activeTrueValue / activeFalseValue / wildCard` —
-    /// shared by the concept and description filters, which spell it
-    /// identically.
+    /// shared by concept, description, and member filters (spec/10 rule 11).
     fn parse_active_value(&mut self) -> Result<ActiveValue, EclError> {
         let value = match &self.peek().kind {
             TokenKind::True => ActiveValue::True,
             TokenKind::False => ActiveValue::False,
+            TokenKind::Digits(s) if s == "1" => ActiveValue::True,
+            TokenKind::Digits(s) if s == "0" => ActiveValue::False,
             TokenKind::Star => ActiveValue::Wildcard,
             _ => {
                 let tok = self.peek().clone();
-                return Err(Self::unexpected(&tok, "`true`, `false`, or `*`"));
+                return Err(Self::unexpected(&tok, "`true`, `false`, `1`, `0`, or `*`"));
             }
         };
         self.advance()?;
@@ -1055,9 +1056,7 @@ impl Parser {
     /// `booleanValue = true / false` — a `memberFieldFilter` value form
     /// (spec/10 rule 18), confirmed against the official ABNF. Reuses
     /// the same `TokenKind::True`/`TokenKind::False` tokens
-    /// [`Self::parse_active_value`] lexes, but without `active`'s `*`
-    /// wildcard alternative, since `booleanValue` has no such
-    /// production.
+    /// [`Self::parse_active_value`] consumes, without its digits or wildcard.
     fn parse_boolean_field_value(&mut self) -> Result<bool, EclError> {
         let value = match &self.peek().kind {
             TokenKind::True => true,
@@ -1078,22 +1077,36 @@ impl Parser {
     /// The prefix is a `Word` followed by `:` — recognizable only here,
     /// which is the same reason language codes needed words to be tokens.
     fn parse_typed_search_term_set(&mut self) -> Result<Vec<SearchTerm>, EclError> {
-        if matches!(self.peek().kind, TokenKind::LParen) {
-            self.advance()?;
-            let mut values = vec![self.parse_typed_search_term()?];
-            while !matches!(self.peek().kind, TokenKind::RParen) {
-                if !self.lexer.has_separator_before(self.peek().pos) {
-                    return Err(Self::unexpected(
-                        self.peek(),
-                        "whitespace or a comment before the next search term",
-                    ));
-                }
-                values.push(self.parse_typed_search_term()?);
-            }
-            self.expect(TokenKind::RParen, "`)`")?;
-            Ok(values)
+        self.parse_value_or_set(Self::parse_typed_search_term)
+    }
+
+    /// One value or a nonempty parenthesized list separated by `mws`
+    /// (spec/10 grammar). The callback consumes exactly one value.
+    fn parse_value_or_set<T>(
+        &mut self,
+        parse_one: fn(&mut Self) -> Result<T, EclError>,
+    ) -> Result<Vec<T>, EclError> {
+        if !matches!(self.peek().kind, TokenKind::LParen) {
+            return Ok(vec![parse_one(self)?]);
+        }
+        self.advance()?;
+        let mut values = vec![parse_one(self)?];
+        while !matches!(self.peek().kind, TokenKind::RParen) {
+            self.require_separator()?;
+            values.push(parse_one(self)?);
+        }
+        self.advance()?;
+        Ok(values)
+    }
+
+    fn require_separator(&self) -> Result<(), EclError> {
+        if self.lexer.has_separator_before(self.peek().pos) {
+            Ok(())
         } else {
-            Ok(vec![self.parse_typed_search_term()?])
+            Err(Self::unexpected(
+                self.peek(),
+                "whitespace or a comment before the next value",
+            ))
         }
     }
 
@@ -1171,6 +1184,12 @@ impl Parser {
     /// official Appendix C aliases (spec/10 rule 14).
     fn parse_description_filter_kind(&mut self) -> Result<DescriptionFilterKind, EclError> {
         match &self.peek().kind {
+            TokenKind::Word(word) if word.eq_ignore_ascii_case("id") => {
+                self.advance()?;
+                let negated = self.parse_boolean_comparison_operator()?;
+                let values = self.parse_value_or_set(Self::parse_description_id)?;
+                Ok(DescriptionFilterKind::Id { negated, values })
+            }
             TokenKind::TermKeyword => {
                 self.advance()?;
                 let negated = self.parse_boolean_comparison_operator()?;
@@ -1242,35 +1261,33 @@ impl Parser {
                 let tok = self.peek().clone();
                 Err(Self::unexpected(
                     &tok,
-                    "`term`, `type`, `typeId`, `language`, `dialect`, `dialectId`, `active`, `moduleId`, or `effectiveTime`",
+                    "`id`, `term`, `type`, `typeId`, `language`, `dialect`, `dialectId`, `active`, `moduleId`, or `effectiveTime`",
                 ))
             }
         }
     }
 
-    /// `timeValue / timeValueSet` — one quoted `"YYYYMMDD"` date, or a
-    /// parenthesized set of them, OR'd. Shared by the concept and
-    /// description filters, which spell `effectiveTime` identically.
-    fn parse_time_value_set(&mut self) -> Result<Vec<EffectiveTime>, EclError> {
-        match &self.peek().kind {
-            TokenKind::QuotedString(_) => Ok(vec![self.parse_time_value()?]),
-            TokenKind::LParen => {
-                self.advance()?;
-                let mut values = vec![self.parse_time_value()?];
-                while matches!(self.peek().kind, TokenKind::QuotedString(_)) {
-                    values.push(self.parse_time_value()?);
-                }
-                self.expect(TokenKind::RParen, "`)`")?;
-                Ok(values)
-            }
-            _ => {
-                let tok = self.peek().clone();
-                Err(Self::unexpected(
-                    &tok,
-                    "a quoted `\"YYYYMMDD\"` date or `(`",
-                ))
-            }
+    fn parse_description_id(&mut self) -> Result<SctId, EclError> {
+        let pos = self.peek().pos;
+        let id = self.parse_sctid()?;
+        if id.component_type() != Some(ComponentType::Description) {
+            return Err(EclError::UnexpectedToken {
+                pos,
+                found: id.to_string(),
+                expected: "a description SCTID",
+            });
         }
+        Ok(id)
+    }
+
+    /// Published RF2 dates never match an unassigned time. Removing those
+    /// operands preserves both any-match and none-match semantics (spec/10).
+    fn parse_time_value_set(&mut self) -> Result<Vec<EffectiveTime>, EclError> {
+        Ok(self
+            .parse_value_or_set(Self::parse_time_value)?
+            .into_iter()
+            .flatten()
+            .collect())
     }
 
     /// `eclConceptReference / dialectIdSet`. Each set entry can carry its
@@ -1572,7 +1589,7 @@ impl Parser {
 
     /// `timeValue = QM [ year month day ] QM` — a quoted `YYYYMMDD` date,
     /// validated the same way RF2 `effectiveTime` columns are (spec/09).
-    fn parse_time_value(&mut self) -> Result<EffectiveTime, EclError> {
+    fn parse_time_value(&mut self) -> Result<Option<EffectiveTime>, EclError> {
         let tok = self.peek().clone();
         let TokenKind::QuotedString(s) = &tok.kind else {
             return Err(EclError::UnexpectedToken {
@@ -1581,10 +1598,16 @@ impl Parser {
                 expected: "a quoted `\"YYYYMMDD\"` date",
             });
         };
-        let value = EffectiveTime::parse(s).map_err(|source| EclError::InvalidEffectiveTime {
-            pos: tok.pos,
-            source,
-        })?;
+        let value = if s.is_empty() {
+            None
+        } else {
+            Some(
+                EffectiveTime::parse(s).map_err(|source| EclError::InvalidEffectiveTime {
+                    pos: tok.pos,
+                    source,
+                })?,
+            )
+        };
         self.advance()?;
         Ok(value)
     }
@@ -1951,6 +1974,9 @@ impl Parser {
                         if matches!(self.peek().kind, TokenKind::QuotedString(_)) {
                             let mut values = Vec::new();
                             while let TokenKind::QuotedString(s) = &self.peek().kind {
+                                if !values.is_empty() {
+                                    self.require_separator()?;
+                                }
                                 let s = s.clone();
                                 self.advance()?;
                                 values.push(s);
@@ -2146,7 +2172,7 @@ impl Parser {
         })
     }
 
-    fn parse_concept_reference(&mut self) -> Result<(SctId, Option<String>), EclError> {
+    fn parse_sctid(&mut self) -> Result<SctId, EclError> {
         let tok = self.advance()?;
         let digits = match tok.kind {
             TokenKind::Digits(s) => s,
@@ -2158,10 +2184,14 @@ impl Parser {
                 })
             }
         };
-        let id = SctId::parse(&digits).map_err(|source| EclError::InvalidSctId {
+        SctId::parse(&digits).map_err(|source| EclError::InvalidSctId {
             pos: tok.pos,
             source,
-        })?;
+        })
+    }
+
+    fn parse_concept_reference(&mut self) -> Result<(SctId, Option<String>), EclError> {
+        let id = self.parse_sctid()?;
         let term = if let TokenKind::Term(t) = &self.peek().kind {
             let t = t.clone();
             self.advance()?;
@@ -5114,6 +5144,101 @@ mod tests {
         for bad in ["#007", "#00", "#-01", "#01.5"] {
             assert!(parse(&format!("* : 363698007 = {bad}")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn active_digits_are_exact_and_specific_to_active_filters() {
+        for prefix in ["* {{ C", "* {{ D", "^ * {{ M", "^R * {{ M"] {
+            for value in ["2", "00", "01", "10", "#1", "\"0\""] {
+                let query = format!("{prefix} active = {value} }}}}");
+                assert!(
+                    matches!(parse(&query), Err(EclError::UnexpectedToken { .. })),
+                    "{query}"
+                );
+            }
+        }
+        for digit in ["1", "0"] {
+            assert!(matches!(
+                parse(&format!("^ * {{{{ M grouped != {digit} }}}}")),
+                Err(EclError::UnexpectedToken { .. })
+            ));
+        }
+    }
+
+    #[test]
+    fn description_ids_are_validated_without_accepting_concept_expressions() {
+        let short = SctId::compose(5001, ComponentType::Description, None).unwrap();
+        let long = SctId::compose(5002, ComponentType::Description, Some(1234567)).unwrap();
+        let query = |value: &str| parse(&format!("* {{{{ D id != {value} }}}}"));
+        let EC::DescriptionFilter { filters, .. } = query(&format!("({short} {long})")).unwrap()
+        else {
+            panic!("expected a description filter")
+        };
+        assert_eq!(
+            filters,
+            vec![DescriptionFilterKind::Id {
+                negated: true,
+                values: vec![short, long]
+            }]
+        );
+        for value in [
+            "()",
+            "*",
+            "138875005",
+            &format!("({short} 138875005)"),
+            &format!("({short}, {long})"),
+            &format!("{short} |label|"),
+        ] {
+            assert!(
+                matches!(query(value), Err(EclError::UnexpectedToken { .. })),
+                "{value}"
+            );
+        }
+        assert!(matches!(
+            query(&format!("({short} 123)")),
+            Err(EclError::InvalidSctId {
+                source: snomed_core::SctIdError::InvalidLength(3),
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse("* {{ C id = 138875005 }}"),
+            Err(EclError::UnexpectedKeyword { .. })
+        ));
+        assert!(parse("* {{ D language = id }}").is_ok());
+        assert!(matches!(
+            parse("* {{ D id @ }}"),
+            Err(EclError::UnexpectedChar { ch: '@', .. })
+        ));
+        assert!(matches!(
+            parse("* {{ D id < 138875005 }}"),
+            Err(EclError::UnexpectedToken { .. })
+        ));
+    }
+
+    #[test]
+    fn quoted_set_values_require_separators_even_for_empty_times() {
+        for prefix in [
+            "* {{ C effectiveTime = ",
+            "* {{ D effectiveTime = ",
+            "^ * {{ M sourceEffectiveTime = ",
+        ] {
+            for value in [r#"("20190731""20200101")"#, r#"("""20190731")"#, "()"] {
+                assert!(matches!(
+                    parse(&format!("{prefix}{value} }}}}")),
+                    Err(EclError::UnexpectedToken { .. })
+                ));
+            }
+            assert!(matches!(
+                parse(&format!(r#"{prefix}("" " ") }}}}"#)),
+                Err(EclError::InvalidEffectiveTime { .. })
+            ));
+        }
+        assert!(matches!(
+            parse(r#"* : 363698007 = ("a""b")"#),
+            Err(EclError::UnexpectedToken { .. })
+        ));
+        assert!(parse(r#"* : 363698007 = ("a"/*or*/"b")"#).is_ok());
     }
 
     #[test]

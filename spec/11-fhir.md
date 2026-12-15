@@ -223,7 +223,17 @@ way:
 | `http://snomed.info/sct?fhir_vs=isa/[sctid]` | `[sctid]` and its descendants | ECL `<< [sctid]` |
 | `http://snomed.info/sct?fhir_vs=refset/[sctid]` | members of refset `[sctid]` | `store.refset_members([sctid])` (ECL `^ [sctid]`) |
 | `http://snomed.info/sct?fhir_vs=ecl/[ecl]` | an arbitrary ECL expression | `snomed_ecl::parse`/`evaluate` directly |
-| `http://snomed.info/sct?fhir_vs=refset` | every concept that is itself a refset identifier with active content | `store.refset_ids()` — the key set of the same unified `refsetId -> members` index `refset_members`/`is_member` already use (spec/08 rule 4); no separate index was needed |
+| `http://snomed.info/sct?fhir_vs=refset` | explicitly defined reference sets | Union of `store.refset_ids()` and refsets identified by active order-zero descriptors (rule 8) |
+
+[FHIR R4](https://hl7.org/fhir/R4/snomedct.html#implicit) distinguishes
+listing defined refsets from listing the members of one refset. The
+[RF2 descriptor specification](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-release-file-specification/reference-set-release-file-specification/5.2-reference-set-types/5.2.4-metadata-reference-sets/5.2.4.1-reference-set-descriptor)
+identifies a refset by the descriptor's `referencedComponentId`. The
+order-zero row describes its mandatory referenced component column, even
+for a refset with no members. Some extensions inherit a descriptor, and a
+partial load may omit the descriptor file. An active membership therefore
+remains sufficient evidence on its own. Without either kind of evidence,
+the snapshot cannot establish a current definition.
 
 `activeOnly` maps to `store.is_active`; `count`/`offset` are a plain
 slice of the (sorted, for determinism) result set; `includeDesignations`
@@ -288,3 +298,10 @@ such, not claimed to be feature-complete text search.
    is inactive in the snapshot, so a host that expands with `activeOnly`
    false (e.g. to review historical entries) can tell them apart without a
    second lookup.
+8. The bare `?fhir_vs=refset` MUST include each loaded refset concept
+   exactly once if it has an active membership row or an active typed
+   descriptor in `900000000000456007` with `attributeOrder = 0`. Apply
+   rule 6 and the usual filtering and paging to this union. Inactive
+   members alone, inactive descriptors, and additional columns alone are
+   insufficient. The `refset/[sctid]` form MUST still use only active
+   memberships (spec/08 rule 4).

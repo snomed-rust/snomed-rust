@@ -39,7 +39,7 @@ the exact `ModuleFilter`/`EffectiveTimeFilter`/`ActiveFilter` AST shapes
   plain-equality/ordering semantics `{{ C effectiveTime }}` has (no
   aggregate-negation trick — a member row, like a concept, has exactly
   one `effectiveTime`).
-- `active (=|!=) (true|false|*)` matches the member row's own `active`
+- `active (=|!=) (true|false|1|0|*)` matches the member row's own `active`
   column — including `false`, which is the whole reason this filter
   needed a store change before it could be implemented at all (see
   `spec/10-ecl-unimplemented.md`): a snapshot's other refset-member
@@ -328,7 +328,7 @@ has two):
   official ABNF — `booleanComparisonOperator = "=" / "!="`,
   `booleanValue = true / false`), the first implemented column to use
   it: none of `mapTarget`/`correlationId`/`mapGroup` and the rest are
-  this shape, since `active`'s own `true`/`false`/`*` grammar
+  this shape, since `active`'s own `true`/`false`/`1`/`0`/`*` grammar
   (`ActiveValue`) is a *different* production
   (`activeTrueValue / activeFalseValue / wildCard`) with no wildcard
   alternative here. New `BooleanFieldFilter { negated, value: bool }`,

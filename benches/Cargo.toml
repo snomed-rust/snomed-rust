@@ -44,6 +44,10 @@ name = "store"
 harness = false
 
 [[bench]]
+name = "hierarchy"
+harness = false
+
+[[bench]]
 name = "ecl"
 harness = false
 

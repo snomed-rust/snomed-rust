@@ -44,7 +44,8 @@ anything.
 
 ## Machine and method
 
-Every number below comes from one run, on one machine, on 2026-11-30:
+The main suite ran on 2026-11-30. The [multi-parent benchmark](#repeated-descendant-queries)
+has a separate run and method below.
 
 | | |
 |---|---|
@@ -236,6 +237,34 @@ three points: they establish that the growth is superlinear, not the exact
 curve. Normal form generation costs about the same as classification because
 it runs classification first and then a second pass over the result.
 
+## Repeated descendant queries
+
+On 15 December 2026 the [hierarchy benchmark](benches/benches/hierarchy.rs)
+ran on an Apple M4 Max (16 cores, 128 GiB, macOS 27.2.1 arm64) with
+rustc 1.100.1 and Criterion 0.8.2. It adds a second earlier parent to
+4,999 of the 20,000 synthetic hierarchy nodes. Both queries repeatedly
+materialize a fresh descendant set for the same start node. The benchmark
+checks the result sizes before timing. The build starts with a populated
+builder and excludes fixture generation.
+
+| Operation | Measured calls | Mean per call | 95% confidence interval |
+|---|---:|---:|---:|
+| Build snapshot indexes | 180 | 11.57 ms | 11.33–11.92 ms |
+| Root, 19,999 descendants | 2,900 | 1.65 ms | 1.54–1.77 ms |
+| Small subtree, 32 descendants | 3,338,640 | 1.72 µs | 1.48–2.00 µs |
+
+Run `cargo bench --manifest-path benches/Cargo.toml --bench hierarchy -- --noplot`.
+The table uses 20 equal-sized samples per case after a three-second warmup.
+An exploratory run with variable samples gave a wider build interval
+(18.34–38.89 ms). Treat these figures as a local baseline. Neither run
+measured the cost of maintaining a closure index.
+
+For peak memory, run the compiled benchmark executable directly with
+`--bench --noplot` under a fresh Python process. On macOS,
+`resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss` after the child
+exited was 83,230,720 bytes (79.4 MiB). This includes fixture generation,
+builds, queries and Criterion. Cargo and rustc ran separately.
+
 ## Reading these numbers responsibly
 
 - **Do not compare across machines.** criterion's `change:` percentage is only
@@ -254,9 +283,8 @@ Named because a benchmark suite's silences mislead more than its numbers:
 
 - **Whole-release load from disk**, including I/O and decompression. The
   store example measures it; criterion does not.
-- **Memory footprint.** Nothing here reports resident size, which for an
-  in-memory store against a full International Edition is a more likely
-  practical limit than time.
+- **Retained store memory.** The hierarchy benchmark reports peak process
+  RSS. It does not isolate the resident size of a loaded store.
 - **Concurrency.** Everything is single-threaded, and nothing measures
   contention or parallel speedup.
 - **A real SNOMED CT release**, for the licensing reason above. This is the
