@@ -93,6 +93,15 @@ from 2026-11-25 through release 0.59.0 are in
 
 ## Next up
 
+### Release 0.62.0 (2026-12-15)
+
+- [x] Bumped all nine crates and release documentation to 0.62.0 for
+      GCI-entailed normal-form attributes (`spec/14` rule 7), stricter ECL
+      dialect/acceptability-set parsing (`spec/10`), and OWL nesting-limit
+      error precedence (`spec/12` rule 5).
+- [ ] Verify hosted CI on the release commit, sign and push tag `v0.62.0`,
+      redeploy GitHub Pages, and publish all nine crates in dependency order.
+
 ### Post-0.61.0 review and GCI normal-form attributes, 15 December 2026
 
 - [x] Reviewed recent commits (`08227bf`..`35483bd`) and fixed remaining issues:

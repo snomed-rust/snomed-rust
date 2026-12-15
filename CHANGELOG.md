@@ -13,6 +13,10 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+## [0.62.0] — 2026-12-15
+
+**Behavior changes.** `necessary_normal_form` now emits modeled attributes entailed by general concept inclusions (`spec/14` rule 7), and ECL `dialect` / `dialectId` / `acceptabilitySet` filters reject adjacent entries with no separator as well as mixed token-and-concept acceptability sets.
+
 ### Changed
 - `snomed-classify`: `necessary_normal_form` now emits modeled attributes (ungrouped and `609096000 |Role group|` groups) entailed by general concept inclusions (`SubClassOf` with a compound premise, and `EquivalentClasses` with no named concept operand) for every concept classified under the premise, including into Pass 1 property-chain reachability graphs (`spec/14` rule 7). `SkippedConstruct::GeneralInclusionAttribute` now reports only unmodeled existential filler shapes on compound premises.
 - `snomed-ecl`: `dialect` / `dialectId` acceptability sets (`acceptabilitySet`) require either acceptability tokens (`preferred`, `acceptable`) or acceptability concept references, rejecting mixed sets (`spec/10`).
