@@ -136,9 +136,11 @@ file; these are steps):
 2. **Attribute groups**: recursively (memoized) combine `C`'s equivalence
    class's own stated attribute groups (extracted directly from the axioms
    that name any member of the class as their subject — see "Stated
-   profile extraction" below) with each strict proximal parent's
-   *already-reduced* attribute groups, reducing both intra-group and
-   inter-group redundancy.
+   profile extraction" below), each strict proximal parent's
+   *already-reduced* attribute groups, and the modeled attribute groups
+   concluded by any general concept inclusion whose premise subsumes `C`
+   under classification, reducing both intra-group and inter-group
+   redundancy.
 
 Redundancy elimination, precisely (porting `RelationshipFragment`/
 `Group`/`GroupSet`'s `isSameOrStrongerThan`/`add` from the Java reference,
@@ -161,9 +163,10 @@ minus the parts out of scope below):
   redundancy elimination closes implication transitively across the
   compared groups (and within each group's fragments) and keeps one
   deterministic representative from each cycle of implications that has no
-  strictly stronger surviving witness: an own-stated group beats an
-  inherited one, and within each tier the smallest attribute tuples win.
-  Axiom order MUST NOT matter.
+  strictly stronger surviving witness: own-stated groups beat inherited
+  groups, inherited groups beat general-inclusion groups, and within
+  each tier the smallest attribute tuples win. Axiom order MUST NOT
+  matter.
 - Group numbers: every surviving group that originated as `relationshipGroup 0`
   in its *own* concept's stated axioms (traced through inheritance, not
   recomputed) stays numbered `0`; every other surviving group gets a
@@ -200,16 +203,23 @@ normalization) and classify each:
   `(r, v)`. Same `v`-must-be-plain requirement; a non-plain `v` is also
   `SkippedConstruct::UnmodeledAttributeShape`.
 - `DataHasValue` → already-known-unmodeled (spec/13's `ConcreteValue`).
-- A `SubClassOf` whose `sub` is not a plain `Concept` (a GCI) contributes
-  nothing to any concept's stated profile — it has no named subject to
-  attach to. A **named** conclusion still reaches normal forms, through
-  subsumption and proximal-parent reduction. An **existential** conclusion
-  does not: with `A ⊑ B`, `A ⊑ C`, and `B ⊓ C ⊑ ∃r.D`, `A` entails
-  `∃r.D`, yet its normal form lacks it. This is a known gap. Each such
-  attribute MUST be reported as
-  `SkippedConstruct::GeneralInclusionAttribute`, including one concluded
-  by an `EquivalentClasses` that has no named operand. The report does not
-  say which concepts are affected.
+- A `SubClassOf` whose `sub` is not a plain `Concept` (a GCI), or each
+  directed step of an `EquivalentClasses` with two or more operands and no
+  plain `Concept` operand, attaches a premise subsumption probe to its left
+  hand side during classification and walks its conclusion across
+  `ObjectIntersectionOf`: modeled `ObjectSomeValuesFrom(:609096000, filler)`
+  role groups (including mixed groups with `DataHasValue`, reporting
+  `ConcreteValue`) and plain-concept ungrouped `ObjectSomeValuesFrom(r,
+  Concept(v))` restrictions become GCI attribute candidates for every
+  named concept classified under that premise (entering both Pass 1 —
+  including `NodeGraph` construction — and Pass 2). Named conclusions
+  arrive via subsumption and proximal-parent reduction. Any existential
+  conclusion shape that cannot be modeled as `(type, value)` attributes (an
+  ungrouped existential with a non-plain filler, or a `609096000`
+  existential whose filler is not a valid non-empty role group) MUST be
+  reported via `SkippedConstruct::GeneralInclusionAttribute` (naming each
+  inner object attribute, or `609096000` when none exists), never
+  silently dropped.
 
 ## Explicitly out of scope for this version
 
@@ -276,3 +286,11 @@ normalization) and classify each:
    fragments or groups with no strictly stronger witness, redundancy
    elimination MUST retain one deterministic representative rather than
    eliminating the whole cycle or role group.
+7. Modeled existential conclusions (plain-concept ungrouped attributes
+   and `609096000` role groups, including mixed `DataHasValue` groups) of
+   general concept inclusions (`SubClassOf` with a compound premise, and
+   `EquivalentClasses` with two or more operands and no named `Concept`
+   operand) MUST be included in the candidate pool of every named concept
+   entailed to satisfy the premise before Pass 1's `NodeGraph` construction,
+   while unmodeled existential conclusions on compound premises MUST be
+   reported via `SkippedConstruct::GeneralInclusionAttribute`.

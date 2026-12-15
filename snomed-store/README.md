@@ -29,7 +29,8 @@ sets (spec/09 rules 5-6).
 |---|---|
 | [`spec/02-release-types.md`](../spec/02-release-types.md) | Directory-loading rules (`load_release_dir`) |
 | [`spec/07-relationship-file.md`](../spec/07-relationship-file.md) | IS-A hierarchy = active + inferred + `typeId 116680003` rows, and only those; acyclicity, referential integrity, and rootless-concept detection via `validate()` |
-| [`spec/08-refset-files.md`](../spec/08-refset-files.md) | Refset membership = `refsetId` + `referencedComponentId` + active, uniform across every refset type |
+| [`spec/07-identifier-file.md`](../spec/07-identifier-file.md) | Alternate identifier snapshot resolution (`(identifierSchemeId, alternateIdentifier)`) and full version history |
+| [`spec/08-refset-files.md`](../spec/08-refset-files.md) | Refset membership = `refsetId` + `referencedComponentId` + active, uniform across every refset type; module-dependency validation (`spec/08` rule 5) via `validate()` / `validate_with_module_versions()` |
 | [`spec/09-versioning.md`](../spec/09-versioning.md) | Snapshot construction (latest wins) and History construction (keep every version) |
 
 ## `SnapshotStore`

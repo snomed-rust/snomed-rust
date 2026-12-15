@@ -41,7 +41,7 @@ The project homepage serves website-appropriate versions of this file at
 ## Crates
 
 - [snomed](snomed/README.md): facade crate — re-exports everything, `prelude`, end-to-end tests
-- [snomed-core](snomed-core/README.md): SCTID, `EffectiveTime`, component structs, well-known constants (no dependencies beyond std)
+- [snomed-core](snomed-core/README.md): SCTID, `MemberId` (member UUID), `EffectiveTime`, component structs, well-known constants (no dependencies beyond std)
 - [snomed-rf2](snomed-rf2/README.md): file naming, streaming reader, refset member types
 - [snomed-store](snomed-store/README.md): snapshot builder, IS-A hierarchy, subsumption, full version history
 - [snomed-ecl](snomed-ecl/README.md): Expression Constraint Language lexer, parser, evaluator
@@ -58,6 +58,7 @@ The project homepage serves website-appropriate versions of this file at
 - [spec/rust-api-stability.md](spec/rust-api-stability.md): which public enums are `#[non_exhaustive]`, and why the ASTs are not
 - [spec/rust-fuzz.md](spec/rust-fuzz.md): fuzz targets, the no-panic invariant, seed corpora
 - [spec/rust-bench.md](spec/rust-bench.md): criterion benchmarks — what is measured and how
+- [spec/rust-coverage.md](spec/rust-coverage.md): 100% exact production regions/functions/lines/branches coverage gate
 - [spec/docs-budget-and-links/index.md](spec/docs-budget-and-links/index.md): 40 KB per-document budget, link integrity
 - [spec/licenses/index.md](spec/licenses/index.md): multi-license terms (`MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0`)
 - [spec/professionalization/index.md](spec/professionalization/index.md): verified plans, accurate special files, CI-backed claims, trademark notice presence

@@ -20,7 +20,8 @@ SNOMED CT Release File Specification.
 - Keep both tables in `spec/README.md` accurate: the numbered
   `NN-topic.md` index (with its "Implemented in" column) and the project
   policy table below it (`rust-msrv-n-minus-2/index.md`, `rust-fuzz.md`,
-  `rust-bench.md` — policies this project sets for itself, with no
+  `rust-bench.md`, `rust-coverage.md`, `rust-checked-arithmetic/` —
+  policies this project sets for itself, with no
   external specification behind them; they are still normative here).
 - Record official-spec facts verbatim where possible (column names exactly as
   in header rows, exact SCTID values); cite the source page.
@@ -29,7 +30,8 @@ SNOMED CT Release File Specification.
   in `tasks.md`. The same applies to *implemented* behavior nobody
   specified: document it as a "Known limitation" in the relevant spec
   file and track it in `tasks.md` rather than quietly redefining it (see
-  spec/10's two attribute-group limitations for the established shape).
+  `spec/10-ecl-refinements.md`'s reverse-flag-in-attribute-group
+  limitation for the established shape).
 
 ## Numbering
 
@@ -49,7 +51,8 @@ numbered list.
 ## Style
 
 - One file per topic, numbered for reading order (`NN-topic.md`);
-  project policies use a descriptive `rust-*.md` name instead, since they
-  have no place in the RF2 reading order.
+  project policies use descriptive names instead (`rust-*.md` or a
+  subdirectory `<policy>/index.md` with a `README.md` symlink), since
+  they have no place in the RF2 reading order.
 - Tables for column layouts; normative rules as numbered lists at the end.
 - Cross-link between specs with relative links.

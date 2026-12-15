@@ -19,7 +19,7 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.61.0 adds ECL filters for description identifiers, numeric active values
+0.61.0 adds ECL filters for description identifiers, numeric active values,
 and unassigned dates. The parser now accepts 113 of the 121 pinned ECL
 examples. FHIR clients can list empty reference sets when their active
 descriptors identify them. Rust callers matching every description filter
@@ -88,7 +88,7 @@ project is young and says so.
 | 2026-12-03 | 0.58.0 — audit fixes: classifier soundness, exact ECL numeric comparison, nesting-depth limits |
 | 2026-12-05 | 0.59.0 — ECL `!=` follows the official per-value reading; deterministic store order; audit fixes |
 | 2026-12-10 | 0.60.0 — export input protection, normal-form cycle fix, module-version validation |
-| 2026-12-15 | 0.61.0 — description ID filters, numeric active values, unassigned dates and FHIR discovery of empty refsets |
+| 2026-12-15 | 0.61.0 — description ID filters, numeric active values, unassigned dates, and FHIR discovery of empty refsets |
 
 ## Following updates
 
@@ -174,7 +174,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.56.0, first published in September 2026, one
+- **Maturity.** Version 0.61.0, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.

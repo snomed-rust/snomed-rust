@@ -2,8 +2,8 @@
 //!
 //! [`Lexer`] pulls one token at a time rather than tokenizing the whole
 //! input upfront. This matters for error quality: the parser stops asking
-//! for tokens as soon as it hits unsupported syntax (e.g. `{{ D` starting
-//! a description filter, which this version doesn't parse further), so it
+//! for tokens as soon as it hits unsupported syntax (e.g. `^ [` starting
+//! a member field selection, which this version doesn't parse further), so it
 //! never lexes — and never chokes on — the unsupported content past that
 //! point.
 

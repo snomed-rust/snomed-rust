@@ -13,9 +13,9 @@
 //!
 //! All three operations spec/11-fhir.md scopes are implemented:
 //! [`subsumes`], [`lookup`], [`expand`] (all five implicit value set
-//! forms, including the bare `?fhir_vs=refset`). `$expand`'s `context`/
-//! inline-`valueSet` inputs remain not yet implemented — see spec/11's
-//! "Not yet implemented" section and the root `tasks.md`.
+//! forms, including the bare `?fhir_vs=refset`). `$expand`'s `context`
+//! parameter is out of scope for a single-system library (`spec/11`), while
+//! inline `valueSet` expansion remains not yet implemented (`tasks.md`).
 //!
 //! # Trademarks
 //!

@@ -32,32 +32,55 @@ pub(crate) struct StatedProfile {
     pub(crate) groups: Vec<Vec<Attribute>>,
 }
 
-pub(crate) fn extract_stated_profiles<'a>(
-    axioms: impl IntoIterator<Item = &'a Axiom>,
-) -> (HashMap<SctId, StatedProfile>, Vec<SkippedConstruct>) {
+/// Attributes concluded by one general concept inclusion step, attached to
+/// an internal classification probe so every concept entailed under the
+/// premise receives them (spec/14 rule 7).
+#[derive(Debug, Default, Clone)]
+pub(crate) struct GciProfile {
+    pub(crate) target: crate::normalize::ProbeTarget,
+    /// Ungrouped attributes (`relationshipGroup 0`).
+    pub(crate) ungrouped: Vec<Attribute>,
+    /// Each inner `Vec` is one role group's attributes.
+    pub(crate) groups: Vec<Vec<Attribute>>,
+}
+
+pub(crate) fn extract_stated_profiles(
+    axioms: &[Axiom],
+) -> (
+    HashMap<SctId, StatedProfile>,
+    Vec<GciProfile>,
+    Vec<SkippedConstruct>,
+) {
     let mut profiles: HashMap<SctId, StatedProfile> = HashMap::new();
+    let mut gci_profiles = Vec::new();
     let mut skipped = Vec::new();
 
-    for axiom in axioms {
+    for (axiom_index, axiom) in axioms.iter().enumerate() {
         match axiom {
-            // A GCI (compound sub) has no named subject to attach to. A named
-            // conclusion reaches normal forms through subsumption; an
-            // existential one does not yet, and is reported.
             Axiom::SubClassOf {
                 sub: ClassExpression::Concept(id),
                 sup,
             } => {
                 add_conjuncts(*id, sup, &mut profiles, &mut skipped);
             }
-            Axiom::SubClassOf { sup, .. } => report_concluded_attributes(sup, &mut skipped),
+            Axiom::SubClassOf { sup, .. } => {
+                record_gci((axiom_index, 0), sup, &mut gci_profiles, &mut skipped);
+            }
             Axiom::EquivalentClasses(ops) => {
-                // With no named operand, each side is a premise for the others.
+                // With no named operand, each cycle step is a GCI premise for
+                // the next operand (0 or 1 operand entails nothing).
                 if !ops
                     .iter()
                     .any(|op| matches!(op, ClassExpression::Concept(_)))
                 {
-                    for op in ops {
-                        report_concluded_attributes(op, &mut skipped);
+                    if let [first, second, tail @ ..] = ops.as_slice() {
+                        for (step, sup) in std::iter::once(second)
+                            .chain(tail.iter())
+                            .chain(std::iter::once(first))
+                            .enumerate()
+                        {
+                            record_gci((axiom_index, step), sup, &mut gci_profiles, &mut skipped);
+                        }
                     }
                 }
                 for (i, op) in ops.iter().enumerate() {
@@ -79,18 +102,61 @@ pub(crate) fn extract_stated_profiles<'a>(
         }
     }
 
-    (profiles, skipped)
+    (profiles, gci_profiles, skipped)
 }
 
-/// Reports each attribute restricted by `conclusion`, role groups included.
-/// Iterative, so a hand-built expression of any depth is safe (spec/13
-/// rule 1).
-fn report_concluded_attributes(conclusion: &ClassExpression, skipped: &mut Vec<SkippedConstruct>) {
+/// Extracts modeled ungrouped/grouped attributes from a GCI conclusion and
+/// reports any existential conclusion whose filler shape cannot be modeled.
+/// Iterative so hand-built expressions of arbitrary depth never overflow the
+/// call stack (spec/13 rule 1).
+fn record_gci(
+    target: crate::normalize::ProbeTarget,
+    conclusion: &ClassExpression,
+    gci_profiles: &mut Vec<GciProfile>,
+    skipped: &mut Vec<SkippedConstruct>,
+) {
+    let mut gci = GciProfile {
+        target,
+        ungrouped: Vec::new(),
+        groups: Vec::new(),
+    };
     let mut pending = vec![conclusion];
+    while let Some(expr) = pending.pop() {
+        match expr {
+            ClassExpression::ObjectIntersectionOf(ops) => pending.extend(ops.iter().rev()),
+            ClassExpression::ObjectSomeValuesFrom { attribute, filler }
+                if *attribute == ROLE_GROUP =>
+            {
+                match extract_group_attributes(filler, skipped) {
+                    Some(attrs) => gci.groups.push(attrs),
+                    None => report_unmodeled_gci_group(filler, skipped),
+                }
+            }
+            ClassExpression::ObjectSomeValuesFrom { attribute, filler } => match filler.as_ref() {
+                ClassExpression::Concept(value) => gci.ungrouped.push((*attribute, *value)),
+                _ => skipped.push(SkippedConstruct::GeneralInclusionAttribute {
+                    attribute: *attribute,
+                }),
+            },
+            // Named classes arrive via subsumption; concrete values are
+            // already reported by classification.
+            ClassExpression::Concept(_) | ClassExpression::DataHasValue { .. } => {}
+        }
+    }
+    if !gci.ungrouped.is_empty() || !gci.groups.is_empty() {
+        gci_profiles.push(gci);
+    }
+}
+
+/// Reports every inner attribute restricted inside an unmodeled `609096000`
+/// GCI role group, or `609096000` itself if the filler has no inner object
+/// attribute. Iterative per spec/13 rule 1.
+fn report_unmodeled_gci_group(filler: &ClassExpression, skipped: &mut Vec<SkippedConstruct>) {
+    let mut pending = vec![filler];
     let mut attributes = BTreeSet::new();
     while let Some(expr) = pending.pop() {
         match expr {
-            ClassExpression::ObjectIntersectionOf(ops) => pending.extend(ops),
+            ClassExpression::ObjectIntersectionOf(ops) => pending.extend(ops.iter().rev()),
             ClassExpression::ObjectSomeValuesFrom { attribute, filler }
                 if *attribute == ROLE_GROUP =>
             {
@@ -99,16 +165,20 @@ fn report_concluded_attributes(conclusion: &ClassExpression, skipped: &mut Vec<S
             ClassExpression::ObjectSomeValuesFrom { attribute, .. } => {
                 attributes.insert(*attribute);
             }
-            // A named class arrives by subsumption, and a concrete value is
-            // already reported by classification.
             ClassExpression::Concept(_) | ClassExpression::DataHasValue { .. } => {}
         }
     }
-    skipped.extend(
-        attributes
-            .into_iter()
-            .map(|attribute| SkippedConstruct::GeneralInclusionAttribute { attribute }),
-    );
+    if attributes.is_empty() {
+        skipped.push(SkippedConstruct::GeneralInclusionAttribute {
+            attribute: ROLE_GROUP,
+        });
+    } else {
+        skipped.extend(
+            attributes
+                .into_iter()
+                .map(|attribute| SkippedConstruct::GeneralInclusionAttribute { attribute }),
+        );
+    }
 }
 
 /// Flattens one level of `ObjectIntersectionOf` in `expr` (or treats

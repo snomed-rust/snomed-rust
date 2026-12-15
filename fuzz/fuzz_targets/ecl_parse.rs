@@ -75,12 +75,20 @@ fuzz_target!(|data: &str| {
                 assert!(parse(&format!("^ * {{{{ M grouped {op} {digit} }}}}")).is_err());
             }
         }
-        // Successive quoted values require mws (whitespace or comment).
+        // Successive quoted values, dialects, and acceptability concept
+        // references require mws (whitespace or comment); acceptability sets
+        // may not mix tokens and concept references.
         for bad in [
             r#"* : 363698007 = ("a""b")"#,
             r#"* {{ C effectiveTime = ("""20190731") }}"#,
             "* {{ D term = (\"a\"\"b\") }}",
             "^ 447562003 {{ M mapTarget = (\"a\"\"b\") }}",
+            "* {{ D dialectId = (900000000000509007|US|900000000000508004) }}",
+            "* {{ D dialectId = (900000000000509007(preferred)900000000000508004) }}",
+            "* {{ D dialect = (en-us(preferred)en-gb) }}",
+            "* {{ D dialectId = 900000000000509007 (900000000000548007|Pref|900000000000549004) }}",
+            "* {{ D dialectId = 900000000000509007 (preferred 900000000000549004) }}",
+            "* {{ D dialectId = 900000000000509007 (900000000000548007 acceptable) }}",
         ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
@@ -91,6 +99,10 @@ fuzz_target!(|data: &str| {
             "* {{ D term = (\"a\"/*c*/\"b\") }}",
             "^ 447562003 {{ M mapTarget = (\"a\" \"b\") }}",
             "^ 447562003 {{ M mapTarget = (\"a\"/*c*/\"b\") }}",
+            "* {{ D dialectId = (900000000000509007|US|/*c*/900000000000508004) }}",
+            "* {{ D dialectId = (900000000000509007(preferred)/*c*/900000000000508004) }}",
+            "* {{ D dialect = (en-us(preferred)/*c*/en-gb) }}",
+            "* {{ D dialectId = 900000000000509007 (900000000000548007|Pref|/*c*/900000000000549004) }}",
         ] {
             assert!(parse(good).is_ok(), "{good}");
         }

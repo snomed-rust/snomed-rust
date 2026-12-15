@@ -1323,17 +1323,17 @@ fn member_filter_matches(
             prepared.term_matches(Some(&canonical), values, *negated)
         }
         MemberFilterKind::TypeId(ModuleFilter { negated, .. }) => {
-            // No `type_id` on this row source (every source but
-            // `ComponentAnnotation`'s own): never matches, same
-            // reasoning as every other typed-column filter's `None`
-            // case above.
+            // No `type_id` on this row source (every source other than
+            // `ComponentAnnotation` and `MemberAnnotation`): never
+            // matches, same reasoning as every other typed-column filter's
+            // `None` case above.
             prepared.concept_matches(fields.type_id, *negated)
         }
         MemberFilterKind::Value(TermFilter { negated, values }) => {
-            // No `value` on this row source (every source but
-            // `ComponentAnnotation`'s own): never matches, same
-            // reasoning as every other typed-column filter's `None`
-            // case above.
+            // No `value` on this row source (every source other than
+            // `ComponentAnnotation` and `MemberAnnotation`): never
+            // matches, same reasoning as every other typed-column filter's
+            // `None` case above.
             prepared.term_matches(fields.value, values, *negated)
         }
     }

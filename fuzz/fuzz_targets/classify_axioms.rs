@@ -46,30 +46,65 @@ fuzz_target!(|data: &str| {
         }
     }
 
-    // spec/14 rules 1, 3, and 5: the normal form's parents are strict
+    // spec/14 rules 1, 3, 5, and 7: the normal form's parents are strict
     // entailed subsumers (never equivalent concepts), mutually
     // non-redundant, and never empty for a concept that has any strict
     // entailed subsumer — an equivalence class of parents must not
-    // eliminate itself.
-    let mut concepts_with_stated_object_attr = HashSet::new();
+    // eliminate itself. Concepts with a stated or matched GCI plain object
+    // attribute keep at least one attribute.
+    let mut concepts_with_expected_attr = HashSet::new();
+    let mut gci_object_premises: Vec<Vec<snomed_core::SctId>> = Vec::new();
     for axiom in &axioms {
-        if let Axiom::SubClassOf {
-            sub: ClassExpression::Concept(c),
-            sup: ClassExpression::ObjectSomeValuesFrom { attribute, filler },
-        } = axiom
-        {
-            if *attribute != ROLE_GROUP && matches!(filler.as_ref(), ClassExpression::Concept(_)) {
-                concepts_with_stated_object_attr.insert(*c);
+        match axiom {
+            Axiom::SubClassOf {
+                sub: ClassExpression::Concept(c),
+                sup: ClassExpression::ObjectSomeValuesFrom { attribute, filler },
+            } if *attribute != ROLE_GROUP
+                && matches!(filler.as_ref(), ClassExpression::Concept(_)) =>
+            {
+                concepts_with_expected_attr.insert(*c);
             }
+            Axiom::SubClassOf {
+                sub: ClassExpression::ObjectIntersectionOf(ops),
+                sup: ClassExpression::ObjectSomeValuesFrom { attribute, filler },
+            } if !ops.is_empty()
+                && *attribute != ROLE_GROUP
+                && matches!(filler.as_ref(), ClassExpression::Concept(_)) =>
+            {
+                let premise_ids: Vec<_> = ops
+                    .iter()
+                    .filter_map(|op| match op {
+                        ClassExpression::Concept(id) => Some(*id),
+                        _ => None,
+                    })
+                    .collect();
+                if premise_ids.len() == ops.len() {
+                    gci_object_premises.push(premise_ids);
+                }
+            }
+            _ => {}
         }
     }
     let nnf = necessary_normal_form(&axioms);
-    for concept in concepts_with_stated_object_attr {
+    for concept in concepts_with_expected_attr {
         if let Some(form) = nnf.forms.get(&concept) {
             assert!(
                 !form.attributes.is_empty(),
                 "a concept with a stated object attribute must retain at least one attribute"
             );
+        }
+    }
+    for premise_ids in gci_object_premises {
+        for (&concept, form) in &nnf.forms {
+            if premise_ids
+                .iter()
+                .all(|&sup| classification.is_subsumed_by(concept, sup))
+            {
+                assert!(
+                    !form.attributes.is_empty(),
+                    "a concept satisfying a GCI premise with an object attribute conclusion must emit at least one attribute"
+                );
+            }
         }
     }
     for (&concept, form) in &nnf.forms {

@@ -391,11 +391,11 @@ measures repeated broad and small-subtree queries on synthetic data.
 
 ## Current status
 
-All eight phases above are closed. As of ECL history supplements
-(2026-11-19, after `dialectIdSet`) the
+All eight phases above are closed. As of post-0.61.0
+(2026-12-15, after GCI normal-form attributes) the
 workspace is 9 published
-crates with zero dependencies, 583 tests, a clean
-`cargo clippy --all-targets`, 13 fuzz targets, and six criterion
+crates with zero dependencies, 719 tests, a clean
+`cargo clippy --all-targets`, 13 fuzz targets, and seven criterion
 benchmark files. What is *not* done is tracked
 in two places and nowhere
 else: `tasks.md`'s "Next up" (scoped work and known gaps, each with the
@@ -428,7 +428,7 @@ evaluator needs a caller-owned alias map rather than a hard-coded worldwide
 assumption. Exact coverage uses nightly `coverage(off)` to omit inline test
 bodies, ignores integration-test sources, and unions identical source regions
 across unit/integration objects. CI enforces 100.00% production
-regions/functions/lines (644 tests as of 2026-11-26); LLVM's duplicate-object summary is
+regions/functions/lines/branches (725 tests as of 2026-12-15); LLVM's duplicate-object summary is
 99.60%/100.00%/99.84%.
 
 Since 0.9.0 the ECL surface has grown by five constructs and one grammar

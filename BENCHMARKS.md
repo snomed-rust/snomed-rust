@@ -263,7 +263,7 @@ For peak memory, run the compiled benchmark executable directly with
 `--bench --noplot` under a fresh Python process. On macOS,
 `resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss` after the child
 exited was 83,230,720 bytes (79.4 MiB). This includes fixture generation,
-builds, queries and Criterion. Cargo and rustc ran separately.
+builds, queries, and Criterion. Cargo and rustc ran separately.
 
 ## Reading these numbers responsibly
 

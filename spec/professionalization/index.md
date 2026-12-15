@@ -62,7 +62,7 @@ and [`tasks.md`](../../tasks.md); this file holds the rules.
    reader who is a privacy officer, not a Rust programmer. It never claims
    compliance or certification.
 7. **Conduct has a document and a path.** `CODE_OF_CONDUCT.md` at the root
-   (Contributor Covenant 2.1 plus this family's claim-accuracy clause:
+   (Contributor Covenant 3.0 plus this family's claim-accuracy clause:
    overstating what the software does is a conduct matter, not only a bug).
 8. **Harmonization runs through the family.** The sibling repositories
    (`hl7-rust`, `er7-rust`, `fhir-rust`, `openehr-rust`) share these rules,

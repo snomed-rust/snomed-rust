@@ -20,6 +20,7 @@ fn check_timeline<T: PartialEq + std::fmt::Debug>(
     reversed_history: &[T],
     at: EffectiveTime,
     at_fn: impl Fn(EffectiveTime) -> Option<T>,
+    reversed_at_fn: impl Fn(EffectiveTime) -> Option<T>,
     time_of: impl Fn(&T) -> EffectiveTime,
 ) {
     assert!(!history.is_empty(), "an added row has history");
@@ -31,17 +32,22 @@ fn check_timeline<T: PartialEq + std::fmt::Debug>(
         history.windows(2).all(|w| time_of(&w[0]) <= time_of(&w[1])),
         "versions are sorted ascending"
     );
-    let expected = history
-        .iter()
-        .filter(|row| time_of(row) <= at)
-        .map(&time_of)
-        .max();
-    let found = at_fn(at).as_ref().map(&time_of);
-    assert_eq!(found, expected, "point-in-time picks the greatest <= at");
+    let expected = history.iter().rfind(|row| time_of(row) <= at);
+    let found = at_fn(at);
+    assert_eq!(
+        found.as_ref(),
+        expected,
+        "point-in-time picks the greatest <= at"
+    );
+    assert_eq!(
+        reversed_at_fn(at).as_ref(),
+        expected,
+        "point-in-time must be independent of insertion order"
+    );
 
     let newest = history.last().expect("non-empty");
     let after = EffectiveTime::new_unchecked(time_of(newest).as_u32() + 1);
-    assert_eq!(at_fn(after).as_ref().map(&time_of), Some(time_of(newest)));
+    assert_eq!(at_fn(after).as_ref(), Some(newest));
 }
 
 fuzz_target!(|input: (Vec<RowSpec>, u8)| {
@@ -65,6 +71,7 @@ fuzz_target!(|input: (Vec<RowSpec>, u8)| {
             reversed_store.concept_history(id),
             at,
             |t| store.concept_at(id, t).cloned(),
+            |t| reversed_store.concept_at(id, t).cloned(),
             |c| c.effective_time,
         );
         // Component types keep separate histories (spec/09 rule 5): a
@@ -82,6 +89,7 @@ fuzz_target!(|input: (Vec<RowSpec>, u8)| {
             reversed_store.description_history(id),
             at,
             |t| store.description_at(id, t).cloned(),
+            |t| reversed_store.description_at(id, t).cloned(),
             |d| d.effective_time,
         );
     }
@@ -96,6 +104,7 @@ fuzz_target!(|input: (Vec<RowSpec>, u8)| {
             reversed_store.relationship_history(id),
             at,
             |t| store.relationship_at(id, t).cloned(),
+            |t| reversed_store.relationship_at(id, t).cloned(),
             |r| r.effective_time,
         );
     }
@@ -110,6 +119,11 @@ fuzz_target!(|input: (Vec<RowSpec>, u8)| {
             reversed_store.relationship_concrete_value_history(id),
             at,
             |t| store.relationship_concrete_value_at(id, t).cloned(),
+            |t| {
+                reversed_store
+                    .relationship_concrete_value_at(id, t)
+                    .cloned()
+            },
             |v| v.effective_time,
         );
     }
@@ -124,7 +138,47 @@ fuzz_target!(|input: (Vec<RowSpec>, u8)| {
             reversed_store.simple_member_history(id),
             at,
             |t| store.simple_member_at(id, t).cloned(),
+            |t| reversed_store.simple_member_at(id, t).cloned(),
             |m| m.core.effective_time,
+        );
+    }
+
+    let language_member_ids: Vec<MemberId> = rows
+        .iter()
+        .filter_map(|r| r.language_member().map(|m| m.core.id))
+        .collect();
+    for id in language_member_ids {
+        check_timeline(
+            store.language_member_history(id),
+            reversed_store.language_member_history(id),
+            at,
+            |t| store.language_member_at(id, t).cloned(),
+            |t| reversed_store.language_member_at(id, t).cloned(),
+            |m| m.core.effective_time,
+        );
+    }
+
+    // spec/07-identifier-file rule 4: alternate identifiers keep full history
+    // keyed by (identifierSchemeId, alternateIdentifier).
+    let alternate_keys: Vec<(SctId, String)> = rows
+        .iter()
+        .filter_map(|r| {
+            r.alternate_identifier()
+                .map(|a| (a.identifier_scheme_id, a.alternate_identifier))
+        })
+        .collect();
+    for (scheme, code) in alternate_keys {
+        check_timeline(
+            store.alternate_identifier_history(scheme, &code),
+            reversed_store.alternate_identifier_history(scheme, &code),
+            at,
+            |t| store.alternate_identifier_at(scheme, &code, t).cloned(),
+            |t| {
+                reversed_store
+                    .alternate_identifier_at(scheme, &code, t)
+                    .cloned()
+            },
+            |a| a.effective_time,
         );
     }
 });

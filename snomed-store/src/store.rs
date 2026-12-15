@@ -111,9 +111,9 @@ macro_rules! refset_member_methods {
 
 /// Groups every refset member — active and inactive alike — by
 /// `(refsetId, referencedComponentId)`, ordered by member UUID (spec/09
-/// rule 6). Borrows rather than consumes `members`, so the caller can
-/// derive the active-only grouping from the result afterward
-/// (`active_only_group`) without a second pass over the raw map.
+/// rule 6). Consumes `members` once into the all-inclusive grouping, so the
+/// caller can borrow the result afterward (`active_only_group`) without a
+/// second pass over the raw map.
 fn group_by_refset_and_component<T>(
     members: HashMap<MemberId, T>,
     core_of: impl Fn(&T) -> &RefsetMemberCore,
@@ -1181,8 +1181,9 @@ impl SnapshotStore {
     /// and has no way to know statically which refset type `refset_id`
     /// names. Reaches only the six columns every member type shares
     /// (`RefsetMemberCore`) — a type-specific column (e.g. `mapTarget`)
-    /// needs the per-type accessor instead (e.g.
-    /// [`Self::extended_map_members`]), which stays active-only.
+    /// needs the per-type accessor instead (active-only
+    /// [`Self::extended_map_members`], or active-and-inactive
+    /// [`Self::extended_map_member_rows`]).
     pub fn member_rows(&self, refset_id: SctId, component_id: SctId) -> &[RefsetMemberCore] {
         self.member_rows
             .get(&(refset_id, component_id))

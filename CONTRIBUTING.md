@@ -225,7 +225,7 @@ request, tested, and honest. The bar is the same as for anything else.
 ## Conduct
 
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) applies to every community space this
-project has. It is the Contributor Covenant 2.1 plus one project-specific
+project has. It is the Contributor Covenant 3.0 plus one project-specific
 clause: overstating what this software does is treated as a conduct problem,
 not just a technical one, because someone may act on the claim. Behavior
 reports go to joel@joelparkerhenderson.com; that document also states plainly

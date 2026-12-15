@@ -16,7 +16,7 @@ independent work. Maintaining the repo itself is the sibling `snomed-rust-mainta
 | Crate | Use it for |
 | --- | --- |
 | `snomed` | Facade: re-exports everything plus `snomed::prelude::*`. Start here. |
-| `snomed-core` | `SctId` (Verhoeff-validated), `EffectiveTime`, component structs, constants |
+| `snomed-core` | `SctId` (Verhoeff-validated), `MemberId` (member UUID), `EffectiveTime`, component structs (incl. `AlternateIdentifier`), constants |
 | `snomed-rf2` | RF2 file-name parsing, release types, streaming typed `Rf2Reader` |
 | `snomed-store` | `SnapshotStore` builder, IS-A hierarchy, subsumption, `HistoryStore` (point-in-time) |
 | `snomed-ecl` | Expression Constraint Language lexer/parser/evaluator |
@@ -39,7 +39,7 @@ snomed-cli lookup <release-dir> <id>            # FSN, synonyms, parents, childr
 snomed-cli ecl <release-dir> '<< 404684003'     # evaluate an ECL expression (quote it)
 snomed-cli export <rf2-file> [out.ndjson]       # one RF2 file to NDJSON
 snomed-cli export <release-dir> <out-dir> [--full]
-snomed-cli validate <release-dir> [--full]      # referential integrity + IS-A acyclicity
+snomed-cli validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  # referential integrity, acyclicity, rootless concepts, module dependencies
 snomed-cli classify <release-dir> [concept-id] [--full]
 snomed-cli nnf <release-dir> [concept-id] [--full]   # necessary normal form
 ```

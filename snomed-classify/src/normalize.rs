@@ -2,11 +2,17 @@
 //! forms (NF1–NF3, role hierarchy, role composition) `spec/13-classification.md`
 //! defines.
 
+use std::collections::{HashMap, HashSet};
+
 use snomed_core::sctid::SctId;
 use snomed_owl::{Axiom, ClassExpression, ObjectPropertyExpression};
 
 use crate::skipped::SkippedConstruct;
 use crate::types::{ConceptId, RoleId};
+
+/// Identifies a subsumption step `(axiom_index, step)` that can carry an
+/// internal premise probe during normalization.
+pub(crate) type ProbeTarget = (usize, usize);
 
 /// Maximum class-expression nesting depth normalized recursively (matching
 /// `snomed-owl`'s parser limit). Deeper hand-built `Axiom`s are reported
@@ -28,9 +34,9 @@ pub(crate) struct NormalizedTBox {
     pub(crate) role_hierarchy: Vec<(SctId, SctId)>,
     /// `r ∘ s ⊑ t` role composition axioms.
     pub(crate) role_composition: Vec<(RoleId, RoleId, RoleId)>,
-    /// Every concept id (named or fresh) that appeared anywhere — the
-    /// seed set for completion.
-    pub(crate) all_concepts: std::collections::HashSet<ConceptId>,
+    /// Every concept id (named, fresh, or probe) that appeared anywhere —
+    /// the seed set for completion.
+    pub(crate) all_concepts: HashSet<ConceptId>,
     pub(crate) skipped: Vec<SkippedConstruct>,
 }
 
@@ -40,18 +46,32 @@ struct Normalizer {
     next_fresh_role: u32,
     /// One atom per distinct `DataHasValue(attribute, literal)` class, keyed
     /// by `(attribute, value, datatype)` exactly as written (spec/13).
-    data_atoms: std::collections::HashMap<(SctId, String, String), ConceptId>,
+    data_atoms: HashMap<(SctId, String, String), ConceptId>,
 }
 
 pub(crate) fn normalize<'a>(axioms: impl IntoIterator<Item = &'a Axiom>) -> NormalizedTBox {
+    normalize_inner(axioms, &HashMap::new())
+}
+
+pub(crate) fn normalize_with_probes(
+    axioms: &[Axiom],
+    probes: &HashMap<ProbeTarget, usize>,
+) -> NormalizedTBox {
+    normalize_inner(axioms, probes)
+}
+
+fn normalize_inner<'a>(
+    axioms: impl IntoIterator<Item = &'a Axiom>,
+    probes: &HashMap<ProbeTarget, usize>,
+) -> NormalizedTBox {
     let mut n = Normalizer {
         tbox: NormalizedTBox::default(),
         next_fresh_concept: 0,
         next_fresh_role: 0,
-        data_atoms: std::collections::HashMap::new(),
+        data_atoms: HashMap::new(),
     };
-    for axiom in axioms {
-        n.add_axiom(axiom);
+    for (index, axiom) in axioms.into_iter().enumerate() {
+        n.add_axiom(index, axiom, probes);
     }
     n.tbox
 }
@@ -113,9 +133,16 @@ impl Normalizer {
         c
     }
 
-    fn add_axiom(&mut self, axiom: &Axiom) {
+    fn add_axiom(
+        &mut self,
+        axiom_index: usize,
+        axiom: &Axiom,
+        probes: &HashMap<ProbeTarget, usize>,
+    ) {
         match axiom {
-            Axiom::SubClassOf { sub, sup } => self.add_subclass_of(sub, sup),
+            Axiom::SubClassOf { sub, sup } => {
+                self.add_subclass_of(sub, sup, probes.get(&(axiom_index, 0)).copied());
+            }
             Axiom::EquivalentClasses(ops) => {
                 // A cycle of pairwise SubClassOf axioms is sufficient for
                 // full mutual subsumption — the completion algorithm's
@@ -126,7 +153,7 @@ impl Normalizer {
                         reason = "RCA-EXC-2: i < ops.len() <= isize::MAX and ops.len() >= 1 inside loop"
                     )]
                     let j = (i + 1) % ops.len();
-                    self.add_subclass_of(&ops[i], &ops[j]);
+                    self.add_subclass_of(&ops[i], &ops[j], probes.get(&(axiom_index, i)).copied());
                 }
             }
             Axiom::SubObjectPropertyOf { sub, sup } => match sub {
@@ -186,12 +213,22 @@ impl Normalizer {
         }
     }
 
-    fn add_subclass_of(&mut self, sub: &ClassExpression, sup: &ClassExpression) {
+    fn add_subclass_of(
+        &mut self,
+        sub: &ClassExpression,
+        sup: &ClassExpression,
+        probe: Option<usize>,
+    ) {
         let conjuncts = self.normalize_conjuncts(sub);
         if conjuncts.is_empty() {
             // Only an empty intersection has no conjuncts (spec/13 scope).
             self.tbox.skipped.push(SkippedConstruct::EmptyIntersection);
             return;
+        }
+        if let Some(probe_id) = probe {
+            let target = ConceptId::Probe(probe_id);
+            self.seed(target);
+            self.tbox.nf1.push((conjuncts.clone(), target));
         }
         self.emit_subsumption(&conjuncts, sup, 0);
     }

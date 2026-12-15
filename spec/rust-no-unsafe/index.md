@@ -65,6 +65,7 @@ Stated because an attribute that is oversold is worse than one that is absent:
 |---|---|
 | each workspace crate's `src/lib.rs` | `#![forbid(unsafe_code)]` after the module doc block |
 | `snomed-cli/src/main.rs` | the same — a binary root is a crate root |
+| each `<crate>/tests/main.rs` and `<crate>/examples/*.rs` | the same — an integration-test binary and an example are crate roots too |
 | each `fuzz/fuzz_targets/*.rs` and `fuzz/src/lib.rs` | the same |
 | each `benches/benches/*.rs` and `benches/src/lib.rs` | the same |
 
@@ -80,5 +81,11 @@ The compiler is the enforcement: a `cargo build`, `cargo test`, `cargo clippy`,
 crate carrying the attribute. CI runs all five, so a violation cannot reach
 `main`.
 
-There is no separate lint job to add and no script to maintain, which is the
-property that makes this rule likely to survive.
+The compiler cannot notice a crate root that *lacks* the attribute, though,
+and on 2026-12-15 three integration-test roots (`snomed/tests/main.rs`,
+`snomed-cli/tests/main.rs`, `snomed-store/tests/main.rs`) were found without
+it. So presence is checked as well, by
+[`snomed/tests/crate_roots/mod.rs`](../../snomed/tests/crate_roots/mod.rs): it
+finds every root in the table above — `fuzz/` and `benches/` included — and
+fails `cargo test` if one lacks the attribute. It is a test rather than a
+script or a lint job, so it needs nothing the workspace does not already run.

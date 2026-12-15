@@ -10,8 +10,8 @@ use snomed_core::sctid::SctId;
 use snomed_owl::{Axiom, ObjectPropertyExpression};
 
 use crate::skipped::SkippedConstruct;
-use crate::stated_profile::{self, Attribute as RawAttribute, StatedProfile};
-use crate::{classify, normalize, Classification};
+use crate::stated_profile::{self, Attribute as RawAttribute, GciProfile, StatedProfile};
+use crate::{classify_with_probes, normalize, Classification};
 
 /// One necessary-normal-form relationship: `group` is `0` for ungrouped
 /// (spec/07's `relationshipGroup` convention), otherwise a group number
@@ -50,10 +50,15 @@ pub struct NecessaryNormalFormReport {
 /// stated-profile extraction, role hierarchy) — a slice, not a
 /// single-pass iterator, unlike [`classify`].
 pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
-    let classification_report = classify(axioms);
+    let (profiles, gci_profiles, mut skipped) = stated_profile::extract_stated_profiles(axioms);
+    let probes: HashMap<normalize::ProbeTarget, usize> = gci_profiles
+        .iter()
+        .enumerate()
+        .map(|(probe_id, gci)| (gci.target, probe_id))
+        .collect();
+    let (classification_report, matched_probes) = classify_with_probes(axioms, &probes);
     let classification = classification_report.classification;
 
-    let (profiles, mut skipped) = stated_profile::extract_stated_profiles(axioms);
     skipped.extend(classification_report.skipped.iter().copied());
     dedup_unordered(&mut skipped);
 
@@ -71,6 +76,8 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
 
     let mut ctx = Context {
         profiles: &profiles,
+        gci_profiles: &gci_profiles,
+        matched_probes: &matched_probes,
         classification: &classification,
         role_ancestors: &role_ancestors,
         proximal: &proximal,
@@ -356,6 +363,8 @@ impl NodeGraphs {
 
 struct Context<'a> {
     profiles: &'a HashMap<SctId, StatedProfile>,
+    gci_profiles: &'a [GciProfile],
+    matched_probes: &'a HashMap<SctId, Vec<usize>>,
     classification: &'a Classification,
     role_ancestors: &'a HashMap<SctId, HashSet<SctId>>,
     proximal: &'a HashMap<SctId, Vec<SctId>>,
@@ -388,6 +397,21 @@ fn class_parents(class: &[SctId], proximal: &HashMap<SctId, Vec<SctId>>) -> Vec<
     parents
 }
 
+fn push_profile_candidates(
+    ungrouped: &[RawAttribute],
+    groups: &[Vec<RawAttribute>],
+    out: &mut Vec<GroupCandidate>,
+) {
+    out.extend(ungrouped.iter().map(|&attr| GroupCandidate {
+        group0: true,
+        fragments: vec![attr],
+    }));
+    out.extend(groups.iter().map(|group| GroupCandidate {
+        group0: false,
+        fragments: group.clone(),
+    }));
+}
+
 fn combine_groups(
     class: &[SctId],
     inherited: impl IntoIterator<Item = GroupCandidate>,
@@ -396,19 +420,27 @@ fn combine_groups(
 ) -> Vec<GroupCandidate> {
     let mut own = Vec::new();
     for profile in class.iter().filter_map(|member| ctx.profiles.get(member)) {
-        own.extend(profile.ungrouped.iter().map(|&attr| GroupCandidate {
-            group0: true,
-            fragments: vec![attr],
-        }));
-        own.extend(profile.groups.iter().map(|group| GroupCandidate {
-            group0: false,
-            fragments: group.clone(),
-        }));
+        push_profile_candidates(&profile.ungrouped, &profile.groups, &mut own);
     }
-    // Own groups go in before inherited ones, so they win a tie. Within each
-    // tier the order is canonical, never the axioms' (spec/14, spec/09 rule 5).
+
+    let mut gci = Vec::new();
+    let mut probe_ids: Vec<usize> = class
+        .iter()
+        .filter_map(|member| ctx.matched_probes.get(member))
+        .flatten()
+        .copied()
+        .collect();
+    probe_ids.sort_unstable();
+    probe_ids.dedup();
+    for profile in probe_ids.iter().filter_map(|&id| ctx.gci_profiles.get(id)) {
+        push_profile_candidates(&profile.ungrouped, &profile.groups, &mut gci);
+    }
+
+    // Own groups win ties over inherited ones, and inherited ones over GCI
+    // conclusions; within each tier the order is canonical, never the axioms'
+    // (spec/14, spec/09 rule 5).
     let mut all = Vec::new();
-    for mut tier in [own, inherited.into_iter().collect()] {
+    for mut tier in [own, inherited.into_iter().collect(), gci] {
         for group in &mut tier {
             group.fragments = reduce_fragments(
                 std::mem::take(&mut group.fragments),
@@ -661,6 +693,7 @@ fn finalize_numbered(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::classify;
 
     #[test]
     fn unnumberable_groups_replace_a_form_with_a_report() {
@@ -1374,33 +1407,343 @@ mod tests {
     }
 
     #[test]
-    fn an_attribute_concluded_from_a_compound_premise_is_reported() {
-        let [a, b, c, r, d, s] = [id(2910), id(2911), id(2912), id(2913), id(2914), id(2915)];
-        let premise = format!("ObjectIntersectionOf(:{b} :{c})");
-        let skipped = |axiom: String| necessary_normal_form(&axioms(&[axiom])).skipped;
-        let reported = |attribute| SkippedConstruct::GeneralInclusionAttribute { attribute };
-        let some = |role| format!("ObjectSomeValuesFrom(:{role} :{d})");
+    fn unmodeled_gci_existentials_are_reported_while_modeled_ones_are_emitted() {
+        use snomed_core::constants::ROLE_GROUP;
+        use snomed_owl::{ClassExpression, Literal};
 
+        let [a, b, c, r, d, s, strength] = [
+            id(2910),
+            id(2911),
+            id(2912),
+            id(2913),
+            id(2914),
+            id(2915),
+            id(2916),
+        ];
+        let premise = ClassExpression::ObjectIntersectionOf(vec![
+            ClassExpression::Concept(b),
+            ClassExpression::Concept(c),
+        ]);
+        let reported = |attribute| SkippedConstruct::GeneralInclusionAttribute { attribute };
+
+        // Modeled GCI conclusions (ungrouped, role-grouped, and unnamed
+        // EquivalentClasses) are emitted into normal forms with no GCI skip.
+        let modeled_axioms = axioms(&[
+            format!("SubClassOf(:{a} :{b})"),
+            format!("SubClassOf(:{a} :{c})"),
+            format!("SubClassOf(ObjectIntersectionOf(:{b} :{c}) ObjectSomeValuesFrom(:{r} :{d}))"),
+        ]);
+        let report = necessary_normal_form(&modeled_axioms);
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
         assert_eq!(
-            skipped(format!("SubClassOf({premise} {})", some(r))),
+            report.forms[&a].attributes,
+            vec![Attribute {
+                group: 0,
+                type_id: r,
+                destination_id: d,
+            }]
+        );
+        assert!(report.forms[&b].attributes.is_empty());
+        assert!(report.forms[&c].attributes.is_empty());
+
+        let grouped_axioms = axioms(&[
+            format!("SubClassOf(:{a} :{b})"),
+            format!("SubClassOf(:{a} :{c})"),
+            format!(
+                "SubClassOf(ObjectIntersectionOf(:{b} :{c}) \
+                 ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf(\
+                   ObjectSomeValuesFrom(:{r} :{d}) \
+                   ObjectSomeValuesFrom(:{s} :{d}))))"
+            ),
+        ]);
+        let grouped = necessary_normal_form(&grouped_axioms);
+        assert!(grouped.skipped.is_empty(), "{:?}", grouped.skipped);
+        assert_eq!(
+            grouped.forms[&a].attributes,
+            vec![
+                Attribute {
+                    group: 1,
+                    type_id: r,
+                    destination_id: d,
+                },
+                Attribute {
+                    group: 1,
+                    type_id: s,
+                    destination_id: d,
+                },
+            ]
+        );
+
+        let mixed_group_report = necessary_normal_form(&[
+            ax(&format!("SubClassOf(:{a} :{b})")),
+            ax(&format!("SubClassOf(:{a} :{c})")),
+            Axiom::SubClassOf {
+                sub: premise.clone(),
+                sup: ClassExpression::ObjectSomeValuesFrom {
+                    attribute: ROLE_GROUP,
+                    filler: Box::new(ClassExpression::ObjectIntersectionOf(vec![
+                        ClassExpression::ObjectSomeValuesFrom {
+                            attribute: r,
+                            filler: Box::new(ClassExpression::Concept(d)),
+                        },
+                        ClassExpression::DataHasValue {
+                            attribute: strength,
+                            value: Literal {
+                                value: "5".into(),
+                                datatype: "xsd:integer".into(),
+                            },
+                        },
+                    ])),
+                },
+            },
+        ]);
+        assert_eq!(
+            mixed_group_report.forms[&a].attributes,
+            vec![Attribute {
+                group: 1,
+                type_id: r,
+                destination_id: d,
+            }]
+        );
+        assert_eq!(
+            mixed_group_report.skipped,
+            vec![SkippedConstruct::ConcreteValue {
+                attribute: strength
+            }]
+        );
+
+        // Unmodeled existential filler shapes on a GCI are reported via
+        // GeneralInclusionAttribute rather than silently dropped.
+        let nested_some = |outer, inner| ClassExpression::ObjectSomeValuesFrom {
+            attribute: outer,
+            filler: Box::new(ClassExpression::ObjectSomeValuesFrom {
+                attribute: inner,
+                filler: Box::new(ClassExpression::Concept(d)),
+            }),
+        };
+        let skipped = |axiom: Axiom| necessary_normal_form(&[axiom]).skipped;
+        assert_eq!(
+            skipped(Axiom::SubClassOf {
+                sub: premise.clone(),
+                sup: nested_some(r, s),
+            }),
             [reported(r)]
         );
         assert_eq!(
-            skipped(format!(
-                "SubClassOf({premise} ObjectIntersectionOf(:{a} \
-                 ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf({} {}))))",
-                some(r),
-                some(s)
-            )),
-            [reported(r), reported(s)]
-        );
-        assert_eq!(
-            skipped(format!("EquivalentClasses({premise} {})", some(r))),
+            skipped(Axiom::SubClassOf {
+                sub: premise.clone(),
+                sup: ClassExpression::ObjectSomeValuesFrom {
+                    attribute: ROLE_GROUP,
+                    filler: Box::new(ClassExpression::ObjectIntersectionOf(vec![nested_some(
+                        r, s
+                    )])),
+                },
+            }),
             [reported(r)]
         );
-        // A named conclusion loses nothing: it reaches forms by subsumption.
-        assert!(skipped(format!("SubClassOf({premise} :{a})")).is_empty());
-        assert!(skipped(format!("EquivalentClasses(:{a} {premise})")).is_empty());
+        assert_eq!(
+            skipped(Axiom::SubClassOf {
+                sub: premise.clone(),
+                sup: ClassExpression::ObjectSomeValuesFrom {
+                    attribute: ROLE_GROUP,
+                    filler: Box::new(ClassExpression::ObjectSomeValuesFrom {
+                        attribute: ROLE_GROUP,
+                        filler: Box::new(ClassExpression::ObjectIntersectionOf(vec![
+                            ClassExpression::Concept(d),
+                        ])),
+                    }),
+                },
+            }),
+            [reported(ROLE_GROUP)]
+        );
+        assert_eq!(
+            skipped(Axiom::SubClassOf {
+                sub: premise.clone(),
+                sup: ClassExpression::ObjectSomeValuesFrom {
+                    attribute: ROLE_GROUP,
+                    filler: Box::new(ClassExpression::Concept(d)),
+                },
+            }),
+            [reported(ROLE_GROUP)]
+        );
+        assert_eq!(
+            skipped(Axiom::EquivalentClasses(vec![premise, nested_some(r, s)])),
+            [reported(r)]
+        );
+    }
+
+    #[test]
+    fn gci_attributes_emit_across_unnamed_equivalences_chains_and_pass2_redundancy() {
+        let [a, b, c, d, e, r, s] = [
+            id(2940),
+            id(2941),
+            id(2942),
+            id(2943),
+            id(2944),
+            id(2945),
+            id(2946),
+        ];
+
+        // Two-way unnamed EquivalentClasses: both directions propagate.
+        let eq2 = necessary_normal_form(&axioms(&[
+            format!("SubClassOf(:{a} :{b})"),
+            format!("SubClassOf(:{a} :{c})"),
+            format!(
+                "EquivalentClasses(ObjectIntersectionOf(:{b} :{c}) ObjectIntersectionOf(:{d} ObjectSomeValuesFrom(:{r} :{e})))"
+            ),
+        ]));
+        assert!(eq2.skipped.is_empty(), "{:?}", eq2.skipped);
+        assert!(eq2.forms[&a].is_a.contains(&d));
+        assert_eq!(
+            eq2.forms[&a].attributes,
+            vec![Attribute {
+                group: 0,
+                type_id: r,
+                destination_id: e,
+            }]
+        );
+
+        // Three-way unnamed EquivalentClasses plus chained GCI (∃r.E ⊑ ∃s.C).
+        let x = id(2947);
+        let y = id(2948);
+        let z = id(2949);
+        let eq3 = necessary_normal_form(&axioms(&[
+            format!("SubClassOf(:{a} :{x})"),
+            format!("SubClassOf(:{a} :{y})"),
+            format!(
+                "EquivalentClasses(ObjectIntersectionOf(:{x} :{y}) ObjectIntersectionOf(:{z} ObjectSomeValuesFrom(:{r} :{e})) ObjectSomeValuesFrom(:{r} :{e}))"
+            ),
+            format!(
+                "SubClassOf(ObjectSomeValuesFrom(:{r} :{e}) ObjectSomeValuesFrom(:{s} :{c}))"
+            ),
+        ]));
+        assert!(eq3.skipped.is_empty(), "{:?}", eq3.skipped);
+        assert_eq!(
+            eq3.forms[&a].attributes,
+            vec![
+                Attribute {
+                    group: 0,
+                    type_id: r,
+                    destination_id: e,
+                },
+                Attribute {
+                    group: 0,
+                    type_id: s,
+                    destination_id: c,
+                },
+            ]
+        );
+
+        // Degenerate 1-operand unnamed EquivalentClasses and broken empty-premise
+        // EquivalentClasses must neither panic nor leak attributes.
+        let single_unnamed = necessary_normal_form(&[Axiom::EquivalentClasses(vec![
+            snomed_owl::ClassExpression::ObjectIntersectionOf(vec![
+                snomed_owl::ClassExpression::Concept(b),
+                snomed_owl::ClassExpression::Concept(c),
+            ]),
+        ])]);
+        assert!(single_unnamed.forms[&b].attributes.is_empty());
+
+        let broken_eq = necessary_normal_form(&[
+            ax(&format!("SubClassOf(:{a} :{b})")),
+            Axiom::EquivalentClasses(vec![
+                snomed_owl::ClassExpression::ObjectIntersectionOf(vec![]),
+                snomed_owl::ClassExpression::ObjectSomeValuesFrom {
+                    attribute: r,
+                    filler: Box::new(snomed_owl::ClassExpression::Concept(e)),
+                },
+                snomed_owl::ClassExpression::ObjectIntersectionOf(vec![
+                    snomed_owl::ClassExpression::Concept(b),
+                    snomed_owl::ClassExpression::Concept(c),
+                ]),
+            ]),
+        ]);
+        assert!(broken_eq.forms[&a].attributes.is_empty());
+
+        // Pass 2 property-chain redundancy must see ungrouped GCI attributes in
+        // NodeGraphs: `finding_site o part_of ⊑ finding_site`, where Hand's
+        // `part_of = UpperLimb` comes only from a GCI, eliminates
+        // `finding_site = UpperLimb` beside `finding_site = Hand` on Injury.
+        let [finding_site, part_of, hand, hand_tag, upper_limb, injury] =
+            [id(2950), id(2951), id(2952), id(2953), id(2954), id(2955)];
+        let chain_nnf = necessary_normal_form(&axioms(&[
+            format!("SubObjectPropertyOf(ObjectPropertyChain(:{finding_site} :{part_of}) :{finding_site})"),
+            format!("SubClassOf(:{hand} :{hand_tag})"),
+            format!(
+                "SubClassOf(ObjectIntersectionOf(:{hand} :{hand_tag}) ObjectSomeValuesFrom(:{part_of} :{upper_limb}))"
+            ),
+            format!("SubClassOf(:{injury} ObjectSomeValuesFrom(:{finding_site} :{hand}))"),
+            format!("SubClassOf(:{injury} ObjectSomeValuesFrom(:{finding_site} :{upper_limb}))"),
+        ]));
+        assert_eq!(
+            chain_nnf.forms[&hand].attributes,
+            vec![Attribute {
+                group: 0,
+                type_id: part_of,
+                destination_id: upper_limb,
+            }]
+        );
+        assert_eq!(
+            chain_nnf.forms[&injury].attributes,
+            vec![Attribute {
+                group: 0,
+                type_id: finding_site,
+                destination_id: hand,
+            }]
+        );
+
+        // Regression guard against dumping CompletionState::successors (R(r)):
+        // cyclic transitive partOf (`X ⊑ ∃partOf.Y`, `Y ⊑ ∃partOf.X`, X < Y)
+        // must NOT manufacture a false (partOf, X) candidate on X that drops
+        // X's stated (partOf, Y).
+        let [cy_x, cy_y] = [id(2960), id(2961)];
+        let cyclic = necessary_normal_form(&axioms(&[
+            format!("TransitiveObjectProperty(:{part_of})"),
+            format!("SubClassOf(:{cy_x} ObjectSomeValuesFrom(:{part_of} :{cy_y}))"),
+            format!("SubClassOf(:{cy_y} ObjectSomeValuesFrom(:{part_of} :{cy_x}))"),
+        ]));
+        assert_eq!(
+            cyclic.forms[&cy_x].attributes,
+            vec![Attribute {
+                group: 0,
+                type_id: part_of,
+                destination_id: cy_y,
+            }]
+        );
+        assert_eq!(
+            cyclic.forms[&cy_y].attributes,
+            vec![Attribute {
+                group: 0,
+                type_id: part_of,
+                destination_id: cy_x,
+            }]
+        );
+
+        // Own-stated attribute wins tie against an equivalent GCI attribute
+        // regardless of filler SCTID or axiom order.
+        let [small_filler, large_filler] = [id(2970), id(2971)];
+        let forward = axioms(&[
+            format!("EquivalentClasses(:{small_filler} :{large_filler})"),
+            format!("SubClassOf(:{a} :{b})"),
+            format!("SubClassOf(:{a} :{c})"),
+            format!("SubClassOf(:{a} ObjectSomeValuesFrom(:{r} :{large_filler}))"),
+            format!(
+                "SubClassOf(ObjectIntersectionOf(:{b} :{c}) ObjectSomeValuesFrom(:{r} :{small_filler}))"
+            ),
+        ]);
+        let mut reversed = forward.clone();
+        reversed.reverse();
+        for ordered in [&forward, &reversed] {
+            let nnf = necessary_normal_form(ordered);
+            assert_eq!(
+                nnf.forms[&a].attributes,
+                vec![Attribute {
+                    group: 0,
+                    type_id: r,
+                    destination_id: large_filler,
+                }]
+            );
+        }
     }
 
     #[test]

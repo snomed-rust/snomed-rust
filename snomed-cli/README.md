@@ -66,7 +66,7 @@ No release directory needed — pure SCTID structural validation.
 ```sh
 $ snomed-cli load ./SnomedCT_InternationalRF2_PRODUCTION_20250801T120000Z/Snapshot
 loaded <N> file(s), skipped <M> in <elapsed>
-  skipped <path>: content type `cRefset` (summary `OrderedComponent`) is not yet loaded into SnapshotStore
+  skipped <path>: Readme.txt: not an RF2 release file name
   ...
 concepts: <count> (<active count> active)
 ```
@@ -147,7 +147,7 @@ never a hard error. SCTIDs, UUIDs, and `effectiveTime` are always
 rendered as JSON **strings**, never numbers — SCTIDs can reach 18 digits,
 well past where JSON numbers keep exact precision in common consumers
 (JavaScript's `JSON.parse`, `jq` in some modes). Only genuinely small
-bounded integers (`relationshipGroup`, `mapGroup`, `mapPriority`,
+bounded integers (`relationshipGroup`, `mapGroup`, `mapPriority`, `order`,
 `attributeOrder`, `descriptionLength`) come through as JSON numbers.
 
 An export never writes over its input, and it replaces an output file only
@@ -203,10 +203,12 @@ time in the first block are illustrative.) Checks referential integrity
 (every description's `conceptId`, every relationship's `sourceId`/
 `destinationId`, resolve to a loaded concept), IS-A acyclicity (no
 concept sits on a cycle in the active inferred `116680003 |is a|` graph —
-spec/07 rule 3), and module dependencies (spec/08 rule 5, distinguishing
-unsatisfied dependencies from unverified ones when no authoritative version
-is declared via `--module-version <id>=<YYYYMMDD>`). Findings are grouped by category, each listing the ids of
-the offending components. Concrete-value relationships contribute a
+spec/07 rule 3), detached active concepts with no active parent
+(`rootless_concepts`, spec/07 rule 2), and module dependencies (spec/08
+rule 5, distinguishing unsatisfied dependencies from unverified ones when
+no authoritative version is declared via `--module-version
+<id>=<YYYYMMDD>`). Findings are grouped by category, each listing the ids
+of the offending components. Concrete-value relationships contribute a
 source reference. A release with missing concept rows still reports the
 offending relationship and description ids. Refset `referencedComponentId` dangling checks
 are out of scope for now — see `snomed-store/README.md`.
@@ -239,8 +241,9 @@ OWL axioms: 2 parsed, 0 failed to parse
 ```
 
 Parses every active `OWLExpression` refset member in the loaded release
-(`snomed-owl`) and runs `snomed-classify`'s EL completion algorithm over
-the result (spec/13). A row that fails to parse (an OWL construct
+— skipping `762103008 |OWL ontology reference set|` header rows (`spec/12`)
+— via `snomed-owl`, and runs `snomed-classify`'s EL completion algorithm
+over the result (`spec/13`). A row that fails to parse (an OWL construct
 `snomed-owl` doesn't support yet) is skipped and reported by
 `referencedComponentId`, not a hard error — same philosophy as `load`:
 one bad row shouldn't block classifying everything else. Likewise, any

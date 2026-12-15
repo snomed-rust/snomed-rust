@@ -1,6 +1,6 @@
 ---
 name: snomed-rust-maintainer-skill
-description: Maintain the snomed-rust workspace - spec-driven rules (spec/ is source of truth), the zero-dependency and no-unsafe constraints, per-crate role playbooks in agents/, build/test/clippy/fuzz/bench/coverage commands, doc and trademark gates, CHANGELOG and shared-version release process with AI release authority, and pitfalls. Use when changing code, specs or docs in this repo, reviewing a change, or cutting a release. For using the crates or snomed-cli, see snomed-rust-skill.
+description: Maintain the snomed-rust workspace - spec-driven rules (spec/ is source of truth), the zero-dependency and no-unsafe constraints, per-crate role playbooks in agents/, build/test/clippy/fuzz/bench/coverage commands, doc and trademark gates, CHANGELOG and shared-version release process with AI release authority, and pitfalls. Use when changing code, specs, or docs in this repo, reviewing a change, or cutting a release. For using the crates or snomed-cli, see snomed-rust-skill.
 ---
 
 # snomed-rust-maintainer-skill - changing this repository
@@ -14,9 +14,9 @@ semantics; where a file disagrees with the spec, fix the file or change the spec
 `snomed/` (facade + end-to-end tests), `snomed-core`, `snomed-rf2`, `snomed-store`, `snomed-ecl`, `snomed-fhir`,
 `snomed-owl`, `snomed-classify`, `snomed-cli`. Outside the workspace on purpose: `fuzz/` (libFuzzer, 13 targets,
 nightly) and `benches/` (criterion) so published crates keep zero dependencies. Also `spec/` (numbered RF2/ECL/FHIR/OWL
-specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, ai-release-authority, trusted-publishing,
+specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, rust-checked-arithmetic, rust-coverage.md, ai-release-authority, trusted-publishing,
 docs-budget-and-links, professionalization), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
-cli-engineer, qa-reviewer), `docs/` (tutorial, troubleshooting, many `*-archive*.md`), `bin/`, `plan.md`, `tasks.md`,
+cli-engineer, qa-reviewer), `docs/` (tutorial, troubleshooting, cryptography.md, many `*-archive*.md`), `bin/`, `plan.md`, `tasks.md`,
 `CHANGELOG.md`, `snomed-rust.github.io/`, `Makefile`. Toolchain pinned in `rust-toolchain.toml` (1.100.1); workspace
 `rust-version` 1.98 (current stable minus two; move the CI `msrv` pin in the same change).
 

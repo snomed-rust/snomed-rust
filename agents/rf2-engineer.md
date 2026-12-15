@@ -10,8 +10,9 @@ file/record types.
    Librarian flow done first.
 2. Define the struct with RF2 column names snake_cased, fields in file order.
 3. Implement `Rf2Record`: `HEADER` must match the release header byte-for-byte
-   (camelCase); `parse_fields` may index `fields` directly — the reader
-   guarantees the count.
+   (camelCase); `parse_fields` MUST call `check_field_count(f, Self::HEADER.len())?`
+   before indexing `f[i]`, because `parse_fields` is a public API and
+   direct callers can pass any slice length (`AGENTS.md` rule 9).
 4. Use the helpers in `record.rs` (`parse_sctid`, `parse_active`,
    `parse_member_id`, …) so error messages stay uniform. Columns that may be empty
    (e.g. ExtendedMap `mapRule`) take `f[i].to_string()` — document that in
@@ -28,11 +29,10 @@ file/record types.
 - Errors carry the 1-based line number and the RF2 column name.
 - BOM and CRLF tolerance must not regress (tests exist).
 - No external dependencies.
-- The reader validates the column count against `HEADER` *before* calling
-  `parse_fields`, which is what makes direct `f[i]` indexing safe. If you
-  ever add a parse path that doesn't go through `Rf2Reader`, it owes the
-  same check — a public API must not panic on malformed input
-  (`AGENTS.md` ground rule 9).
+- The reader validates the column count against `HEADER` before calling
+  `parse_fields`, *and* every `parse_fields` implementation validates it
+  again via `check_field_count` — a public API must not panic on malformed
+  input (`AGENTS.md` ground rule 9).
 
 ## After a parser change
 

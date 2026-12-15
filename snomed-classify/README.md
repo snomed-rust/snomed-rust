@@ -83,13 +83,15 @@ group or ungrouped) whose filler isn't a plain concept, and
 cover shapes `snomed-owl`'s parser can't produce but a hand-built `Axiom`
 can: an `ObjectPropertyChain` or `ObjectIntersectionOf` with no operands.
 
-One gap matters when reading normal forms. An attribute that follows only
-from a compound premise (such as `B ⊓ C ⊑ ∃r.D`) takes part in
-classification, but is **not** emitted for the concepts it applies to. It is
-reported as `SkippedConstruct::GeneralInclusionAttribute`, so check for that
-before treating a normal form as complete. (A *one*-operand chain isn't
-skipped — it means exactly `r ⊑ target`, and is classified as such.
-No `Axiom` value panics this crate; see spec/13 rule 1.)
+Modeled existential conclusions from a general concept inclusion
+(`B ⊓ C ⊑ ∃r.D` and `609096000` role groups) are emitted in the normal
+form of every concept classified under the premise. When a compound
+premise concludes an existential shape normal forms do not model (such
+as a non-plain filler or invalid role group), it is reported via
+`SkippedConstruct::GeneralInclusionAttribute`, so check for that before
+treating a normal form as complete. (A *one*-operand chain isn't skipped —
+it means exactly `r ⊑ target`, and is classified as such. No `Axiom`
+value panics this crate; see spec/13 rule 1.)
 
 ## Necessary normal form
 

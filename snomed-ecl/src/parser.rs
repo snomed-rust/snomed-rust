@@ -1305,6 +1305,9 @@ impl Parser {
         self.advance()?;
         let mut dialects = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RParen) {
+            if !dialects.is_empty() {
+                self.require_separator()?;
+            }
             let (refset_id, _term) = self.parse_concept_reference()?;
             let acceptability = self.parse_acceptability_set()?;
             dialects.push(DialectEntry {
@@ -1351,6 +1354,9 @@ impl Parser {
         self.advance()?;
         let mut dialects = Vec::new();
         while !matches!(self.peek().kind, TokenKind::RParen) {
+            if !dialects.is_empty() {
+                self.require_separator()?;
+            }
             let mut dialect = take_one(self)?;
             dialect.acceptability = self.parse_acceptability_set()?;
             dialects.push(dialect);
@@ -1375,42 +1381,50 @@ impl Parser {
             return Ok(Vec::new());
         }
         self.advance()?; // `(`
-        let mut values = Vec::new();
-        while !matches!(self.peek().kind, TokenKind::RParen) {
-            match &self.peek().kind {
-                TokenKind::PreferredToken => {
-                    self.advance()?;
-                    values.push(AcceptabilityValue::Preferred);
+        let values = match &self.peek().kind {
+            TokenKind::PreferredToken | TokenKind::AcceptableToken => {
+                let mut values = vec![self.parse_acceptability_token()?];
+                while !matches!(self.peek().kind, TokenKind::RParen) {
+                    values.push(self.parse_acceptability_token()?);
                 }
-                TokenKind::AcceptableToken => {
-                    self.advance()?;
-                    values.push(AcceptabilityValue::Acceptable);
-                }
-                TokenKind::Digits(_) => {
+                values
+            }
+            TokenKind::Digits(_) => {
+                let (first, _term) = self.parse_concept_reference()?;
+                let mut values = vec![AcceptabilityValue::Concept(first)];
+                while !matches!(self.peek().kind, TokenKind::RParen) {
+                    self.require_separator()?;
                     let (id, _term) = self.parse_concept_reference()?;
                     values.push(AcceptabilityValue::Concept(id));
                 }
-                _ => {
-                    let tok = self.peek().clone();
-                    return Err(Self::unexpected(
-                        &tok,
-                        "`preferred`, `acceptable`, or an acceptability concept reference",
-                    ));
-                }
+                values
             }
-        }
-        if values.is_empty() {
-            // `dialectId = X ()` says nothing; the grammar requires at
-            // least one token, and silently reading it as "any" would
-            // accept a query that means nothing.
-            let tok = self.peek().clone();
-            return Err(Self::unexpected(
-                &tok,
-                "`preferred`, `acceptable`, or an acceptability concept reference",
-            ));
-        }
-        self.expect(TokenKind::RParen, "`)`")?;
+            _ => {
+                // `dialectId = X ()` says nothing; the grammar requires at
+                // least one token or concept reference, and silently reading
+                // it as "any" would accept a query that means nothing.
+                let tok = self.peek().clone();
+                return Err(Self::unexpected(
+                    &tok,
+                    "`preferred`, `acceptable`, or an acceptability concept reference",
+                ));
+            }
+        };
+        self.advance()?; // `)`
         Ok(values)
+    }
+
+    fn parse_acceptability_token(&mut self) -> Result<AcceptabilityValue, EclError> {
+        let value = match &self.peek().kind {
+            TokenKind::PreferredToken => AcceptabilityValue::Preferred,
+            TokenKind::AcceptableToken => AcceptabilityValue::Acceptable,
+            _ => {
+                let tok = self.peek().clone();
+                return Err(Self::unexpected(&tok, "`preferred` or `acceptable`"));
+            }
+        };
+        self.advance()?;
+        Ok(value)
     }
 
     /// `languageCode / languageCodeSet` — one bare code (`en`), or a
@@ -1485,13 +1499,9 @@ impl Parser {
     }
 
     /// A single `conceptFilter`: `activeFilter`,
-    /// `definitionStatusTokenFilter`, `moduleFilter`
-    /// (`subExpressionConstraint` form), or `effectiveTimeFilter` —
-    /// spec/10's four implemented kinds. The one remaining grammar
-    /// alternative, `definitionStatusIdFilter`, isn't tokenized, so
-    /// attempting it fails at the lexer with a generic (not
-    /// feature-named) error before this function ever sees it — the
-    /// "genuinely unimplemented" bucket spec/10 rule 9 describes.
+    /// `definitionStatusTokenFilter`, `definitionStatusIdFilter`,
+    /// `moduleFilter` (`subExpressionConstraint` form), or
+    /// `effectiveTimeFilter` — spec/10's five implemented kinds.
     fn parse_concept_filter_kind(&mut self) -> Result<ConceptFilterKind, EclError> {
         match &self.peek().kind {
             TokenKind::ActiveKeyword => {
@@ -3694,6 +3704,81 @@ mod tests {
         );
 
         assert!(parse("404684003 {{ D dialectId = () }}").is_err());
+    }
+
+    #[test]
+    fn dialect_and_acceptability_sets_require_separators_and_stay_unmixed() {
+        let us = SctId::parse("900000000000509007").unwrap();
+        let gb = SctId::parse("900000000000508004").unwrap();
+        let preferred = SctId::parse("900000000000548007").unwrap();
+        let acceptable = SctId::parse("900000000000549004").unwrap();
+
+        for bad in [
+            "* {{ D dialectId = (900000000000509007|US|900000000000508004) }}",
+            "* {{ D dialectId = (900000000000509007(preferred)900000000000508004) }}",
+            "* {{ D dialect = (en-us(preferred)en-gb) }}",
+            "* {{ D dialectId = 900000000000509007 (900000000000548007|Pref|900000000000549004) }}",
+            "* {{ D dialectId = 900000000000509007 (preferred 900000000000549004) }}",
+            "* {{ D dialectId = 900000000000509007 (900000000000548007 acceptable) }}",
+        ] {
+            assert!(parse(bad).is_err(), "{bad}");
+        }
+
+        for good in [
+            "* {{ D dialectId = (900000000000509007|US|/*c*/900000000000508004) }}",
+            "* {{ D dialectId = (900000000000509007(preferred)/*c*/900000000000508004) }}",
+            "* {{ D dialect = (en-us(preferred)/*c*/en-gb) }}",
+        ] {
+            let EC::DescriptionFilter { filters, .. } = parse(good).unwrap() else {
+                panic!("expected description filter for {good}");
+            };
+            assert!(matches!(
+                filters.as_slice(),
+                [DescriptionFilterKind::Dialect(DialectFilter { dialects, .. })]
+                    if dialects.len() == 2 && dialects[0].refset_id == us && dialects[1].refset_id == gb
+            ));
+        }
+
+        let EC::DescriptionFilter { filters, .. } = parse(
+            "* {{ D dialectId = 900000000000509007 (900000000000548007|Pref|/*c*/900000000000549004) }}",
+        )
+        .unwrap() else {
+            panic!("expected description filter");
+        };
+        assert_eq!(
+            filters,
+            vec![DescriptionFilterKind::Dialect(DialectFilter {
+                negated: false,
+                dialects: vec![DialectEntry {
+                    refset_id: us,
+                    acceptability: Vec::new(),
+                }],
+                acceptability: vec![
+                    AcceptabilityValue::Concept(preferred),
+                    AcceptabilityValue::Concept(acceptable),
+                ],
+            })]
+        );
+
+        let EC::DescriptionFilter { filters, .. } =
+            parse("* {{ D dialectId = 900000000000509007 (preferred/*c*/acceptable) }}").unwrap()
+        else {
+            panic!("expected description filter");
+        };
+        assert_eq!(
+            filters,
+            vec![DescriptionFilterKind::Dialect(DialectFilter {
+                negated: false,
+                dialects: vec![DialectEntry {
+                    refset_id: us,
+                    acceptability: Vec::new(),
+                }],
+                acceptability: vec![
+                    AcceptabilityValue::Preferred,
+                    AcceptabilityValue::Acceptable
+                ],
+            })]
+        );
     }
 
     #[test]

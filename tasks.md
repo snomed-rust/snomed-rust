@@ -93,13 +93,49 @@ from 2026-11-25 through release 0.59.0 are in
 
 ## Next up
 
+### Post-0.61.0 review and GCI normal-form attributes, 15 December 2026
+
+- [x] Reviewed recent commits (`08227bf`..`35483bd`) and fixed remaining issues:
+      required `mws` separators between entries in `dialectIdSet`,
+      `dialectAliasSet`, and concept-reference `acceptabilitySet` filters;
+      stopped mixing acceptability tokens with concept references inside
+      `acceptabilitySet` (`spec/10`); updated stale comments in `snomed-ecl`;
+      fixed serial commas in `NEWS.md`, `BENCHMARKS.md`,
+      `spec/lessons/ferrohealth/index.md`, and `tasks.md`; and updated the
+      `benches/` summary, `plan.md` counts, and `fuzz/fuzz_targets/ecl_parse.rs`.
+- [x] Implemented GCI-entailed attribute emission in `snomed-classify` (`Code
+      audit, 3 December 2026` item `3 (rest)`, `spec/14` rule 7) using premise
+      subsumption probes (`ConceptId::Probe` and `GciProfile`), with unit and
+      `classify_axioms` fuzz assertions. Passed 719 workspace tests (plus the
+      ignored opt-in corpus test), formatting, Clippy across all packages, Rust
+      1.98/1.99 MSRV, benchmark smoke tests across all seven Criterion files,
+      10 s fuzz smoke runs (`ecl_parse` and `classify_axioms`), `bin/check-trademarks`,
+      `bin/check-docs`, and exact production coverage (100.00%: `8441/8441`
+      regions, `842/842` functions, `7506/7506` lines, and `986/986` branches).
+- [x] Second improvement pass (2026-12-15): preserved `OwlError::
+      MaxNestingDepthExceeded` ahead of trailing lexical/SCTID errors (`spec/12`
+      rule 5); removed heap allocation and string slicing from `MemberId::fmt`;
+      added `#![forbid(unsafe_code)]` to the three integration-test crate roots
+      plus `snomed/tests/crate_roots/` across all 41 crate roots; added
+      `snomed/tests/checked_arithmetic/` enforcing `RCA-ENF-5` and `RCA-ENF-7`;
+      strengthened property assertions in `sctid_parse`, `owl_parse`,
+      `rf2_reader`, `store_snapshot`, `history_point_in_time`, and
+      `spec/rust-fuzz.md`; synced `Cargo.toml` descriptions, crate `README.md`s,
+      `agents/*.md`, `skills/*/SKILL.md`, root policy docs (`index.md`,
+      `CODE_OF_CONDUCT.md`, `MAINTAINERS.md`, `SECURITY.md`, `NEWS.md`),
+      `llms.{txt,json}`, and `snomed-rust.github.io/`. Passed 725 tests (1
+      ignored), MSRV `1.98`/`1.99`, Criterion smoke benchmarks, 7 fuzz target
+      smoke runs, website check/build, `bin/check-trademarks`, `bin/check-docs`,
+      and exact production coverage (`8435/8435` regions, `842/842` functions,
+      `7506/7506` lines, and `986/986` branches).
+
 ### Release 0.61.0 (2026-12-15)
 
 - [x] Updated all nine crates and release documentation for the ECL
       and FHIR changes. The new `DescriptionFilterKind::Id` variant
       requires a minor version bump for exhaustive matches.
 - [x] All seven [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/49438044105)
-      passed on `84532ac`. Pushed signed tag `v0.61.0` to GitHub, GitLab
+      passed on `84532ac`. Pushed signed tag `v0.61.0` to GitHub, GitLab,
       and Codefloe. [Redeployed Pages](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/49438096725)
       from the matching site tree without rewriting its history.
 - [x] Published all nine crates in dependency order on 15 December.
@@ -114,12 +150,12 @@ from 2026-11-25 through release 0.59.0 are in
 - [x] Reviewed the changes from `08227bf` through `be73f5d`. Extended the
       ECL separator fix to quoted dates and concrete strings in sets.
       Corrected the builder API names in the changelog, stale ECL history
-      guidance and a duplicated normal-form paragraph.
+      guidance, and a duplicated normal-form paragraph.
 - [x] Workspace tests passed (717 plus the opt-in corpus run separately).
-      Checked formatting, Clippy, Rust 1.98, benchmark smoke tests and the
-      exact production coverage gate (100% of regions, functions, lines
+      Checked formatting, Clippy, Rust 1.98, benchmark smoke tests, and the
+      exact production coverage gate (100% of regions, functions, lines,
       and branches). Ten-second fuzz runs passed for `ecl_parse`,
-      `ecl_evaluate` and `fhir_value_set_url`.
+      `ecl_evaluate`, and `fhir_value_set_url`.
 
 ### FerroTERM comparison, 8 December 2026
 
@@ -127,9 +163,9 @@ from 2026-11-25 through release 0.59.0 are in
       121 official ECL 2.3 examples. The [assessment](spec/lessons/ferrohealth/index.md)
       records the 109 successes and identifies all 12 rejected cases.
 - [x] Added `active` values `1` and `0` to spec/10 and the shared parser.
-      Tested both operators across concept, description and member rows.
+      Tested both operators across concept, description, and member rows.
       The parser fuzz target also checks that `grouped` stays word-only.
-- [x] Checked the pinned grammar revision, example paths and each result
+- [x] Checked the pinned grammar revision, example paths, and each result
       with the opt-in `official_ecl_examples` test. On 15 December, 113
       parsed and eight failed as expected. Added description `id` and
       unassigned time literals while keeping RF2 dates mandatory.
@@ -142,7 +178,7 @@ from 2026-11-25 through release 0.59.0 are in
       comparisons. Record edition, dialect, versions, and divergence reasons.
 - [x] Measured [repeated descendant queries](BENCHMARKS.md#repeated-descendant-queries)
       on 15 December using a seeded multi-parent hierarchy. Recorded build
-      time, process peak RSS, query counts and per-call intervals. Retain
+      time, process peak RSS, query counts, and per-call intervals. Retain
       on-demand traversal pending a consumer workload.
 
 ### Release 0.60.0 (2026-12-10)
@@ -150,7 +186,7 @@ from 2026-11-25 through release 0.59.0 are in
 - [x] Bumped all nine crates to 0.60.0 (the 7 December audit fixes,
       module-version validation, OWL refset constants); updated the site's
       SvelteKit/Vite and the fuzz and bench lockfiles; checked on Rust 1.98,
-      1.99 and 1.100.1.
+      1.99, and 1.100.1.
 - [x] Published all nine crates at 0.60.0 on 2026-12-10 from signed tag
       `v0.60.0` (CI green on `9b5173e`). `snomed-core` went first; the
       other eight needed `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
@@ -175,14 +211,14 @@ from 2026-11-25 through release 0.59.0 are in
 - [ ] **High: smoke-test fuzz targets two at a time.** The sequential loop
       over 13 targets × 20 s takes ~278 s; two workers need seven waves
       (~150 s). Build once, then give each target its own writable corpus,
-      seeds, artifact directory and log; wait for both workers and fail on
+      seeds, artifact directory, and log; wait for both workers and fail on
       any failure; keep discovering targets from the same list, plus the
       existing timeout and 4 GiB RSS limit (observed 480–593 MB). Confirm on
       the hosted runner that all 13 finish and executions per target hold up.
 - [ ] **High: reclaim disk only when a job needs it.** Four jobs delete SDKs
       and prune Docker before checkout (median 393 runner-seconds per run;
       fuzz 44–128 s, then 109 GiB free). Log free space before cleanup and
-      through cache restore, build, test and cache save on warm and cold runs;
+      through cache restore, build, test, and cache save on warm and cold runs;
       set each job's cleanup threshold to its observed peak plus a reserve.
       Trial stable and MSRV first, then bench and fuzz. Removing the step
       alone replays to a 6 min 10 s median.
@@ -226,7 +262,7 @@ from 2026-11-25 through release 0.59.0 are in
       exact production coverage 100% at `8295/8295` regions and `952/952`
       branches).
 
-### Code audit, 3 December 2026 (open)
+### Code audit, 3 December 2026 (closed)
 
 A Codex audit of `2102319` (0.58.0). The report was assessed on 2026-12-04, turned
 into these tasks, and removed. All eight findings match the current code. 1, 2,
@@ -243,9 +279,12 @@ listed. 1–3 justify a patch release.
 - [x] **3 (first step). Report attributes that normal form drops.** Done
       2026-12-04: `SkippedConstruct::GeneralInclusionAttribute`, and `spec/14` no
       longer says this is not a gap.
-- [ ] **3 (rest). High for affected axioms: emit those attributes.** `B ⊓ C ⊑
-      ∃r.D` with `A ⊑ B, C` still gives `A` no `r`. Needs the entailed
-      restrictions kept from classification; design it before coding.
+- [x] **3 (rest). High for affected axioms: emit those attributes.** Fixed
+      2026-12-15: premise subsumption probes (`ConceptId::Probe`) carry modeled
+      ungrouped and `609096000` role-group GCI conclusions into Pass 1
+      (including `NodeGraph` construction) and Pass 2 redundancy elimination
+      (`spec/14` rule 7), while unmodeled GCI existential shapes keep
+      reporting `SkippedConstruct::GeneralInclusionAttribute`.
 - [x] **4. Medium: a symlink alias can hide a release file.** Fixed 2026-12-04:
       aliases are merged only after names are parsed and filtered, per resolved
       file, content type, and summary (`spec/02` rule 2).

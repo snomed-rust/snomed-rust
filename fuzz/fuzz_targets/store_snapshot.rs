@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use libfuzzer_sys::fuzz_target;
-use snomed_core::sctid::SctId;
+use snomed_core::sctid::{ComponentType, SctId};
 use snomed_core::time::EffectiveTime;
 use snomed_fuzz::{canonical_dump, snapshot_from, RowSpec};
 
@@ -44,11 +44,89 @@ fuzz_target!(|rows: Vec<RowSpec>| {
     // store exposes is ordered.
     let mut reversed: Vec<RowSpec> = rows.clone();
     reversed.reverse();
+    let reversed_store = snapshot_from(&reversed);
     assert_eq!(
         canonical_dump(&store),
-        canonical_dump(&snapshot_from(&reversed)),
+        canonical_dump(&reversed_store),
         "snapshot construction must be insertion-order independent"
     );
+
+    // Rule 6: global derived id sequences ascend.
+    let active_ids: Vec<SctId> = store.active_concepts().map(|c| c.id).collect();
+    assert!(
+        active_ids.windows(2).all(|w| w[0] < w[1]),
+        "active_concepts ascend"
+    );
+    let refset_ids: Vec<SctId> = store.refset_ids().collect();
+    assert!(
+        refset_ids.windows(2).all(|w| w[0] < w[1]),
+        "refset_ids ascend"
+    );
+    let member_refset_ids: Vec<SctId> = store.member_refset_ids().collect();
+    assert!(
+        member_refset_ids.windows(2).all(|w| w[0] < w[1]),
+        "member_refset_ids ascend"
+    );
+    let all_member_concepts: Vec<SctId> = store.all_member_concepts().collect();
+    assert!(
+        all_member_concepts.windows(2).all(|w| w[0] < w[1]),
+        "all_member_concepts ascend"
+    );
+
+    // ^ (refset_members) and ^R (refsets_containing) agree with is_member
+    // (spec/08 rule 4, spec/10 rule 17).
+    for &rid in &refset_ids {
+        let members: Vec<SctId> = store.refset_members(rid).collect();
+        assert!(
+            members.windows(2).all(|w| w[0] < w[1]),
+            "refset_members ascend"
+        );
+        for cid in members {
+            assert!(store.is_member(rid, cid));
+            if cid.component_type() == Some(ComponentType::Concept) {
+                assert!(store.refsets_containing(cid).any(|r| r == rid));
+            }
+        }
+    }
+
+    // spec/07-identifier-file rules 2-3: latest effectiveTime wins per
+    // (identifierSchemeId, alternateIdentifier), inactive stays stored but
+    // does not resolve, and insertion order does not matter.
+    let mut alt_latest: HashMap<(SctId, String), EffectiveTime> = HashMap::new();
+    for spec in &rows {
+        if let Some(a) = spec.alternate_identifier() {
+            let key = (a.identifier_scheme_id, a.alternate_identifier);
+            let slot = alt_latest.entry(key).or_insert(a.effective_time);
+            if a.effective_time > *slot {
+                *slot = a.effective_time;
+            }
+        }
+    }
+    for ((scheme, code), time) in &alt_latest {
+        let kept = store
+            .alternate_identifier(*scheme, code)
+            .expect("added alternate identifier is present");
+        assert_eq!(kept.effective_time, *time, "latest effectiveTime must win");
+        assert_eq!(
+            store.alternate_identifier(*scheme, code),
+            reversed_store.alternate_identifier(*scheme, code),
+            "alternate identifier tie-break must be insertion-order independent"
+        );
+        assert_eq!(
+            store.resolve_alternate_identifier(*scheme, code),
+            kept.active.then_some(kept.referenced_component_id)
+        );
+    }
+
+    for spec in &rows {
+        if let Some(m) = spec.language_member() {
+            assert_eq!(
+                store.acceptability(m.core.refset_id, m.core.referenced_component_id),
+                reversed_store.acceptability(m.core.refset_id, m.core.referenced_component_id),
+                "language acceptability must be insertion-order independent"
+            );
+        }
+    }
 
     for id in latest.keys().copied() {
         // Rule 6: id sequences ascend.

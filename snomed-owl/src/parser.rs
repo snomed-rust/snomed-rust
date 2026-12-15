@@ -22,11 +22,14 @@ pub fn parse(input: &str) -> Result<Axiom, OwlError> {
     };
     let parsed = p.parse_axiom();
     if let Some(error) = lex_error {
-        // The tokens stop at the lexical error, so an unknown keyword the
-        // parser met came before it, and is the better report (spec/12
-        // rule 3).
+        // The tokens stop at the lexical error, so an unknown keyword
+        // (spec/12 rule 3) or a nesting-depth overflow (spec/12 rule 5)
+        // the parser met came before it, and is the better report.
         return Err(match parsed {
-            Err(unknown @ OwlError::UnknownKeyword { .. }) => unknown,
+            Err(
+                earlier @ (OwlError::UnknownKeyword { .. }
+                | OwlError::MaxNestingDepthExceeded { .. }),
+            ) => earlier,
             _ => error,
         });
     }
@@ -803,6 +806,35 @@ mod tests {
                     ..
                 }
             ),
+            "{err:?}"
+        );
+    }
+
+    /// spec/12 rule 5: the nesting limit is reached before the lexer's
+    /// later error, so it is the report — the lexical error's position is
+    /// past the point where parsing had to stop.
+    #[test]
+    fn nesting_limit_is_reported_before_a_later_lexical_error() {
+        let wrappers = "ObjectSomeValuesFrom(:116680003 ".repeat(MAX_NESTING_DEPTH + 5);
+        for leaf in [":1", "@", "\"unterminated"] {
+            let input = format!("SubClassOf(:138875005 {wrappers}{leaf}");
+            let err = parse(&input).unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    OwlError::MaxNestingDepthExceeded {
+                        limit: MAX_NESTING_DEPTH,
+                        ..
+                    }
+                ),
+                "{leaf}: {err:?}"
+            );
+        }
+        // Below the limit, the lexical error is still the report.
+        let shallow = "ObjectSomeValuesFrom(:116680003 ".repeat(3);
+        let err = parse(&format!("SubClassOf(:138875005 {shallow}@")).unwrap_err();
+        assert!(
+            matches!(err, OwlError::UnexpectedChar { ch: '@', .. }),
             "{err:?}"
         );
     }

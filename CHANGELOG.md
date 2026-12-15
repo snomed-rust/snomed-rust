@@ -13,6 +13,15 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+### Changed
+- `snomed-classify`: `necessary_normal_form` now emits modeled attributes (ungrouped and `609096000 |Role group|` groups) entailed by general concept inclusions (`SubClassOf` with a compound premise, and `EquivalentClasses` with no named concept operand) for every concept classified under the premise, including into Pass 1 property-chain reachability graphs (`spec/14` rule 7). `SkippedConstruct::GeneralInclusionAttribute` now reports only unmodeled existential filler shapes on compound premises.
+- `snomed-ecl`: `dialect` / `dialectId` acceptability sets (`acceptabilitySet`) require either acceptability tokens (`preferred`, `acceptable`) or acceptability concept references, rejecting mixed sets (`spec/10`).
+- `snomed-core`: `MemberId::fmt` writes masked hexadecimal fields directly without allocating an intermediate `String` or slicing (`spec/08` rule 1).
+
+### Fixed
+- `snomed-ecl`: required whitespace or a block comment (`mws`) between consecutive entries in `dialectIdSet`, `dialectAliasSet`, and concept-reference `acceptabilitySet` filters (`spec/10`).
+- `snomed-owl`: `parse` preserves `OwlError::MaxNestingDepthExceeded` ahead of any lexical or SCTID error reached further in the input (`spec/12` rule 5).
+
 ## [0.61.0] — 2026-12-15
 
 ### Added
@@ -61,7 +70,7 @@ back in a fixed order.
   `a != V` now means "some value of `a` is outside `V`"; it used to mean "no
   value of `a` is in `V`". **To keep the old result, write `[0..0] a = V`.**
   `[0..0] a != V` now means "every value of `a`, if any, is in `V`". This
-  applies to concept, number and string comparisons, with `R` and inside
+  applies to concept, number, and string comparisons, with `R` and inside
   `{ }`. No error is raised, so review saved queries that use `!=`.
 - ECL: the `text` of a `wild:` `SearchTerm` now keeps its escapes.
 - Store: `concepts`, `active_concepts`, `refset_ids`, `refset_members`,

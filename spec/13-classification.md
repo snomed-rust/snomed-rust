@@ -110,8 +110,8 @@ implement it (and how ELK/CEL do it in practice), needed for SNOMED CT
 scale (~370k concepts, low millions of axioms after normalization).
 
 Final answer: for named concepts `A`, `B` (from the original, un-normalized
-input), `A` is subsumed by `B` iff `B ∈ S(A)`. Fresh names introduced
-during normalization are internal — never exposed in
+input), `A` is subsumed by `B` iff `B ∈ S(A)`. Fresh and premise-probe
+names introduced during normalization are internal — never exposed in
 [`Classification`]'s public API.
 
 ## Rules (normative for `snomed-classify`)

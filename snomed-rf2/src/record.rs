@@ -9,8 +9,9 @@ use snomed_core::time::EffectiveTime;
 use crate::error::FieldError;
 
 /// A typed RF2 row. Implementors declare their exact header and how to build
-/// themselves from one row's tab-separated fields (already split; count
-/// verified by the reader).
+/// themselves from one row's tab-separated fields (already split;
+/// implementations validate `fields.len() == Self::HEADER.len()` so direct
+/// calls never panic).
 pub trait Rf2Record: Sized {
     /// The exact expected header columns, in order.
     const HEADER: &'static [&'static str];
@@ -117,11 +118,10 @@ pub fn parse_concrete_value(
     ConcreteValue::parse(value).map_err(|e| FieldError::new(column, e.to_string()))
 }
 
-/// Validates and normalizes a refset member UUID (8-4-4-4-12 hex,
-/// case-insensitive on input, lowercased on output).
 /// Parses a refset member's `id` column — a UUID, RF2's second identity
-/// scheme (spec/08). Case-insensitive; the canonical lowercase form is a
-/// property of [`MemberId`] rather than something callers normalize.
+/// scheme (8-4-4-4-12 hex, case-insensitive on input; `spec/08` rule 1). The
+/// canonical lowercase form is a property of [`MemberId`] rather than
+/// something callers normalize.
 pub fn parse_member_id(value: &str, column: &'static str) -> Result<MemberId, FieldError> {
     MemberId::parse(value)
         .map_err(|_| FieldError::new(column, format!("expected a UUID, got `{value}`")))

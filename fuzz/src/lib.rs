@@ -8,7 +8,9 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md.
 
-use snomed_core::components::{Concept, Description, Relationship};
+use snomed_core::components::{
+    AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,
+};
 use snomed_core::constants;
 use snomed_core::member_id::MemberId;
 use snomed_core::sctid::{ComponentType, SctId};
@@ -250,12 +252,10 @@ pub fn fixture_store() -> SnapshotStore {
 // wins, and a 64-bit id space would make that collision vanishingly rare.
 
 use arbitrary::Arbitrary;
-use snomed_core::components::RelationshipConcreteValue;
 use snomed_core::concrete_value::ConcreteValue;
 use snomed_store::{HistoryStore, HistoryStoreBuilder, SnapshotStoreBuilder};
 
-/// One generated RF2 row, in whichever of the four component shapes the
-/// fuzzer picked.
+/// One generated RF2 row, in whichever of the seven shapes the fuzzer picked.
 #[derive(Arbitrary, Debug, Clone)]
 pub enum RowSpec {
     Concept {
@@ -296,6 +296,21 @@ pub enum RowSpec {
         time: u8,
         active: bool,
     },
+    AlternateIdentifier {
+        scheme: u8,
+        code: u8,
+        component: u8,
+        time: u8,
+        active: bool,
+    },
+    LanguageMember {
+        id: u8,
+        refset: u8,
+        description: u8,
+        time: u8,
+        active: bool,
+        preferred: bool,
+    },
 }
 
 /// A generated id: `item` is offset past 1000 so composed short-format ids
@@ -311,7 +326,7 @@ fn generated_time(time: u8) -> EffectiveTime {
 }
 
 impl RowSpec {
-    /// The typed row this spec describes, in exactly one of the four
+    /// The typed row this spec describes, in exactly one of the seven
     /// shapes — the single mapping both stores are fed from, so a snapshot
     /// and a history built from the same specs see identical rows.
     pub fn concept(&self) -> Option<Concept> {
@@ -448,6 +463,54 @@ impl RowSpec {
             _ => None,
         }
     }
+
+    pub fn alternate_identifier(&self) -> Option<AlternateIdentifier> {
+        match *self {
+            RowSpec::AlternateIdentifier {
+                scheme,
+                code,
+                component,
+                time,
+                active,
+            } => Some(AlternateIdentifier {
+                alternate_identifier: format!("ALT-{code}"),
+                effective_time: generated_time(time),
+                active,
+                module_id: constants::CORE_MODULE,
+                identifier_scheme_id: generated_id(scheme, ComponentType::Concept),
+                referenced_component_id: generated_id(component, ComponentType::Concept),
+            }),
+            _ => None,
+        }
+    }
+
+    pub fn language_member(&self) -> Option<LanguageRefsetMember> {
+        match *self {
+            RowSpec::LanguageMember {
+                id,
+                refset,
+                description,
+                time,
+                active,
+                preferred,
+            } => Some(LanguageRefsetMember {
+                core: RefsetMemberCore {
+                    id: MemberId::from_u128(0x100 + u128::from(id)),
+                    effective_time: generated_time(time),
+                    active,
+                    module_id: constants::CORE_MODULE,
+                    refset_id: generated_id(refset, ComponentType::Concept),
+                    referenced_component_id: generated_id(description, ComponentType::Description),
+                },
+                acceptability_id: if preferred {
+                    constants::PREFERRED
+                } else {
+                    constants::ACCEPTABLE
+                },
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// Builds a snapshot from `rows` in the order given.
@@ -468,6 +531,12 @@ pub fn snapshot_from(rows: &[RowSpec]) -> SnapshotStore {
         }
         if let Some(m) = row.simple_member() {
             b.add_simple_member(m);
+        }
+        if let Some(a) = row.alternate_identifier() {
+            b.add_alternate_identifier(a);
+        }
+        if let Some(m) = row.language_member() {
+            b.add_language_member(m);
         }
     }
     b.build()
@@ -492,6 +561,12 @@ pub fn history_from(rows: &[RowSpec]) -> HistoryStore {
         if let Some(m) = row.simple_member() {
             b.add_simple_member(m);
         }
+        if let Some(a) = row.alternate_identifier() {
+            b.add_alternate_identifier(a);
+        }
+        if let Some(m) = row.language_member() {
+            b.add_language_member(m);
+        }
     }
     b.build()
 }
@@ -499,9 +574,14 @@ pub fn history_from(rows: &[RowSpec]) -> HistoryStore {
 /// A canonical rendering of everything a snapshot exposes — the string two
 /// differently-ordered builds must agree on (spec/09 rules 3 and 6).
 pub fn canonical_dump(store: &SnapshotStore) -> String {
-    let mut ids: Vec<SctId> = store.concepts().map(|c| c.id).collect();
-    ids.sort_unstable();
+    let ids: Vec<SctId> = store.concepts().map(|c| c.id).collect();
+    assert!(
+        ids.windows(2).all(|w| w[0] < w[1]),
+        "concepts() must ascend"
+    );
     let mut out = String::new();
+    let active_ids: Vec<SctId> = store.active_concepts().map(|c| c.id).collect();
+    out.push_str(&format!("AC {active_ids:?}\n"));
     for id in ids {
         let c = store.concept(id).expect("id came from the store");
         out.push_str(&format!(
@@ -517,6 +597,12 @@ pub fn canonical_dump(store: &SnapshotStore) -> String {
                 r.id, r.effective_time, r.type_id, r.destination_id
             ));
         }
+        for r in store.relationships_to(id) {
+            out.push_str(&format!(
+                "  RT {} {} {} {}\n",
+                r.id, r.effective_time, r.source_id, r.type_id
+            ));
+        }
         for v in store.relationship_concrete_values_of(id) {
             out.push_str(&format!(
                 "  V {} {} {:?}\n",
@@ -525,6 +611,24 @@ pub fn canonical_dump(store: &SnapshotStore) -> String {
         }
         out.push_str(&format!("  P {:?}\n", store.parents(id)));
         out.push_str(&format!("  K {:?}\n", store.children(id)));
+        let rcs: Vec<SctId> = store.refsets_containing(id).collect();
+        out.push_str(&format!("  RC {rcs:?}\n"));
+        let mrs: Vec<SctId> = store.member_refsets(id).collect();
+        out.push_str(&format!("  MR {mrs:?}\n"));
     }
+    let refset_ids: Vec<SctId> = store.refset_ids().collect();
+    out.push_str(&format!("RF {refset_ids:?}\n"));
+    for rid in refset_ids {
+        let members: Vec<SctId> = store.refset_members(rid).collect();
+        out.push_str(&format!("  RM {rid} {members:?}\n"));
+    }
+    let member_refsets: Vec<SctId> = store.member_refset_ids().collect();
+    out.push_str(&format!("MRF {member_refsets:?}\n"));
+    for rid in member_refsets {
+        let components: Vec<SctId> = store.member_components(rid).collect();
+        out.push_str(&format!("  MC {rid} {components:?}\n"));
+    }
+    let all_mc: Vec<SctId> = store.all_member_concepts().collect();
+    out.push_str(&format!("AMC {all_mc:?}\n"));
     out
 }

@@ -12,9 +12,10 @@ You verify changes before they land.
    (`spec/rust-msrv-n-minus-2/index.md`).
 5. Spec alignment: every behavior change points at a `spec/*.md` rule; the
    spec file was updated in the same change if the rule is new. If a rule
-   was *inserted* into an existing list, `cargo test -p snomed --test
+   was *inserted* into an existing list, `cargo test -p snomed --test main
    spec_citations` proves nothing downstream still cites the old numbers —
-   renumbering is silent otherwise.
+   renumbering is silent otherwise. Also verify `checked_arithmetic`,
+   `crate_roots`, and `crypto_inventory` in `snomed/tests/main.rs` pass.
 6. No licensed content: diff contains no bulk RF2 rows, no `sct2_*`/`der2_*`
    data files, no realistic release excerpts beyond single hand-written
    fixture rows.
@@ -35,6 +36,14 @@ You verify changes before they land.
     --test` still passes, and if the change was meant to be faster (or
     risks being slower), it was measured on a quiet machine, not
     asserted (`spec/rust-bench.md`).
+12. Exact production coverage: `bin/check-production-coverage` passes at
+    100.00% across regions, functions, lines, and branches
+    (`spec/rust-coverage.md`), with no unexplained uncovered branches.
+13. Checked arithmetic: zero saturating, wrapping, overflowing, or
+    error-discarding shortcuts in production code
+    (`spec/rust-checked-arithmetic/`).
+14. Docs & trademarks: `bin/check-docs` (every `.md` <= 40,960 bytes, zero
+    broken links) and `bin/check-trademarks` both pass.
 
 ## Adversarial habits
 

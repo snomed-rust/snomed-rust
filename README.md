@@ -52,7 +52,7 @@ the published crates keep zero dependencies — dev-dependencies included — an
 | Package | Purpose |
 |---|---|
 | [`fuzz/`](fuzz) | 13 libFuzzer targets — one per text input the workspace accepts, plus two that generate RF2 *rows* to check snapshot and history construction — each asserting its spec's properties, not just the absence of panics ([`spec/rust-fuzz.md`](spec/rust-fuzz.md)) |
-| [`benches/`](benches) | criterion benchmarks over a seeded synthetic release: SCTID/Verhoeff, RF2 parsing, store build and queries, ECL, classification, FHIR operations ([`spec/rust-bench.md`](spec/rust-bench.md)) |
+| [`benches/`](benches) | criterion benchmarks over a seeded synthetic release: SCTID/Verhoeff, RF2 parsing, store build and queries, multi-parent hierarchy traversal, ECL, classification, and FHIR operations ([`spec/rust-bench.md`](spec/rust-bench.md)) |
 
 Supporting documents:
 
@@ -65,12 +65,14 @@ Supporting documents:
   and questions, answered.
 - [`spec/`](spec/README.md) — project-local distillation of the official
   [RF2 Release File Specification](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-release-file-specification);
-  the normative reference for this codebase. It also holds twenty project
+  the normative reference for this codebase. It also holds twenty-one project
   policies that bind the same way — the full table, kept current, is in
   [`spec/README.md`](spec/README.md); the ones most worth knowing up front
   are
   [MSRV](spec/rust-msrv-n-minus-2/index.md), [fuzzing](spec/rust-fuzz.md),
   [benchmarking](spec/rust-bench.md),
+  [coverage](spec/rust-coverage.md),
+  [checked arithmetic](spec/rust-checked-arithmetic/index.md),
   [API stability](spec/rust-api-stability.md),
   [no `unsafe`](spec/rust-no-unsafe/index.md), and
   [professionalization](spec/professionalization/index.md).

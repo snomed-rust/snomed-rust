@@ -73,7 +73,7 @@ partial-snapshot policy. An active order-zero descriptor or active
 membership identifies a refset. Individual expansions and ECL membership
 still use only active members. The test
 `bare_refsets_include_explicit_definitions_independently_of_members`
-checks both URL forms on a synthetic snapshot with empty, inactive-only
+checks both URL forms on a synthetic snapshot with empty, inactive-only,
 and populated refsets.
 [RF2 descriptor columns](../../08-refset-files.md) · [FHIR expansion contract](../../11-fhir.md)
 
@@ -104,7 +104,7 @@ partial and cyclic graphs before considering adoption.
 [Benchmark policy](../../rust-bench.md) · [FerroTERM measurement conditions](https://github.com/FerroHEALTH/FerroTERM/blob/396eb77ca3317917210a8b916db68ffb1565c765/bench/records/2026-09-23-apple-m2/README.md)
 
 The [15 December baseline](../../../BENCHMARKS.md#repeated-descendant-queries)
-records build time, process peak RSS and repeated query costs on a seeded
+records build time, process peak RSS, and repeated query costs on a seeded
 multi-parent hierarchy. Keep on-demand traversal pending consumer evidence.
 
 ## Trademarks

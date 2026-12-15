@@ -80,17 +80,18 @@ impl MemberId {
 }
 
 impl fmt::Display for MemberId {
-    /// The canonical lowercase 8-4-4-4-12 form.
+    /// The canonical lowercase 8-4-4-4-12 form, written field by field
+    /// from the integer — no intermediate string, no slicing.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let hex = format!("{:032x}", self.0);
+        let v = self.0;
         write!(
             f,
-            "{}-{}-{}-{}-{}",
-            &hex[0..8],
-            &hex[8..12],
-            &hex[12..16],
-            &hex[16..20],
-            &hex[20..32]
+            "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
+            (v >> 96) & 0xffff_ffff,
+            (v >> 80) & 0xffff,
+            (v >> 64) & 0xffff,
+            (v >> 48) & 0xffff,
+            v & 0xffff_ffff_ffff,
         )
     }
 }
@@ -140,6 +141,34 @@ mod tests {
         for raw in [0u128, u128::MAX] {
             let id = MemberId::from_u128(raw);
             assert_eq!(MemberId::parse(&id.to_string()), Ok(id));
+        }
+        assert_eq!(
+            MemberId::from_u128(0).to_string(),
+            "00000000-0000-0000-0000-000000000000"
+        );
+        assert_eq!(
+            MemberId::from_u128(u128::MAX).to_string(),
+            "ffffffff-ffff-ffff-ffff-ffffffffffff"
+        );
+    }
+
+    /// Each field keeps its own zero padding and no bit leaks across a
+    /// hyphen: one set bit at either edge of every field.
+    #[test]
+    fn every_field_boundary_renders_exactly() {
+        for (bit, expected) in [
+            (0, "00000000-0000-0000-0000-000000000001"),
+            (47, "00000000-0000-0000-0000-800000000000"),
+            (48, "00000000-0000-0000-0001-000000000000"),
+            (63, "00000000-0000-0000-8000-000000000000"),
+            (64, "00000000-0000-0001-0000-000000000000"),
+            (79, "00000000-0000-8000-0000-000000000000"),
+            (80, "00000000-0001-0000-0000-000000000000"),
+            (95, "00000000-8000-0000-0000-000000000000"),
+            (96, "00000001-0000-0000-0000-000000000000"),
+            (127, "80000000-0000-0000-0000-000000000000"),
+        ] {
+            assert_eq!(MemberId::from_u128(1u128 << bit).to_string(), expected);
         }
     }
 

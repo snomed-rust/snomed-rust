@@ -202,8 +202,11 @@ an advertisement:
 - **No full-text search engine.** ECL description filters exist; Lucene-grade
   ranked search and autocompletion do not.
 - **No authoring, no MRCM validation workflow, no extension composition.**
-- **No national-edition handling.** No first-party loaders, no edition
-  dependency resolution.
+- **No national-edition packaging or edition management.** Extension
+  namespaces load and `SnapshotStore::validate()` verifies Module Dependency
+  rows when authoritative module versions are supplied (`spec/08` rule 5),
+  but there are no first-party release fetchers, package managers, or
+  edition-assembly workflows.
 - **Not everything in ECL.** The unimplemented constructs are listed
   explicitly, with what each is blocked on, in
   [`spec/10-ecl-unimplemented.md`](spec/10-ecl-unimplemented.md). That list is

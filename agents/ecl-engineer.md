@@ -9,19 +9,22 @@ AST, and evaluator.
 rule number** even though the prose is spread over six files (see "The
 spec is six files now" below).
 
-Broadly, what is implemented: the hierarchy operators and wildcard,
-`AND`/`OR`/`MINUS`, the full `refsetOperator` surface (`^ X`, `^ *`,
-`^ ( expr )`, `^R` in all the same shapes, and a `constraintOperator` in
-front of any of them), dot notation (`A . attribute`), refinements
-(attribute names and values that are themselves `subExpressionConstraint`s,
-numeric/string concrete values including `concreteStringSet`, `AND`/`OR`,
-parenthesized groups, cardinality `[min..max]`, the reverse flag `R`, and
-attribute groups `{ }`), and both `{{ C ... }}` concept filters and
-`{{ D ... }}` description filters — the latter including `term` with
+Broadly, what is implemented: the hierarchy operators, wildcard (`*`),
+`!!>`/`!!<` top/bottom set filters, `{{ + HISTORY ... }}` history
+supplements, `AND`/`OR`/`MINUS`, the full `refsetOperator` surface
+(`^ X`, `^ *`, `^ ( expr )`, `^R` in all the same shapes, and a
+`constraintOperator` in front of any of them), dot notation
+(`A . attribute`), refinements (attribute names and values that are
+themselves `subExpressionConstraint`s, numeric/string concrete values
+including `concreteStringSet`, `AND`/`OR`, parenthesized groups,
+cardinality `[min..max]`, the reverse flag `R`, and attribute groups
+`{ }`), and all three `{{ ... }}` filter blocks — `{{ C ... }}` concept
+filters, `{{ D ... }}` description filters (including `term` with
 `match:`/`wild:`/`exact:`, `type`/`typeId`, `language`, `dialectId` and
-official Appendix C `dialect` aliases (including sets with
-per-entry/shared acceptability),
-`id`, `moduleId`, `effectiveTime`, and `active`.
+official Appendix C `dialect` aliases with per-entry/shared
+acceptability, `id`, `moduleId`, `effectiveTime`, and `active`), and
+`{{ M ... }}` member filters (`moduleId`, `effectiveTime`, `active`,
+plus 38 typed `memberFieldFilter` columns across 16 refset types).
 
 **Do not treat that paragraph as authoritative** — it is a summary and
 summaries rot. `spec/10-ecl-unimplemented.md`'s two-bucket list is the
@@ -472,11 +475,13 @@ productions share six symbols but compare different things: a date
 (`time_comparison_matches`) and a decimal literal (`numeric_matches`).
 
 **Malformed `timeValue`s reuse `EffectiveTimeError`, mirroring
-`InvalidSctId`.** `parse_time_value` calls `EffectiveTime::parse` (the
-same RF2-column parser spec/09 already normatively requires) and maps a
-failure straight into `EclError::InvalidEffectiveTime { pos, source }`
-— don't hand-roll a fresh `YYYYMMDD` regex/validator in `snomed-ecl`;
-the authoritative one already exists in `snomed-core::time`.
+`InvalidSctId`, while an empty `""` literal encodes an unassigned date.**
+`parse_time_value` checks for an empty `""` literal (`TimeValue::Unassigned`)
+first (`spec/10`), then delegates non-empty values to `EffectiveTime::parse`
+(the same RF2-column parser `spec/09` normatively requires) and maps any
+failure into `EclError::InvalidEffectiveTime { pos, source }` — don't
+hand-roll a fresh `YYYYMMDD` regex/validator in `snomed-ecl`; the
+authoritative one already exists in `snomed-core::time`.
 
 **Reference-set operands in ID filters.** The shared filter parser probes
 after the opening parenthesis. Two leading bare concept references select
@@ -518,7 +523,7 @@ three branches (`LParen`, `Caret`, or plain focus) matched, and only
 `:`/`.` — uniformly, not per-branch. This used to be done inside the
 plain-focus branch only (an undocumented, undiscovered gap fixed
 2026-08-05, not a deliberate scope decision like the boolean-comparison
-or `{{ D }}` gaps are) — `(<< 404684003) : attr = value` and
+gap is) — `(<< 404684003) : attr = value` and
 `^ 447562003 {{ C active = true }}` both silently failed to parse before
 that fix, even though both are valid per the grammar. If you add another
 "trailing `subExpressionConstraint` modifier" in the future, add it to

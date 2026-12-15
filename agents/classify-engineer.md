@@ -22,12 +22,13 @@ touches OWL syntax parsing.** `classify` itself only ever answers "is A
 subsumed by B" — it never produces `Relationship` rows directly.
 `necessary_normal_form` is a separate, later stage built on top of
 `classify` (its own module, `normal_form.rs` + `stated_profile.rs`), not
-part of `Classification`'s own API — keep that layering: nothing in
-`complete.rs`/`normalize.rs` should need to know about role groups or
-redundancy elimination, and nothing in `normal_form.rs` should reach past
-`Classification`'s public methods into completion internals. OWL syntax
-parsing stays `snomed-owl`'s job — this crate only ever consumes `Axiom`s
-it receives, never raw text.
+part of `Classification`'s own API — keep that layering: `complete.rs`
+knows nothing about role groups, stated profiles, or redundancy
+elimination; `normalize_with_probes` and `classify_with_probes` only
+attach internal `ConceptId::Probe` targets to GCI premises and report
+which named concepts matched them, and `Classification` itself never
+exposes fresh or probe ids. OWL syntax parsing stays `snomed-owl`'s job —
+this crate only ever consumes `Axiom`s it receives, never raw text.
 
 ## Never let an unmodeled construct silently drop information
 
@@ -83,7 +84,7 @@ own output. A re-normalized concept still inherits its ancestors'
 *first-pass* fragments, matching the reference. If you add a rule that
 needs global information, ask which pass can possibly have it.
 
-## `normal_form.rs` reads axioms directly — it doesn't reuse `normalize.rs`'s output
+## `normal_form.rs` reads axioms directly, plus internal GCI premise probes
 
 `normalize.rs` flattens everything (including role groups) into
 fresh-named NF1–NF3 rules for completion; by the time that's done, the
@@ -93,9 +94,12 @@ but fragile (silently breaks if the fresh-naming strategy ever changes)
 and duplicative of information the original `Axiom` tree already has
 directly. `stated_profile.rs` is a second, independent walker over the
 same `Axiom`/`ClassExpression` input, built specifically to preserve that
-shape (spec/14's "Stated profile extraction"). If you touch
-`normalize.rs`'s structural-transformation strategy, `stated_profile.rs`
-does not need to change — that's the point of keeping them separate.
+shape for both named definitions and GCI conclusions (`GciProfile`,
+matched back via internal `ConceptId::Probe` targets in
+`classify_with_probes` without exposing completion internals or `R(r)`).
+If you touch `normalize.rs`'s structural-transformation strategy,
+`stated_profile.rs` does not need to change — that's the point of
+keeping them separate.
 
 ## Performance: never clone a growing collection inside the event loop
 

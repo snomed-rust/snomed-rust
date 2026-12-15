@@ -69,10 +69,14 @@ queries.
 
 ## Validation (`store/validate.rs`)
 
-`SnapshotStore::validate() -> ValidationReport` is the one place cyclic
-hierarchy, dangling references, and concepts detached from the hierarchy
-(spec/07 rule 2's `rootless_concepts`) get *surfaced* rather than merely
-survived. Keep the split clear: invariant 3 above (cycle-safe BFS) means
+`SnapshotStore::validate() -> ValidationReport` (and
+`validate_with_module_versions`) is the place cyclic hierarchy, dangling
+references, concepts detached from the hierarchy (spec/07 rule 2's
+`rootless_concepts`), and Module Dependency refset constraints (spec/08
+rule 5, using `add_module_version` / `--module-version` when supplied, or
+reporting `unverified_module_dependencies` otherwise) get *surfaced*
+rather than merely survived. Keep the split clear: invariant 3 above
+(cycle-safe BFS) means
 traversal never hangs on corrupt data; `validate()` is the separate,
 explicit "tell me what's wrong" pass — don't fold reporting logic into the
 traversal methods themselves. `find_cyclic_concepts` is an iterative
@@ -186,8 +190,8 @@ Built with two small module-scope macros next to `build()` (not inside
 or `trait` block, only invoked there): `grouped_with_inactive!(field)`
 (a statement macro local to `build()`, one call per type) derives both
 the existing active-only grouping and the new all-inclusive one from a
-single `group_by_refset_and_component` pass (now borrowing rather than
-consuming its input, so both derivations can read the same map), and
+single `group_by_refset_and_component` pass (consuming `self.$field` once
+while `active_only_group` borrows the result), and
 `member_rows_accessor!(name, Type)` generates the accessor method body.
 Every existing accessor's name, signature, and active-only content is
 unchanged — this is purely additive, at the cost of storing the active

@@ -101,7 +101,8 @@ traversal when a shared primitive exists" discipline `$subsumes`/`$expand`
 already follow (this file's `$expand` section, `agents/classify-engineer.md`'s
 own "never clone a growing collection" section). Instead, `lookup`'s
 signature takes `nnf_report: Option<&NecessaryNormalFormReport>` — the
-caller computes it once (store → `all_owl_expression_members()` →
+caller computes it once (store → `all_owl_expression_members()`, skipping
+`constants::OWL_ONTOLOGY_REFSET` header rows (`spec/12`) →
 `snomed_owl::parse` → `snomed_classify::necessary_normal_form`, the same
 pipeline `snomed-cli`'s `load_owl_axioms` already does, though that
 helper isn't `pub` and isn't reused directly — see spec/11's own

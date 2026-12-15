@@ -11,7 +11,7 @@ Start here rather than guessing which file to open:
 | **Agent skills** | "I'm using an AI coding agent against this repo — what should it know?" | [`snomed-rust-skill`](skills/snomed-rust-skill/SKILL.md) (using the toolkit), [`snomed-rust-maintainer-skill`](skills/snomed-rust-maintainer-skill/SKILL.md) (changing this repo's own code; symlinked from `.claude/skills/`) |
 | **Tutorial** | "I'm new — walk me through it step by step." | [`docs/tutorial.md`](docs/tutorial.md) |
 | **Troubleshooting** | "I hit an error / something looks wrong — is this expected?" | [`docs/troubleshooting.md`](docs/troubleshooting.md) |
-| **Project policies** | "What Rust version, how is this verified beyond unit tests, what breaks downstream?" | full table (all seventeen) in [`spec/README.md`](spec/README.md); most worth knowing up front: [`spec/rust-msrv-n-minus-2/index.md`](spec/rust-msrv-n-minus-2/index.md), [`spec/rust-fuzz.md`](spec/rust-fuzz.md), [`spec/rust-bench.md`](spec/rust-bench.md), [`spec/rust-api-stability.md`](spec/rust-api-stability.md), [`spec/rust-no-unsafe/index.md`](spec/rust-no-unsafe/index.md), [`spec/professionalization/index.md`](spec/professionalization/index.md) |
+| **Project policies** | "What Rust version, how is this verified beyond unit tests, what breaks downstream?" | full table (all twenty-one) in [`spec/README.md`](spec/README.md); most worth knowing up front: [`spec/rust-msrv-n-minus-2/index.md`](spec/rust-msrv-n-minus-2/index.md), [`spec/rust-fuzz.md`](spec/rust-fuzz.md), [`spec/rust-bench.md`](spec/rust-bench.md), [`spec/rust-coverage.md`](spec/rust-coverage.md), [`spec/rust-checked-arithmetic/index.md`](spec/rust-checked-arithmetic/index.md), [`spec/rust-api-stability.md`](spec/rust-api-stability.md), [`spec/rust-no-unsafe/index.md`](spec/rust-no-unsafe/index.md), [`spec/professionalization/index.md`](spec/professionalization/index.md) |
 
 Plus two process documents that aren't reference material:
 [`plan.md`](plan.md) (the roadmap by phase, with the *why* behind
@@ -36,6 +36,7 @@ journalist asks before reading any code:
 | "What is this project unsure about, and can I settle it?" | [`RFC.md`](RFC.md) |
 | "Who decides, and what constrains them?" | [`GOVERNANCE.md`](GOVERNANCE.md) |
 | "How do I report a vulnerability, and what counts as one?" | [`SECURITY.md`](SECURITY.md) |
+| "What does this do with patient data, and where is cryptography used?" | [`PHI.md`](PHI.md), [`docs/cryptography.md`](docs/cryptography.md) |
 | "Where is this work worth presenting?" | [`help/outreach/index.md`](help/outreach/index.md) |
 
 `spec/*.md` is the **normative single source of truth**: when code and a
@@ -63,10 +64,12 @@ stale pointers behind in silence.
 | [05-concept-file.md](spec/05-concept-file.md) | `snomed-core`, `snomed-rf2` |
 | [06-description-file.md](spec/06-description-file.md) | `snomed-core`, `snomed-rf2` |
 | [07-relationship-file.md](spec/07-relationship-file.md) | `snomed-core`, `snomed-rf2` |
+| [07-identifier-file.md](spec/07-identifier-file.md) — alternate identifiers | `snomed-core`, `snomed-rf2`, `snomed-store`, `snomed-cli` |
 | [08-refset-files.md](spec/08-refset-files.md) — every refset pattern | `snomed-rf2::refset`, `snomed-store` |
 | [09-versioning.md](spec/09-versioning.md) — snapshot/history semantics | `snomed-store` |
 | [10-ecl.md](spec/10-ecl.md) — Expression Constraint Language: grammar, operators, **and every ECL rule number** | `snomed-ecl` |
 | [10-ecl-refinements.md](spec/10-ecl-refinements.md) — ECL `:` attribute-value constraints | `snomed-ecl` |
+| [10-ecl-set-operators.md](spec/10-ecl-set-operators.md) — ECL top/bottom set operators and history supplements | `snomed-ecl` |
 | [10-ecl-filters.md](spec/10-ecl-filters.md) — ECL `{{ C }}`/`{{ D }}` filter constraints | `snomed-ecl` |
 | [10-ecl-member-filters.md](spec/10-ecl-member-filters.md) — ECL `{{ M }}` member filter constraints | `snomed-ecl` |
 | [10-ecl-unimplemented.md](spec/10-ecl-unimplemented.md) — ECL constructs still rejected, and why | `snomed-ecl` |
@@ -75,7 +78,7 @@ stale pointers behind in silence.
 | [13-classification.md](spec/13-classification.md) — EL subsumption | `snomed-classify` |
 | [14-necessary-normal-form.md](spec/14-necessary-normal-form.md) — RF2 relationship generation | `snomed-classify` |
 
-Seventeen further `spec/` files are project policy rather than a distillation
+Twenty-one further `spec/` files are project policy rather than a distillation
 of an external specification, and bind the same way:
 
 | Policy | Covers | Lives in |
@@ -83,10 +86,14 @@ of an external specification, and bind the same way:
 | [rust-msrv-n-minus-2/](spec/rust-msrv-n-minus-2/index.md) | MSRV = current stable Rust minus two | `Cargo.toml`, CI `msrv` job |
 | [rust-fuzz.md](spec/rust-fuzz.md) | fuzz targets, the no-panic invariant, seed corpora | `fuzz/` (outside the workspace) |
 | [rust-bench.md](spec/rust-bench.md) | criterion benchmarks: what is measured, and how | `benches/` (outside the workspace) |
+| [rust-coverage.md](spec/rust-coverage.md) | 100% exact production regions/functions/lines/branches coverage gate | `.github/workflows/ci.yml`, `bin/check-production-coverage` |
+| [rust-checked-arithmetic/](spec/rust-checked-arithmetic/index.md) | checked arithmetic, overflow policy, and input validation rules | `Cargo.toml`, `clippy.toml`, `snomed/tests/checked_arithmetic/`, every crate |
 | [rust-api-stability.md](spec/rust-api-stability.md) | which public enums are `#[non_exhaustive]` | every crate's public enums |
-| [rust-no-unsafe/](spec/rust-no-unsafe/index.md) | no `unsafe`, enforced by `#![forbid(unsafe_code)]` | every crate root |
+| [rust-no-unsafe/](spec/rust-no-unsafe/index.md) | no `unsafe`, enforced by `#![forbid(unsafe_code)]` | every crate root (`snomed/tests/crate_roots/`) |
+| [licenses/](spec/licenses/index.md) | multi-license policy and verbatim texts | `Cargo.toml`, `LICENSE.md`, `LICENSES/` |
 | [professionalization/](spec/professionalization/index.md) | verified plans, accurate special files, CI-backed claims, trademark notice presence | root documents, `help/`, crate rustdoc, CI |
 | [agents-directory-name-is-lowercase/](spec/agents-directory-name-is-lowercase/index.md) | agent instruction directories are named `agents`, lowercase | `agents/` |
+| [post-quantum-cryptography/](spec/post-quantum-cryptography/index.md) | cryptography inventory, unlisted-dependency guard, and measurements | `docs/cryptography.md`, `snomed/tests/crypto_inventory/` |
 | [serial-comma/](spec/serial-comma/index.md) | English-language prose uses the serial comma | every prose document |
 | [special-files-for-public-repos/](spec/special-files-for-public-repos/index.md) | the special files a public repository carries at its root | the root documents |
 | [docs-budget-and-links/](spec/docs-budget-and-links/index.md) | 40 KB per-document budget; every relative link resolves | `bin/check-docs`, CI `docs` job |
@@ -130,6 +137,7 @@ let matches = evaluate_ecl(&expr, &store);
 //    RF2 Relationship rows they imply, not just what's stated directly.
 let axioms: Vec<Axiom> = store
     .all_owl_expression_members()
+    .filter(|m| m.core.refset_id != constants::OWL_ONTOLOGY_REFSET)
     .filter_map(|m| parse_owl(&m.owl_expression).ok())
     .collect();
 let nnf_report = necessary_normal_form(&axioms);

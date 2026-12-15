@@ -190,9 +190,11 @@ apart from "1 total".
 
 Scoped in `spec/11-fhir.md`, not yet built (see the root `tasks.md`):
 
-- `$expand`'s `context`-based expansion and inline `valueSet` expansion
-  (a `ValueSet` resource body given directly in the request rather than
-  referenced by `url`).
+- `$expand`'s inline `valueSet` expansion (a `ValueSet` resource body given
+  directly in the request rather than referenced by `url`).
+
+`$expand`'s `context` parameter is permanently out of scope for a
+single-system terminology library (`spec/11`).
 
 ## Design notes
 
@@ -239,7 +241,7 @@ These are decisions the hosting server owns; the crate supplies the pieces.
   value set with `active_only: true` and re-check the submitted code against
   the same snapshot and binding on save (a code outside the first page of a
   search is still valid; do not validate by scanning a page). For existing
-  records, keep the recorded system, code, original display and version; show
+  records, keep the recorded system, code, original display, and version; show
   the current term and `inactive` status (`ExpansionContains::inactive`,
   `$lookup`'s `inactive` property) separately. Distinguish four answers when
   validating: unknown system, unknown code, known code outside the value set,
@@ -259,10 +261,10 @@ These are decisions the hosting server owns; the crate supplies the pieces.
   version label; bind them to an edition URI and a manifest of source
   packages, and have `SnapshotStore::validate()` (module dependencies,
   spec/08 rule 5) run before activating a release. Use the same binding for
-  lookup responses, expansion caches and classification reports.
+  lookup responses, expansion caches, and classification reports.
 - **Cohorts across upgrades.** ECL returns terminology ids only: a confirmed
   and a refuted condition with the same code both match. Define clinical and
-  verification status in the host's own rules. Pin edition, expression and
+  verification status in the host's own rules. Pin edition, expression, and
   ECL history profile (a broader profile can change which old entries
   qualify), and compare added/removed ids, not just totals, when moving to a
   new release.

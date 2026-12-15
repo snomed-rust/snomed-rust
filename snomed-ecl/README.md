@@ -13,15 +13,15 @@ behind refset/value-set definitions, MRCM range constraints, and
 `$expand`/`$validate-code` in FHIR terminology servers.
 
 Implements **simple expression constraints** (all eight hierarchy-expansion
-operators, the ECL 2.2 `!!>`/`!!<` top/bottom set filters, `memberOf`,
-wildcard, boolean set operators) plus **refinements**
-(`attributeId (= | !=) value`, numeric/string concrete value comparisons,
-`AND`/`OR` and parenthesized grouping, attribute cardinality
-`[min..max]`, the reverse flag `R`, and attribute groups `{ }`) plus a
-**concept filter constraint** (`{{ C active = true|false|1|0|* }}`,
-`{{ C definitionStatus = primitive|defined }}`,
-`{{ C moduleId = subExpressionConstraint }}`,
-`{{ C effectiveTime (=|!=|<=|<|>=|>) "YYYYMMDD" }}`). See
+operators, the ECL 2.2 `!!>`/`!!<` top/bottom set filters, `memberOf` /
+`^R` reverse-membership, wildcard, boolean set operators, and
+`{{ + HISTORY }}` supplements) plus **refinements** (`attributeId (= | !=)
+value`, numeric/string concrete value comparisons, `AND`/`OR` and
+parenthesized grouping, attribute cardinality `[min..max]`, the reverse
+flag `R`, dot notation, and attribute groups `{ }`) and **filter
+constraints** (`{{ C ... }}` concept filters, `{{ D ... }}` description
+filters including `dialectId`/`dialect` alias sets, and `{{ M ... }}`
+member filters across shared and 38 typed columns). See
 [`spec/10-ecl.md`](../spec/10-ecl.md) — the normative spec, including
 the full grammar, what's out of scope, and where the official grammar
 lives if you need to extend this crate.
@@ -133,7 +133,9 @@ specific `EclError::NotYetImplemented { feature, .. }` naming what's
 missing.
 
 Boolean concrete value comparisons (not representable in RF2's `value`
-column at all — spec/10), and every unknown future `memberFieldFilter` column beyond
+column at all — spec/10) are rejected with a specific
+`EclError::NotYetImplemented { feature, .. }` (`spec/10` rule 9). Every
+unknown future `memberFieldFilter` column beyond
 `mapTarget`/`correlationId`/`mapGroup`/`mapPriority`/
 `mapRule`/`mapAdvice`/`mapCategoryId`/`targetComponentId`/`valueId`/
 `owlExpression`/`order`/`mrcmRuleRefsetId`/`attributeDescription`/
@@ -143,10 +145,9 @@ column at all — spec/10), and every unknown future `memberFieldFilter` column 
 `domainTemplateForPrecoordination`/`domainTemplateForPostcoordination`/
 `guideURL`/`domainId`/`ruleStrengthId`/`contentTypeId`/`grouped`/`attributeCardinality`/`attributeInGroupCardinality`/`sourceEffectiveTime`/`targetEffectiveTime`/`rangeConstraint`/`attributeRule`/`languageDialectCode`/`referencedMemberId`/`typeId`/`value`
 (e.g. an additional column from a future typed refset record, distinct
-from `targetComponentId`) are rejected
-too, but currently with a generic parse error rather than a named one
-(spec/10 rule 9) — genuinely unimplemented constructs, not just missing a
-label.
+from `targetComponentId`) is rejected
+too, with a generic parse error (`spec/10` rule 9) — genuinely unimplemented
+constructs, not just missing a label.
 
 The full list, with why each one is still open, is
 `spec/10-ecl-unimplemented.md`.

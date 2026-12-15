@@ -36,7 +36,7 @@
       "title": "Crates",
       "items": [
         { "title": "snomed", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed/README.md", "description": "facade crate — re-exports everything, prelude, end-to-end tests" },
-        { "title": "snomed-core", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-core/README.md", "description": "SCTID, EffectiveTime, component structs, well-known constants (no dependencies beyond std)" },
+        { "title": "snomed-core", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-core/README.md", "description": "SCTID, MemberId, EffectiveTime, component structs, well-known constants (no dependencies beyond std)" },
         { "title": "snomed-rf2", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-rf2/README.md", "description": "file naming, streaming reader, refset member types" },
         { "title": "snomed-store", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-store/README.md", "description": "snapshot builder, IS-A hierarchy, subsumption, full version history" },
         { "title": "snomed-ecl", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-ecl/README.md", "description": "Expression Constraint Language lexer, parser, evaluator" },
@@ -51,10 +51,13 @@
       "items": [
         { "title": "spec/rust-msrv-n-minus-2/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-msrv-n-minus-2/index.md", "description": "Minimum Supported Rust Version, current stable minus two" },
         { "title": "spec/rust-no-unsafe/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-no-unsafe/index.md", "description": "no unsafe anywhere, forbid(unsafe_code) at every crate root" },
+        { "title": "spec/rust-checked-arithmetic/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-checked-arithmetic/index.md", "description": "checked arithmetic, conversions, and overflow guards" },
         { "title": "spec/rust-api-stability.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-api-stability.md", "description": "which public enums are non_exhaustive, and why the ASTs are not" },
         { "title": "spec/rust-fuzz.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-fuzz.md", "description": "fuzz targets, the no-panic invariant, seed corpora" },
         { "title": "spec/rust-bench.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-bench.md", "description": "criterion benchmarks — what is measured and how" },
+        { "title": "spec/rust-coverage.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/rust-coverage.md", "description": "100% exact production regions/functions/lines/branches coverage gate" },
         { "title": "spec/docs-budget-and-links/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/docs-budget-and-links/index.md", "description": "40 KB per-document budget, link integrity" },
+        { "title": "spec/licenses/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/licenses/index.md", "description": "multi-license terms" },
         { "title": "spec/professionalization/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/professionalization/index.md", "description": "verified plans, accurate special files, CI-backed claims, trademark notice presence" },
         { "title": "spec/llms-json-and-llms-txt/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/llms-json-and-llms-txt/index.md", "description": "this file and llms.txt — purpose, size budget, and link-target rule" }
       ]
@@ -65,8 +68,8 @@
         { "title": "plan.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/plan.md", "description": "roadmap by phase, with the why behind non-obvious decisions" },
         { "title": "tasks.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/tasks.md", "description": "execution checklist, more granular than plan.md" },
         { "title": "CHANGELOG.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/CHANGELOG.md", "description": "what changed per published release" },
-        { "title": ".claude/skills/snomed-skill/SKILL.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/.claude/skills/snomed-skill/SKILL.md", "description": "Claude Code skill for everyday SNOMED CT tasks (CLI, library, ECL)" },
-        { "title": ".claude/skills/snomed-rust-maintainer-skill/SKILL.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/.claude/skills/snomed-rust-maintainer-skill/SKILL.md", "description": "Claude Code skill for changing this repository's own code" }
+        { "title": "skills/snomed-rust-skill/SKILL.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/skills/snomed-rust-skill/SKILL.md", "description": "agent skill for everyday SNOMED CT tasks (CLI, library, ECL)" },
+        { "title": "skills/snomed-rust-maintainer-skill/SKILL.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/skills/snomed-rust-maintainer-skill/SKILL.md", "description": "agent skill for changing this repository's own code" }
       ]
     },
     {
@@ -75,6 +78,7 @@
         { "title": "COMPARISONS.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/COMPARISONS.md", "description": "how this compares to Snowstorm, hermes, and the rest — and what it doesn't do" },
         { "title": "BENCHMARKS.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/BENCHMARKS.md", "description": "measured performance, methodology" },
         { "title": "docs/troubleshooting.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/docs/troubleshooting.md", "description": "common errors and questions, answered" },
+        { "title": "docs/cryptography.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/docs/cryptography.md", "description": "where cryptography is used around this project, and its post-quantum status" },
         { "title": "CONTRIBUTING.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/CONTRIBUTING.md", "description": "how to help, and what would help most" },
         { "title": "SECURITY.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/SECURITY.md", "description": "how to report a vulnerability" },
         { "title": "MAINTAINERS.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/MAINTAINERS.md", "description": "who maintains this, and what happens if they stop" },

@@ -75,7 +75,10 @@ specific "not yet implemented" parse error with a generic lex failure
 problem — it's fully bracketed and keyword-then-parens, so an
 unrecognized keyword is caught the instant its `Ident` token is read,
 regardless of tokenization strategy. `lexer.rs` tokenizes eagerly
-(`tokenize(&str) -> Vec<Token>`) and says so in its module doc. Don't
+(`tokenize(&str) -> (Vec<Token>, Option<OwlError>)`), stopping at the
+first lexical error so `parse()` can still report an earlier
+`UnknownKeyword` (`spec/12` rule 3) or `MaxNestingDepthExceeded`
+(`spec/12` rule 5), and says so in its module doc. Don't
 "align" this with ECL's style without re-deriving why ECL needed it in
 the first place — it doesn't apply here.
 

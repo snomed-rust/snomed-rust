@@ -61,9 +61,12 @@ a `plan.md` decision explicitly — don't just add the dependency.
 
 ## Known gaps (tracked in `tasks.md`)
 
-- `validate` (backed by `SnapshotStore::validate()`) checks dangling
-  description/relationship references and IS-A cycles, but not refset
-  `referencedComponentId` references — documented gap, see
+- `validate` (backed by `SnapshotStore::validate()` /
+  `validate_with_module_versions()`) checks dangling description and
+  relationship references, IS-A cycles (`spec/07` rule 3), detached
+  active `rootless_concepts` (`spec/07` rule 2), and Module Dependency
+  refset rows (`spec/08` rule 5, via `--module-version <id>=<YYYYMMDD>`),
+  but not refset `referencedComponentId` references — documented gap, see
   `agents/store-engineer.md`.
 - ECL expressions must be passed as a single (shell-quoted) argument; no
   multi-arg reassembly.
@@ -92,6 +95,7 @@ logic (see "the one rule that matters most" above) and already lives in
 `cmd_classify` and `cmd_nnf` are the clearest examples yet of "thin
 presentation layer": both collect axioms via the same shared
 `load_owl_axioms` helper (`SnapshotStore::all_owl_expression_members()`,
+skipping `constants::OWL_ONTOLOGY_REFSET` header rows per `spec/12`,
 added to `snomed-store` specifically for this — there was no "give me
 every member of this refset type across the whole store" accessor
 before, only per-`(refsetId, componentId)` lookups; parses each via

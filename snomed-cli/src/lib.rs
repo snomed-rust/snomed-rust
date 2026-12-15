@@ -1,10 +1,13 @@
 //! Command-line toolkit over the `snomed` workspace crates: SCTID
-//! validation, release loading, concept lookup, ECL queries.
+//! validation, release loading, concept lookup, ECL queries, NDJSON export,
+//! release validation, OWL classification, and necessary normal form.
 //!
 //! This crate is deliberately a thin presentation layer — every subcommand
-//! is a few lines of formatting around calls into `snomed-core`,
-//! `snomed-rf2`, `snomed-store`, and `snomed-ecl`. New domain logic belongs
-//! in those crates, not here (see `agents/cli-engineer.md`).
+//! (`sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`,
+//! `nnf`) is a few lines of formatting around calls into `snomed-core`,
+//! `snomed-rf2`, `snomed-store`, `snomed-ecl`, `snomed-owl`, and
+//! `snomed-classify`. New domain logic belongs in those crates, not here
+//! (see `agents/cli-engineer.md`).
 //!
 //! [`run`] is the single entry point, returning the formatted output as a
 //! `String` (rather than printing directly) so subcommands are unit- and

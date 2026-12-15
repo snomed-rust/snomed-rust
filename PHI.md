@@ -39,11 +39,11 @@ you made, next to something identifying — and that log is yours.
 
 **Error text echoes caller input.** A user can paste free text into a search
 box, and several errors carry that input: `FhirError::MalformedUrlEncoding`,
-`UnsupportedValueSet`, `UnsupportedSystem` and `InvalidEcl` (and the ECL/OWL
-parse errors) include the offending URL, system or expression in their
+`UnsupportedValueSet`, `UnsupportedSystem`, and `InvalidEcl` (and the ECL/OWL
+parse errors) include the offending URL, system, or expression in their
 `Display` text. A host that forwards every formatted error to monitoring
 retains whatever was typed. For routine telemetry, record the operation, an
-error category (the enum variant, not its text) and a request id; check the
+error category (the enum variant, not its text), and a request id; check the
 reverse proxy and error reporter as well as the application logger. To test
 it, submit a malformed request containing a unique synthetic marker and
 confirm the marker is absent from routine logs and exported monitoring

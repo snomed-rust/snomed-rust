@@ -9,6 +9,7 @@ project is an independent work.
 
 Core SNOMED CT types shared by every crate in the `snomed` workspace:
 **SCTID** parsing/validation/generation (with the Verhoeff check digit),
+refset member UUIDs (`MemberId`, canonical 8-4-4-4-12 lowercase hex),
 **component records** (`Concept`, `Description`, `Relationship`,
 `RelationshipConcreteValue`, `AlternateIdentifier`), **`EffectiveTime`**, and the **well-known
 metadata concept constants** the RF2 format itself uses as enumerated
@@ -25,6 +26,7 @@ No dependencies outside the Rust standard library.
 | [`spec/06-description-file.md`](../spec/06-description-file.md) | `components::Description` |
 | [`spec/07-relationship-file.md`](../spec/07-relationship-file.md) | `components::Relationship`, `components::RelationshipConcreteValue`, `concrete_value` |
 | [`spec/07-identifier-file.md`](../spec/07-identifier-file.md) | `components::AlternateIdentifier` |
+| [`spec/08-refset-files.md`](../spec/08-refset-files.md) — member `id` UUID | `member_id::MemberId` |
 | [`spec/09-versioning.md`](../spec/09-versioning.md) — `effectiveTime` | `time` |
 | — | `constants` (well-known concept SCTIDs referenced by spec/05..08) |
 
@@ -110,7 +112,7 @@ assert!(a < b);
 
 ## `constants`
 
-~20 well-known SCTIDs the RF2 format uses as enumerated values in other
+41 well-known SCTIDs the RF2 format uses as enumerated values in other
 columns (definition status, description type, case significance,
 characteristic type, language refset acceptability, …), so code and tests
 never have to spell out a magic number. Every constant is validated (parsed
@@ -118,10 +120,10 @@ and round-tripped) by a test in `constants.rs`.
 
 ## Error types
 
-All error enums (`SctIdError`, `EffectiveTimeError`, `ConcreteValueError`)
-follow the same house style: hand-rolled `Display` + `std::error::Error`,
-no `thiserror`. Variants are specific enough to build a good message
-without string formatting at the call site.
+All error enums (`SctIdError`, `MemberIdError`, `EffectiveTimeError`,
+`ConcreteValueError`) follow the same house style: hand-rolled `Display` +
+`std::error::Error`, no `thiserror`. Variants are specific enough to build a
+good message without string formatting at the call site.
 
 ## Trademarks
 

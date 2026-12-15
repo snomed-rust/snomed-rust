@@ -46,9 +46,10 @@ pub enum SkippedConstruct {
     /// overflows the call stack.
     ExcessiveNesting { limit: usize },
     /// An existential restriction on `attribute` concluded from a compound
-    /// premise (a general concept inclusion). Classification uses it, but
-    /// `necessary_normal_form` does not yet attribute it to the concepts the
-    /// premise covers, so their normal forms may lack it (spec/14).
+    /// premise (a general concept inclusion) whose filler shape is not
+    /// modeled by necessary normal forms (e.g. a non-plain filler or invalid
+    /// role group). Classification uses it, but `necessary_normal_form`
+    /// omits it from the covered concepts' attributes (`spec/14` rule 7).
     GeneralInclusionAttribute { attribute: SctId },
 }
 
@@ -94,7 +95,7 @@ impl fmt::Display for SkippedConstruct {
             SkippedConstruct::GeneralInclusionAttribute { attribute } => {
                 write!(
                     f,
-                    "attribute :{attribute} follows from a compound premise, so normal forms of the concepts it applies to may lack it"
+                    "attribute :{attribute} follows from a compound premise with an unmodeled shape, so normal forms of the concepts it applies to omit it"
                 )
             }
             SkippedConstruct::ExcessiveNesting { limit } => {

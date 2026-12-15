@@ -114,14 +114,16 @@ Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
   so — not merely unconfigured. crates.io's Trusted Publishing (OIDC, no
   long-lived token) reaches GitHub Actions and GitLab.com only, not
   Codeberg/Forgejo, and this project's stated policy is to wait for full
-  coverage across all three remotes it publishes from rather than adopt it
+  coverage across every forge it mirrors to rather than adopt it
   per-host. See [`spec/trusted-publishing/`](spec/trusted-publishing/index.md).
   Until then, the publishing authority terminates at one account — "manual"
   is about the absence of CI automation, not about whose hands are on the
-  keyboard: since 2026-09-02 the `cargo publish` run itself may execute
-  inside an agentic AI session under the maintainer's explicit direction for
-  that release, still from the maintainer's machine, using the maintainer's
-  own credential ([AI_STATEMENT.md](AI_STATEMENT.md) §5, §6).
+  keyboard: since 2026-09-02 release readiness under the objective criteria
+  of [`spec/ai-release-authority/`](spec/ai-release-authority/index.md) and
+  the `cargo publish` run itself may execute inside an agentic AI session
+  from the maintainer's machine, using the maintainer's own credential, while
+  non-standard releases stay the maintainer's own decision
+  ([AI_STATEMENT.md](AI_STATEMENT.md) §5, §6).
 - **Transport and signing are not all post-quantum.** The crates open no
   connection, but publishing them does. What is used, and what was measured, is
   in the [cryptography inventory](docs/cryptography.md).

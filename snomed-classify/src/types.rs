@@ -3,15 +3,18 @@
 
 use snomed_core::sctid::SctId;
 
-/// A concept name in the normalized TBox: either a real SNOMED CT
-/// concept from the input axioms, or a name synthesized during
-/// structural transformation to stand in for a nested class expression
-/// (e.g. an `ObjectSomeValuesFrom` used as an intersection's conjunct).
-/// Fresh ids never appear in [`crate::Classification`]'s public API.
+/// A concept name in the normalized TBox: a real SNOMED CT concept from
+/// the input axioms, a fresh name synthesized during structural
+/// transformation to stand in for a nested class expression (e.g. an
+/// `ObjectSomeValuesFrom` used as an intersection's conjunct), or an
+/// internal premise probe synthesized for `necessary_normal_form` to detect
+/// which named concepts satisfy a GCI premise. Fresh and probe ids never
+/// appear in [`crate::Classification`]'s public API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) enum ConceptId {
     Named(SctId),
     Fresh(u32),
+    Probe(usize),
 }
 
 /// A role (object property) name: either a real SNOMED CT attribute, or

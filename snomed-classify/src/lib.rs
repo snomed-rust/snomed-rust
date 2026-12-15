@@ -122,29 +122,55 @@ pub struct ClassificationReport {
 /// Computes the full entailed subsumption hierarchy over `axioms`, via
 /// the EL completion algorithm (`spec/13-classification.md`).
 pub fn classify<'a>(axioms: impl IntoIterator<Item = &'a Axiom>) -> ClassificationReport {
-    let tbox = normalize::normalize(axioms);
+    finish_classification(normalize::normalize(axioms)).0
+}
+
+/// Classifies `axioms` and also reports which internal premise probes each
+/// named concept is subsumed by, for `necessary_normal_form` (spec/14).
+pub(crate) fn classify_with_probes(
+    axioms: &[Axiom],
+    probes: &HashMap<normalize::ProbeTarget, usize>,
+) -> (ClassificationReport, HashMap<SctId, Vec<usize>>) {
+    finish_classification(normalize::normalize_with_probes(axioms, probes))
+}
+
+fn finish_classification(
+    tbox: normalize::NormalizedTBox,
+) -> (ClassificationReport, HashMap<SctId, Vec<usize>>) {
     let skipped = tbox.skipped.clone();
     let state = complete::saturate(&tbox);
 
     let mut subsumers: HashMap<SctId, HashSet<SctId>> = HashMap::new();
+    let mut matched_probes: HashMap<SctId, Vec<usize>> = HashMap::new();
     for (concept, supers) in &state.subsumers {
         let ConceptId::Named(named) = concept else {
-            continue; // fresh ids never appear in the public result
+            continue; // fresh and probe ids never appear in the public result
         };
-        let named_supers: HashSet<SctId> = supers
-            .iter()
-            .filter_map(|s| match s {
-                ConceptId::Named(id) if id != named => Some(*id),
-                _ => None,
-            })
-            .collect();
+        let mut named_supers = HashSet::new();
+        let mut concept_probes = Vec::new();
+        for s in supers {
+            match s {
+                ConceptId::Named(id) if id != named => {
+                    named_supers.insert(*id);
+                }
+                ConceptId::Probe(probe_id) => concept_probes.push(*probe_id),
+                _ => {}
+            }
+        }
+        if !concept_probes.is_empty() {
+            concept_probes.sort_unstable();
+            matched_probes.insert(*named, concept_probes);
+        }
         subsumers.insert(*named, named_supers);
     }
 
-    ClassificationReport {
-        classification: Classification { subsumers },
-        skipped,
-    }
+    (
+        ClassificationReport {
+            classification: Classification { subsumers },
+            skipped,
+        },
+        matched_probes,
+    )
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]

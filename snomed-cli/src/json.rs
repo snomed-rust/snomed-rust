@@ -7,7 +7,7 @@
 //! JSON numbers routinely lose precision above 2^53 in common consumers
 //! (JavaScript's `JSON.parse`, `jq` in some modes). Only genuinely small
 //! bounded integers (`relationshipGroup`, `mapGroup`, `mapPriority`,
-//! `attributeOrder`, `descriptionLength`) are rendered as JSON numbers.
+//! `order`, `attributeOrder`, `descriptionLength`) are rendered as JSON numbers.
 
 use snomed_core::components::{
     AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,

@@ -6,8 +6,9 @@
 //! - [`rf2`] ([`snomed_rf2`]) — RF2 release file parsing;
 //! - [`store`] ([`snomed_store`]) — snapshot store, history/audit queries,
 //!   and hierarchy queries;
-//! - [`ecl`] ([`snomed_ecl`]) — Expression Constraint Language (simple
-//!   constraints + basic refinements);
+//! - [`ecl`] ([`snomed_ecl`]) — Expression Constraint Language
+//!   (hierarchy/refset/set operators, refinements, concrete values,
+//!   `{{ C }}`/`{{ D }}`/`{{ M }}` filters, and history supplements);
 //! - [`fhir`] ([`snomed_fhir`]) — FHIR terminology service building blocks:
 //!   `$subsumes`, `$lookup`, `$expand`;
 //! - [`owl`] ([`snomed_owl`]) — parser for the OWL 2 functional-syntax

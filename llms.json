@@ -36,7 +36,7 @@
       "title": "Crates",
       "items": [
         { "title": "snomed", "url": "snomed/README.md", "description": "facade crate — re-exports everything, prelude, end-to-end tests" },
-        { "title": "snomed-core", "url": "snomed-core/README.md", "description": "SCTID, EffectiveTime, component structs, well-known constants (no dependencies beyond std)" },
+        { "title": "snomed-core", "url": "snomed-core/README.md", "description": "SCTID, MemberId, EffectiveTime, component structs, well-known constants (no dependencies beyond std)" },
         { "title": "snomed-rf2", "url": "snomed-rf2/README.md", "description": "file naming, streaming reader, refset member types" },
         { "title": "snomed-store", "url": "snomed-store/README.md", "description": "snapshot builder, IS-A hierarchy, subsumption, full version history" },
         { "title": "snomed-ecl", "url": "snomed-ecl/README.md", "description": "Expression Constraint Language lexer, parser, evaluator" },
@@ -55,6 +55,7 @@
         { "title": "spec/rust-api-stability.md", "url": "spec/rust-api-stability.md", "description": "which public enums are non_exhaustive, and why the ASTs are not" },
         { "title": "spec/rust-fuzz.md", "url": "spec/rust-fuzz.md", "description": "fuzz targets, the no-panic invariant, seed corpora" },
         { "title": "spec/rust-bench.md", "url": "spec/rust-bench.md", "description": "criterion benchmarks — what is measured and how" },
+        { "title": "spec/rust-coverage.md", "url": "spec/rust-coverage.md", "description": "100% exact production regions/functions/lines/branches coverage gate" },
         { "title": "spec/docs-budget-and-links/index.md", "url": "spec/docs-budget-and-links/index.md", "description": "40 KB per-document budget, link integrity" },
         { "title": "spec/licenses/index.md", "url": "spec/licenses/index.md", "description": "multi-license terms" },
         { "title": "spec/professionalization/index.md", "url": "spec/professionalization/index.md", "description": "verified plans, accurate special files, CI-backed claims, trademark notice presence" },

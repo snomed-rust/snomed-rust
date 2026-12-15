@@ -78,9 +78,13 @@ grammar becomes this same error, uniformly.
   error into a generic lex failure. OWL functional syntax doesn't have
   that problem — it's a fully bracketed, keyword-then-parens grammar, so
   an unrecognized keyword is caught the moment its token is read
-  regardless of tokenization strategy. `snomed-owl`'s lexer tokenizes the
-  whole input up front; this is a deliberate difference in approach
-  between the two crates, not an oversight or inconsistency to "fix".
+  regardless of tokenization strategy. `snomed-owl`'s lexer tokenizes
+  eagerly (`tokenize(&str) -> (Vec<Token>, Option<OwlError>)`), stopping
+  at the first lexical error so `parse()` still reports an earlier
+  `UnknownKeyword` (`spec/12` rule 3) or `MaxNestingDepthExceeded`
+  (`spec/12` rule 5) ahead of it; this is a deliberate difference in
+  approach between the two crates, not an oversight or inconsistency to
+  "fix".
 - **General concept inclusion falls out for free.** `Axiom::SubClassOf`'s
   `sub` field is typed as the general `ClassExpression`, not a plain
   concept reference — so a GCI axiom (where `sub` is itself an
