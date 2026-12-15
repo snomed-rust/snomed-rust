@@ -13,6 +13,8 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+## [0.61.0] — 2026-12-15
+
 ### Added
 - ECL accepts numeric `active` values, description `id` filters, and empty time literals for unassigned dates. RF2 dates remain mandatory.
 - `snomed_core::constants::REFSET_DESCRIPTOR` identifies the reference set descriptor.

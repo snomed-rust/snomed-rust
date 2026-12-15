@@ -93,6 +93,14 @@ from 2026-11-25 through release 0.59.0 are in
 
 ## Next up
 
+### Release 0.61.0 (2026-12-15)
+
+- [x] Updated all nine crates and release documentation for the ECL
+      and FHIR changes. The new `DescriptionFilterKind::Id` variant
+      requires a minor version bump for exhaustive matches.
+- [ ] Verify hosted CI on the release commit, sign the tag, publish the
+      nine crates in dependency order and redeploy GitHub Pages.
+
 ### Review and verification, 15 December 2026
 
 - [x] Reviewed the changes from `08227bf` through `be73f5d`. Extended the
