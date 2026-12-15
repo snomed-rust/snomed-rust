@@ -98,8 +98,16 @@ from 2026-11-25 through release 0.59.0 are in
 - [x] Updated all nine crates and release documentation for the ECL
       and FHIR changes. The new `DescriptionFilterKind::Id` variant
       requires a minor version bump for exhaustive matches.
-- [ ] Verify hosted CI on the release commit, sign the tag, publish the
-      nine crates in dependency order and redeploy GitHub Pages.
+- [x] All seven [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/49438044105)
+      passed on `84532ac`. Pushed signed tag `v0.61.0` to GitHub, GitLab
+      and Codefloe. [Redeployed Pages](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/49438096725)
+      from the matching site tree without rewriting its history.
+- [x] Published all nine crates in dependency order on 15 December.
+      The first attempt stopped before any upload succeeded. Publication
+      resumed at `snomed-core` after the credential issue was resolved.
+      All nine crates.io checksums matched the local package archives.
+- [ ] Restore the Codeberg mirror when the configured repository is
+      available again. Verify `main` and signed tag `v0.61.0` there.
 
 ### Review and verification, 15 December 2026
 
