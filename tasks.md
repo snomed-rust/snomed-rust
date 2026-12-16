@@ -99,8 +99,15 @@ from 2026-11-25 through release 0.59.0 are in
       GCI-entailed normal-form attributes (`spec/14` rule 7), stricter ECL
       dialect/acceptability-set parsing (`spec/10`), and OWL nesting-limit
       error precedence (`spec/12` rule 5).
-- [ ] Verify hosted CI on the release commit, sign and push tag `v0.62.0`,
-      redeploy GitHub Pages, and publish all nine crates in dependency order.
+- [x] All seven [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/49680982156)
+      passed on `9297030`. Pushed signed tag `v0.62.0` to GitHub, GitLab,
+      and Codefloe (Codeberg still returned repository-not-found).
+      [Redeployed Pages](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/49686991478)
+      from signed subtree commit `ceac52f` without rewriting its history.
+- [x] Published all nine crates to crates.io in dependency order (`snomed-core`
+      through `snomed`); after `snomed-core`, the remaining eight needed
+      maintainer-approved `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` to
+      clear the local 2-day `global-min-publish-age` setting.
 
 ### Post-0.61.0 review and GCI normal-form attributes, 15 December 2026
 
