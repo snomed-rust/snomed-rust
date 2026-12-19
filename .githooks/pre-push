@@ -1,0 +1,117 @@
+#!/bin/sh
+# Git pre-push hook for snomed-rust with 4-mirror stamp deduplication.
+#
+# Install with: bin/install-hooks
+#
+# Environment variables:
+#   CI_PRE_PUSH_MODE=smoke|changed|fast|full|off   (default: smoke)
+#   CI_PRE_PUSH_NO_CACHE=1                         Bypass stamp cache and force run
+#   CI_PRE_PUSH_DRY_RUN=1                          Run ci-local --list without caching
+#   CI_PRE_PUSH_STAMP_TTL=<seconds>                Stamp validity window (default: 900)
+set -eu
+
+REMOTE_NAME="${1:-}"
+REMOTE_URL="${2:-}"
+
+MODE="${CI_PRE_PUSH_MODE:-smoke}"
+case "$MODE" in
+off)
+	cat >/dev/null || true
+	exit 0
+	;;
+smoke) MODE_ARG="--smoke" ;;
+changed) MODE_ARG="--changed" ;;
+fast) MODE_ARG="--fast" ;;
+full) MODE_ARG="--full" ;;
+*)
+	echo "pre-push: invalid CI_PRE_PUSH_MODE='$MODE' (expected smoke|changed|fast|full|off)" >&2
+	exit 2
+	;;
+esac
+
+ZERO_OID="0000000000000000000000000000000000000000"
+HAS_REFS=0
+NON_DELETE=0
+REFS_LIST=""
+FIRST_REMOTE_OID=""
+
+while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
+	[ -n "${local_ref:-}" ] || continue
+	HAS_REFS=1
+	if [ "$local_oid" != "$ZERO_OID" ]; then
+		NON_DELETE=1
+		REFS_LIST="${REFS_LIST}${local_ref}=${local_oid} "
+		if [ -z "$FIRST_REMOTE_OID" ] && [ -n "${remote_oid:-}" ] && [ "$remote_oid" != "$ZERO_OID" ]; then
+			FIRST_REMOTE_OID="$remote_oid"
+		fi
+	fi
+done
+
+if [ "$HAS_REFS" -eq 1 ] && [ "$NON_DELETE" -eq 0 ]; then
+	exit 0
+fi
+
+ROOT="$(git rev-parse --show-toplevel)"
+GIT_DIR="$(git rev-parse --git-dir)"
+case "$GIT_DIR" in
+/*) ;;
+*) GIT_DIR="$ROOT/$GIT_DIR" ;;
+esac
+STAMP_FILE="$GIT_DIR/ci-local-pre-push.stamp"
+
+HEAD_OID="$(git rev-parse HEAD 2>/dev/null || printf 'no-head')"
+if [ -n "$REFS_LIST" ]; then
+	REFS_KEY="$(printf '%s\n' "$REFS_LIST" | tr ' ' '\n' | sed '/^$/d' | LC_ALL=C sort | tr '\n' ',' | sed 's/,$//')"
+else
+	REFS_KEY="$HEAD_OID"
+fi
+
+STATUS_OUT="$(git status --porcelain 2>/dev/null || true)"
+if [ -z "$STATUS_OUT" ]; then
+	TREE_SIG="clean"
+else
+	S_CK="$(printf '%s' "$STATUS_OUT" | cksum | awk '{print $1 "-" $2}')"
+	D_CK="$(git diff HEAD 2>/dev/null | cksum | awk '{print $1 "-" $2}')"
+	TREE_SIG="dirty:${S_CK}:${D_CK}"
+fi
+
+STAMP_KEY="${MODE}|${HEAD_OID}|${REFS_KEY}|${TREE_SIG}"
+
+run_ci_local() {
+	if [ "$MODE" = "changed" ] && [ -n "$FIRST_REMOTE_OID" ]; then
+		"$ROOT/bin/ci-local" --changed "$FIRST_REMOTE_OID" "$@"
+	else
+		"$ROOT/bin/ci-local" "$MODE_ARG" "$@"
+	fi
+}
+
+if [ "${CI_PRE_PUSH_DRY_RUN:-0}" = "1" ]; then
+	echo "pre-push (dry-run): remote='${REMOTE_NAME}' url='${REMOTE_URL}' mode='${MODE}' stamp='${STAMP_FILE}'"
+	run_ci_local --list
+	exit 0
+fi
+
+TTL="${CI_PRE_PUSH_STAMP_TTL:-900}"
+NOW="$(date +%s)"
+
+if [ "${CI_PRE_PUSH_NO_CACHE:-0}" != "1" ] && [ -f "$STAMP_FILE" ]; then
+	STAMP_TS="$(cut -f1 "$STAMP_FILE" 2>/dev/null || printf '0')"
+	STAMP_VAL="$(cut -f2- "$STAMP_FILE" 2>/dev/null || true)"
+	case "$STAMP_TS" in
+	'' | *[!0-9]*) STAMP_TS=0 ;;
+	esac
+	if [ "$STAMP_VAL" = "$STAMP_KEY" ] && [ $((NOW - STAMP_TS)) -le "$TTL" ]; then
+		echo "pre-push: reusing recent ci-local pass (mode=$MODE) for ${REMOTE_URL:-${REMOTE_NAME:-mirror}}"
+		exit 0
+	fi
+fi
+
+if run_ci_local; then
+	TMP_STAMP="$(mktemp "$GIT_DIR/ci-local-pre-push.stamp.XXXXXX")"
+	printf '%s\t%s\n' "$(date +%s)" "$STAMP_KEY" >"$TMP_STAMP"
+	mv "$TMP_STAMP" "$STAMP_FILE"
+else
+	rc=$?
+	rm -f "$STAMP_FILE"
+	exit "$rc"
+fi

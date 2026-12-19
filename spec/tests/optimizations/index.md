@@ -1,0 +1,55 @@
+# Local CI and test optimizations
+
+This policy defines the local verification pipeline for `snomed-rust` so routine edits, pre-push checks, and multi-mirror pushes stay fast without relaxing compiler lints, arithmetic overflow checks, test retries, or CI coverage gates.
+
+## Goals and invariants
+
+1. **Zero relaxation of normative gates.** Compiler warnings remain errors (`-D warnings`), `[profile.release]` retains `overflow-checks = true`, `.config/nextest.toml` keeps `retries = 0` across every profile (`default`, `ci`, and `smoke`), and `bin/check-docs`, `bin/check-trademarks`, and `bin/check-production-coverage` remain unmodified in strictness.
+2. **Cheap-first, fail-fast execution.** Documentation, trademark, and helper self-tests run before any Cargo invocation, and `bin/ci-local` stops at the first failure unless `--keep-going` is passed.
+3. **Zero Cargo invocations for docs-only and site-only edits.** When `bin/ci-changes` classifies every modified path as documentation or website content (`rust=false`), `bin/ci-local --changed` runs zero `cargo` commands (including `cargo metadata`).
+4. **Clean-room runner isolation by default.** Inherited `RUSTC_WRAPPER` and `CARGO_TARGET_*_RUNNER` variables (such as `kache test-runner`) are sanitized unless `CI_KEEP_CACHE=1` is set, preventing per-process test runner overhead under `cargo-nextest`.
+5. **Single execution across four push mirrors.** `.githooks/pre-push` uses a timestamped key stamp at `$(git rev-parse --git-dir)/ci-local-pre-push.stamp` so pushing `origin` across GitHub, GitLab, Codefloe, and Codeberg runs `bin/ci-local` once instead of four times.
+
+## Components
+
+- [`.config/nextest.toml`](../../../.config/nextest.toml): adds `[profile.smoke]` with `fail-fast = true`, `retries = 0`, `slow-timeout = { period = "60s", terminate-after = 10 }`, `status-level = "fail"`, and `final-status-level = "fail"`.
+- [`bin/ci-changes`](../../../bin/ci-changes): POSIX `sh` classifier (`--stdin`, `--base REF`, or working tree plus untracked files; `--format=env|human`) using `cargo metadata --no-deps --format-version=1` when workspace crates are touched to compute the transitive reverse-dependent closure across the nine workspace crates, alongside `benches/`, `fuzz/`, `docs`, `site`, `scripts`, and `ci`.
+- [`bin/ci-local`](../../../bin/ci-local): POSIX `sh` runner supporting `--smoke` (default), `--changed [BASE]`, `--fast`, `--full`, `--list`, `--keep-going`, `CARGO_NEXTEST=0`, and `CI_KEEP_CACHE=1`.
+- [`bin/test-ci-local`](../../../bin/test-ci-local): POSIX `sh` test suite covering `bin/ci-changes` fan-out (leaf crates, mid-tier crates, `snomed-core`, docs, and site), `bin/ci-local --list`, docs-only zero-Cargo skipping, clean-room runner sanitization, and isolated four-mirror `.githooks/pre-push` stamp deduplication.
+- [`.githooks/pre-push`](../../../.githooks/pre-push) and [`bin/install-hooks`](../../../bin/install-hooks): hook installation (`core.hooksPath .githooks`) and stamp deduplication controlled by `CI_PRE_PUSH_MODE=smoke|changed|fast|full|off`, `CI_PRE_PUSH_NO_CACHE=1`, and `CI_PRE_PUSH_DRY_RUN=1`.
+- [`Makefile`](../../../Makefile): `.PHONY` targets `smoke`, `test-changed`, `ci-fast`, `test-ci-local`, and `install-hooks`.
+
+## Measured before and after timings
+
+Measured on macOS (`aarch64-apple-darwin`), Rust `1.100.1`, `cargo-nextest 0.9.149`, using `/usr/bin/time -p`:
+
+| Command / scenario | Environment | `real` (s) | `user` (s) | `sys` (s) | Notes |
+| --- | --- | ---: | ---: | ---: | --- |
+| `cargo clippy --all-targets -- -D warnings` | Inherited (`kache` wrapper) | 19.85 | 2.89 | 0.56 | Baseline before optimization |
+| `cargo test --all` | Inherited (`kache` + `kache test-runner`) | 2.48 | 1.35 | 1.02 | Warm `target/` |
+| `cargo nextest run --workspace` | Inherited (`kache test-runner`) | 908.59 | 14.87 | 13.02 | 719 tests wrapped per process |
+| `cargo clippy --all-targets -- -D warnings` | Clean-room, cold `CARGO_TARGET_DIR` | 4.61 | 0.96 | 0.48 | Wrappers unset |
+| `cargo test --all` | Clean-room, cold `CARGO_TARGET_DIR` | 8.27 | 27.12 | 4.53 | Wrappers unset |
+| `cargo nextest run --workspace --profile ci` | Clean-room, warm `target/` | 1.14 | 4.72 | 3.21 | 719 passed, 1 skipped |
+| `bin/ci-local --smoke` | Clean-room (default) | 3.20 | 3.68 | 2.84 | Docs, trademarks, 44 self-tests, fmt, clippy, 645 lib tests |
+| `bin/ci-local --fast` | Clean-room | 9.23 | 9.14 | 4.04 | Smoke + 719 nextest ci + doctests + 7 benchmark smoke binaries |
+
+Removing per-test `kache test-runner` wrapping reduced `cargo-nextest` wall time from `908.59s` to `1.14s` (`~797x` faster), and `bin/ci-local --smoke` completes the full fast-feedback loop in `3.20s` (or `0` Cargo invocations on docs-only and site-only changes under `--changed`).
+
+## Deferred CI matrix
+
+Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heavy sanitizer work for fast iteration; the remaining checks are covered by `--fast`, `--full`, or GitHub Actions CI ([`.github/workflows/ci.yml`](../../../.github/workflows/ci.yml)):
+
+| Check | `--smoke` | `--changed` | `--fast` | `--full` | GitHub Actions CI |
+| --- | --- | --- | --- | --- | --- |
+| `bin/check-docs` and `bin/check-trademarks` | Yes | When docs/site/scripts/CI/Rust touched | Yes | Yes | `docs`, `trademarks` jobs |
+| `bin/test-ci-local` | Yes | When scripts or CI touched | Yes | Yes | Local helper suite |
+| `cargo fmt --all -- --check` | Yes | When `rust=true` | Yes | Yes | `test` job |
+| `cargo clippy --all-targets -- -D warnings` | Workspace | Closure (`-p ...` or `--workspace`) | Closure / workspace | Closure / workspace | `test` job |
+| Unit tests (`--lib`) | `nextest --profile smoke` | Closure (`nextest --profile smoke`) | Covered by `--profile ci` | Covered by `--profile ci` | `test` job (`cargo test --all`) |
+| Integration tests and doctests | Deferred | Deferred | `nextest --profile ci` + `cargo test --doc` | `nextest --profile ci` + `cargo test --doc` | `test` job (`cargo test --all`) |
+| Criterion benchmark smoke (`benches/`) | Deferred | When `benches=true` | Yes | Yes | `bench` job |
+| Website check / build (`snomed-rust.github.io/`) | Deferred | Check when `site=true` (under `--fast`) | When `site=true` | Check and build | Site deploy workflow |
+| MSRV N-2 / N-1 (`bin/make-ci-minimum-supported-rust-version`) | Deferred | Deferred | Deferred | Yes | `msrv` job (`1.98`) |
+| Nightly libFuzzer build and smoke (`fuzz/`) | Deferred | Deferred | Deferred | Fmt, clippy, build | `fuzz` job (with 20s runs) |
+| Line / exact production coverage (`cargo-llvm-cov`) | Deferred | Deferred | Deferred | 95% line floor | `coverage` job (100% exact) |

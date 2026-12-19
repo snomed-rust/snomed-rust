@@ -59,7 +59,8 @@
         { "title": "spec/docs-budget-and-links/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/docs-budget-and-links/index.md", "description": "40 KB per-document budget, link integrity" },
         { "title": "spec/licenses/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/licenses/index.md", "description": "multi-license terms" },
         { "title": "spec/professionalization/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/professionalization/index.md", "description": "verified plans, accurate special files, CI-backed claims, trademark notice presence" },
-        { "title": "spec/llms-json-and-llms-txt/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/llms-json-and-llms-txt/index.md", "description": "this file and llms.txt — purpose, size budget, and link-target rule" }
+        { "title": "spec/llms-json-and-llms-txt/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/llms-json-and-llms-txt/index.md", "description": "this file and llms.txt — purpose, size budget, and link-target rule" },
+        { "title": "spec/tests/optimizations/index.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/tests/optimizations/index.md", "description": "local CI and test optimizations, crate-closure scoping, and 4-mirror push deduplication" }
       ]
     },
     {

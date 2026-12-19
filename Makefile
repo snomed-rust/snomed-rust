@@ -11,7 +11,7 @@
 PAGES_REMOTE := pages
 PAGES_PREFIX := snomed-rust.github.io
 
-.PHONY: publish github-pages ci-minimum-supported-rust-version test-benchmarks test-coverage
+.PHONY: publish github-pages ci-minimum-supported-rust-version test-benchmarks test-coverage smoke test-changed ci-fast test-ci-local install-hooks
 
 publish:
 	@git diff --quiet --ignore-submodules HEAD -- $(PAGES_PREFIX) \
@@ -43,3 +43,23 @@ test-benchmarks:
 # cargo-llvm-cov line coverage with a 95% floor; see spec/rust-coverage.md.
 test-coverage:
 	bin/test-coverage
+
+# Fast local smoke checks (cheap-first, fail-fast); see spec/tests/optimizations/index.md.
+smoke:
+	bin/ci-local --smoke
+
+# Scoped local checks for working-tree and untracked changes.
+test-changed:
+	bin/ci-local --changed
+
+# Full workspace integration tests, doctests, and benchmark smoke checks.
+ci-fast:
+	bin/ci-local --fast
+
+# Self-tests for local CI helpers and pre-push hook deduplication.
+test-ci-local:
+	bin/test-ci-local
+
+# Install repository git hooks (.githooks/).
+install-hooks:
+	bin/install-hooks

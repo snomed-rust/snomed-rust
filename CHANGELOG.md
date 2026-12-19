@@ -13,6 +13,17 @@ together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
 
 ## [Unreleased]
 
+### Added
+- `.config/nextest.toml`: added `[profile.smoke]` (`fail-fast = true`, `retries = 0`, `slow-timeout = { period = "60s", terminate-after = 10 }`, `status-level = "fail"`, `final-status-level = "fail"`), keeping `retries = 0` in `[profile.default]` and `[profile.ci]`.
+- `bin/ci-changes`: classifies changed files (`--stdin`, `--base REF`, or working tree and untracked files; `--format=env|human`) and computes the reverse-dependent workspace crate closure via `cargo metadata --no-deps --format-version=1`, skipping Cargo completely when only docs or website files change.
+- `bin/ci-local`: cheap-first, fail-fast local CI runner (`--smoke`, `--changed [BASE]`, `--fast`, `--full`, `--list`, `--keep-going`, `CARGO_NEXTEST=0`, and clean-room `kache`/runner sanitization unless `CI_KEEP_CACHE=1`).
+- `bin/test-ci-local`: test suite for `bin/ci-changes`, `bin/ci-local --list`, docs-only zero-Cargo skipping, clean-room runner sanitization, and isolated four-mirror `.githooks/pre-push` stamp deduplication.
+- `.githooks/pre-push` and `bin/install-hooks`: installs repository git hooks and deduplicates four-mirror pushes via `$(git rev-parse --git-dir)/ci-local-pre-push.stamp` (`CI_PRE_PUSH_MODE`, `CI_PRE_PUSH_NO_CACHE=1`, and `CI_PRE_PUSH_DRY_RUN=1`).
+- `Makefile`: added `.PHONY` targets `smoke`, `test-changed`, `ci-fast`, `test-ci-local`, and `install-hooks`.
+- `spec/tests/optimizations/index.md` (and `README.md` symlink): specification, measured timings, and deferred CI matrix, linked from `spec/README.md`, `llms.txt`, `llms.json`, `snomed-rust.github.io/static/llms.txt`, `snomed-rust.github.io/static/llms.json`, and `AGENTS.md`.
+
+Not verified locally: full GitHub Actions Linux CI workflows (`ubuntu-latest`), `bin/ci-local --full` (100% exact `cargo-llvm-cov` branch coverage gate, nightly `fuzz/` build/smoke runs, and MSRV `1.98`/`1.99` full workspace checks).
+
 ## [0.62.0] — 2026-12-15
 
 **Behavior changes.** `necessary_normal_form` now emits modeled attributes entailed by general concept inclusions (`spec/14` rule 7), and ECL `dialect` / `dialectId` / `acceptabilitySet` filters reject adjacent entries with no separator as well as mixed token-and-concept acceptability sets.

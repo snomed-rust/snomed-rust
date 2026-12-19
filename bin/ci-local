@@ -1,0 +1,278 @@
+#!/bin/sh
+# Local CI runner for snomed-rust (POSIX sh, cheap-first, fail-fast by default).
+#
+# Modes:
+#   --smoke          Default. Docs, trademarks, helper tests, fmt, clippy, lib tests.
+#   --changed [BASE] Scope checks via bin/ci-changes (0 Cargo runs for docs/site-only).
+#   --fast           Smoke + full workspace integration tests, doctests, and benches.
+#   --full           Fast + MSRV (N-2/N-1), fuzz fmt/clippy/build, coverage, site build.
+#
+# Options:
+#   --base REF       Git ref for --changed (alternative to --changed REF).
+#   --list           Print planned commands without executing them.
+#   --keep-going     Continue running steps after a failure and report all failures.
+#   -h, --help       Show this help.
+#
+# Environment overrides:
+#   CARGO_NEXTEST=0  Force `cargo test` instead of `cargo nextest run`.
+#   CI_KEEP_CACHE=1  Preserve RUSTC_WRAPPER / CARGO_TARGET_*_RUNNER / kache / sccache.
+set -eu
+
+usage() {
+	sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+MODE="smoke"
+CHANGED=0
+BASE_REF=""
+LIST_ONLY=0
+KEEP_GOING=0
+
+while [ "$#" -gt 0 ]; do
+	case "$1" in
+	--smoke)
+		MODE="smoke"
+		shift
+		;;
+	--fast)
+		MODE="fast"
+		shift
+		;;
+	--full)
+		MODE="full"
+		shift
+		;;
+	--changed)
+		CHANGED=1
+		shift
+		if [ "$#" -gt 0 ]; then
+			case "$1" in
+			-*) ;;
+			*)
+				BASE_REF="$1"
+				shift
+				;;
+			esac
+		fi
+		;;
+	--changed=*)
+		CHANGED=1
+		BASE_REF="${1#--changed=}"
+		[ -n "$BASE_REF" ] || { echo "ci-local: --changed= requires a ref" >&2; exit 2; }
+		shift
+		;;
+	--base)
+		[ "$#" -ge 2 ] || { echo "ci-local: --base requires a ref" >&2; exit 2; }
+		CHANGED=1
+		BASE_REF="$2"
+		shift 2
+		;;
+	--base=*)
+		CHANGED=1
+		BASE_REF="${1#--base=}"
+		[ -n "$BASE_REF" ] || { echo "ci-local: --base= requires a ref" >&2; exit 2; }
+		shift
+		;;
+	--list)
+		LIST_ONLY=1
+		shift
+		;;
+	--keep-going)
+		KEEP_GOING=1
+		shift
+		;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	*)
+		echo "ci-local: unknown option: $1" >&2
+		usage >&2
+		exit 2
+		;;
+	esac
+done
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/.." && pwd))"
+cd "$ROOT"
+
+# Clean-room cache/wrapper sanitization unless CI_KEEP_CACHE=1.
+# Global CARGO_TARGET_*_RUNNER wrappers (such as kache test-runner) wrap every
+# per-test process under cargo-nextest and can add ~15 minutes of wall time.
+if [ "${CI_KEEP_CACHE:-0}" != "1" ]; then
+	unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER \
+		CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER \
+		CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER \
+		CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER \
+		CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER \
+		CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER
+	for var in $(env | sed -n \
+		-e 's/^\(CARGO_TARGET_[^=]*_RUNNER\)=.*/\1/p' \
+		-e 's/^\(KACHE_[^=]*\)=.*/\1/p' \
+		-e 's/^\(SCCACHE_[^=]*\)=.*/\1/p'); do
+		unset "$var"
+	done
+fi
+
+USE_NEXTEST=0
+if [ "${CARGO_NEXTEST:-1}" != "0" ] && command -v cargo-nextest >/dev/null 2>&1; then
+	USE_NEXTEST=1
+fi
+
+rust=true
+crates=all
+crate_names=""
+benches=true
+fuzz=true
+docs=true
+site=true
+scripts=true
+ci=true
+changed_count=0
+
+if [ "$CHANGED" -eq 1 ]; then
+	if [ -n "$BASE_REF" ]; then
+		eval "$("$ROOT/bin/ci-changes" --base "$BASE_REF" --format=env)"
+	else
+		eval "$("$ROOT/bin/ci-changes" --format=env)"
+	fi
+fi
+
+echo "==> ci-local (mode=$MODE, changed=$CHANGED, cache=$([ "${CI_KEEP_CACHE:-0}" = "1" ] && printf kept || printf clean-room), runner=$([ "$USE_NEXTEST" -eq 1 ] && printf nextest || printf cargo-test))"
+if [ "$CHANGED" -eq 1 ]; then
+	echo "    changes: count=$changed_count rust=$rust crates='${crates:-none}' benches=$benches fuzz=$fuzz docs=$docs site=$site scripts=$scripts ci=$ci"
+	if [ "$changed_count" -eq 0 ]; then
+		echo "ci-local: no changed files detected; nothing to run."
+		exit 0
+	fi
+fi
+
+FAILURES=""
+STEP_NUM=0
+
+run_step() {
+	label="$1"
+	shift
+	STEP_NUM=$((STEP_NUM + 1))
+	if [ "$LIST_ONLY" -eq 1 ]; then
+		printf '  [%d] %s: %s\n' "$STEP_NUM" "$label" "$*"
+		return 0
+	fi
+	printf '%s\n' "--> [$STEP_NUM] $label"
+	if "$@"; then
+		return 0
+	else
+		rc=$?
+		echo "FAIL [$STEP_NUM] $label (exit $rc)" >&2
+		FAILURES="${FAILURES}  - [$STEP_NUM] $label (exit $rc)\n"
+		if [ "$KEEP_GOING" -eq 0 ]; then
+			exit "$rc"
+		fi
+		return 0
+	fi
+}
+
+run_in_dir() {
+	dir="$1"
+	shift
+	(cd "$dir" && "$@")
+}
+
+# 1. Cheap repo-wide doc and trademark checks.
+if [ "$CHANGED" -eq 0 ] || [ "$docs" = "true" ] || [ "$site" = "true" ] || [ "$ci" = "true" ] || [ "$scripts" = "true" ] || [ "$rust" = "true" ]; then
+	run_step "check-docs" "$ROOT/bin/check-docs"
+	run_step "check-trademarks" "$ROOT/bin/check-trademarks"
+fi
+
+# 2. CI helper tests.
+if [ "${CI_LOCAL_SKIP_SELF_TEST:-0}" != "1" ]; then
+	if [ "$CHANGED" -eq 0 ] || [ "$scripts" = "true" ] || [ "$ci" = "true" ]; then
+		run_step "test-ci-local" env CI_LOCAL_SKIP_SELF_TEST=1 "$ROOT/bin/test-ci-local"
+	fi
+fi
+
+# 3. Rust workspace checks (skipped completely when rust=false).
+if [ "$rust" = "true" ]; then
+	if [ "$crates" = "all" ]; then
+		SCOPE_ARGS="--workspace"
+	else
+		SCOPE_ARGS="$crates"
+	fi
+
+	run_step "cargo fmt check" cargo fmt --all -- --check
+	# shellcheck disable=SC2086
+	run_step "cargo clippy ($crates)" cargo clippy $SCOPE_ARGS --all-targets -- -D warnings
+
+	if [ "$MODE" = "smoke" ]; then
+		if [ "$USE_NEXTEST" -eq 1 ]; then
+			# shellcheck disable=SC2086
+			run_step "cargo nextest smoke --lib ($crates)" cargo nextest run --profile smoke --lib $SCOPE_ARGS
+		else
+			# shellcheck disable=SC2086
+			run_step "cargo test --lib ($crates)" cargo test --lib $SCOPE_ARGS
+		fi
+	else
+		if [ "$USE_NEXTEST" -eq 1 ]; then
+			# shellcheck disable=SC2086
+			run_step "cargo nextest ci ($crates)" cargo nextest run --profile ci $SCOPE_ARGS
+			# shellcheck disable=SC2086
+			run_step "cargo test --doc ($crates)" cargo test --doc $SCOPE_ARGS
+		else
+			# shellcheck disable=SC2086
+			run_step "cargo test ($crates)" cargo test $SCOPE_ARGS
+		fi
+	fi
+fi
+
+# 4. Benchmarks (smoke+changed when benches changed, or fast/full).
+if { [ "$MODE" = "smoke" ] && [ "$CHANGED" -eq 1 ] && [ "$benches" = "true" ]; } ||
+	{ [ "$MODE" != "smoke" ] && { [ "$CHANGED" -eq 0 ] || [ "$benches" = "true" ]; }; }; then
+	run_step "benches fmt check" cargo fmt --all --manifest-path "$ROOT/benches/Cargo.toml" -- --check
+	run_step "benches clippy" cargo clippy --all-targets --manifest-path "$ROOT/benches/Cargo.toml" -- -D warnings
+	run_step "benches smoke test" "$ROOT/bin/test-benchmarks" -- --test
+fi
+
+# 5. Website check/build.
+if [ "$MODE" = "fast" ] && [ "$CHANGED" -eq 1 ] && [ "$site" = "true" ]; then
+	if command -v pnpm >/dev/null 2>&1 && [ -d "$ROOT/snomed-rust.github.io/node_modules" ]; then
+		run_step "site svelte-check" pnpm --dir "$ROOT/snomed-rust.github.io" run check
+	fi
+fi
+
+# 6. Full-only gates (MSRV, fuzz, coverage, site build).
+if [ "$MODE" = "full" ]; then
+	if [ "$rust" = "true" ]; then
+		run_step "MSRV N-2 / N-1" "$ROOT/bin/make-ci-minimum-supported-rust-version"
+	fi
+	if [ "$CHANGED" -eq 0 ] || [ "$fuzz" = "true" ]; then
+		if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
+			run_step "fuzz fmt check" run_in_dir "$ROOT/fuzz" cargo +nightly fmt --all -- --check
+			run_step "fuzz clippy" run_in_dir "$ROOT/fuzz" cargo +nightly clippy --all-targets -- -D warnings
+			if command -v cargo-fuzz >/dev/null 2>&1; then
+				run_step "fuzz build" run_in_dir "$ROOT/fuzz" cargo +nightly fuzz build
+			fi
+		else
+			echo "SKIP: nightly toolchain not installed for fuzz checks" >&2
+		fi
+	fi
+	if [ "$rust" = "true" ] && command -v cargo-llvm-cov >/dev/null 2>&1; then
+		run_step "coverage floor" "$ROOT/bin/test-coverage"
+	fi
+	if [ "$CHANGED" -eq 0 ] || [ "$site" = "true" ]; then
+		if command -v pnpm >/dev/null 2>&1 && [ -d "$ROOT/snomed-rust.github.io/node_modules" ]; then
+			run_step "site svelte-check" pnpm --dir "$ROOT/snomed-rust.github.io" run check
+			run_step "site build" pnpm --dir "$ROOT/snomed-rust.github.io" run build
+		fi
+	fi
+fi
+
+if [ -n "$FAILURES" ]; then
+	printf '\nci-local failed steps:\n%b' "$FAILURES" >&2
+	exit 1
+fi
+
+if [ "$LIST_ONLY" -eq 1 ]; then
+	echo "ci-local --list complete ($STEP_NUM planned step(s))."
+else
+	echo "ci-local ($MODE) passed ($STEP_NUM step(s))."
+fi

@@ -94,6 +94,11 @@ crates and their `prelude` — so it needs none either.
 ## Quick commands
 
 ```sh
+bin/ci-local --smoke          # default fast gate: docs, trademarks, helper tests, fmt, clippy, lib tests
+bin/ci-local --changed        # scoped checks via bin/ci-changes (0 Cargo runs on docs/site-only edits)
+bin/ci-local --fast           # smoke + integration tests + doctests + benchmark smoke checks
+bin/install-hooks             # point git core.hooksPath at .githooks/ (4-mirror pre-push deduplication)
+make smoke                    # alias for bin/ci-local --smoke (also test-changed, ci-fast, test-ci-local, install-hooks)
 cargo test                    # all crates + integration + doctests
 cargo clippy --all-targets    # must be warning-free
 cargo fmt                     # before finishing
@@ -105,6 +110,8 @@ make test-benchmarks          # criterion, measured
 cd fuzz && cargo +nightly fuzz run <target> corpus/<target> seeds/<target>
 cargo bench --manifest-path benches/Cargo.toml -- --test   # smoke run
 ```
+
+See `spec/tests/optimizations/index.md` for local CI modes, clean-room runner sanitization (`CI_KEEP_CACHE=1`), `CARGO_NEXTEST=0`, and `.githooks/pre-push` overrides (`CI_PRE_PUSH_MODE`, `CI_PRE_PUSH_NO_CACHE`, `CI_PRE_PUSH_DRY_RUN`).
 
 Changing a parser or an algorithm? Check `fuzz/fuzz_targets/` for the
 properties a target already asserts about it, and add the new one there

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Configure git to use .githooks/ for repository hooks.
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/.." && pwd))"
+cd "$ROOT"
+
+if [ ! -d "$ROOT/.githooks" ]; then
+	echo "install-hooks: missing $ROOT/.githooks directory" >&2
+	exit 1
+fi
+
+for hook in "$ROOT/.githooks"/*; do
+	[ -f "$hook" ] || continue
+	chmod +x "$hook"
+done
+
+git config core.hooksPath .githooks
+echo "Installed repository git hooks: core.hooksPath=$(git config --get core.hooksPath)"

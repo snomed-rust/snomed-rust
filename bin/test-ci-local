@@ -1,0 +1,269 @@
+#!/bin/sh
+# Tests for bin/ci-changes, bin/ci-local, bin/install-hooks, and .githooks/pre-push.
+set -eu
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+PASS=0
+FAIL=0
+
+assert_eq() {
+	label="$1"
+	got="$2"
+	expected="$3"
+	if [ "$got" = "$expected" ]; then
+		PASS=$((PASS + 1))
+	else
+		echo "FAIL [$label]: got '$got', expected '$expected'" >&2
+		FAIL=$((FAIL + 1))
+	fi
+}
+
+assert_contains() {
+	label="$1"
+	haystack="$2"
+	needle="$3"
+	if printf '%s\n' "$haystack" | grep -Fq -- "$needle"; then
+		PASS=$((PASS + 1))
+	else
+		echo "FAIL [$label]: expected output to contain '$needle'" >&2
+		printf '%s\n' '--- output ---' "$haystack" '--------------' >&2
+		FAIL=$((FAIL + 1))
+	fi
+}
+
+assert_not_contains() {
+	label="$1"
+	haystack="$2"
+	needle="$3"
+	if printf '%s\n' "$haystack" | grep -Fq -- "$needle"; then
+		echo "FAIL [$label]: did not expect output to contain '$needle'" >&2
+		printf '%s\n' '--- output ---' "$haystack" '--------------' >&2
+		FAIL=$((FAIL + 1))
+	else
+		PASS=$((PASS + 1))
+	fi
+}
+
+# 1. Leaf crate fan-out (snomed-cli)
+eval "$(printf 'snomed-cli/src/main.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "leaf-cli rust" "$rust" "true"
+assert_eq "leaf-cli crates" "$crates" "-p snomed-cli"
+assert_eq "leaf-cli docs" "$docs" "false"
+
+# 2. Leaf facade crate (snomed)
+eval "$(printf 'snomed/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "leaf-snomed rust" "$rust" "true"
+assert_eq "leaf-snomed crates" "$crates" "-p snomed"
+
+# 3. Mid-tier crate closure (snomed-fhir -> snomed + snomed-fhir)
+eval "$(printf 'snomed-fhir/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "mid-fhir rust" "$rust" "true"
+assert_eq "mid-fhir crates" "$crates" "-p snomed -p snomed-fhir"
+
+# 4. Core crate fan-out (snomed-core -> all 9 crates)
+eval "$(printf 'snomed-core/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "core rust" "$rust" "true"
+assert_eq "core crates" "$crates" "all"
+
+# 5. Docs-only (including crate README.md) -> rust=false
+eval "$(printf 'README.md\nspec/README.md\nsnomed-cli/README.md\nllms.txt\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "docs-only rust" "$rust" "false"
+assert_eq "docs-only crates" "$crates" ""
+assert_eq "docs-only docs" "$docs" "true"
+
+# 6. Site-only -> rust=false, site=true
+eval "$(printf 'snomed-rust.github.io/src/routes/+page.svelte\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "site-only rust" "$rust" "false"
+assert_eq "site-only site" "$site" "true"
+assert_eq "site-only crates" "$crates" ""
+
+# 7. Benches, fuzz, scripts, ci classification
+eval "$(printf 'benches/benches/sctid.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "benches-only benches" "$benches" "true"
+assert_eq "benches-only rust" "$rust" "false"
+
+eval "$(printf 'fuzz/fuzz_targets/owl_parse.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "fuzz-only fuzz" "$fuzz" "true"
+assert_eq "fuzz-only rust" "$rust" "false"
+
+eval "$(printf 'bin/ci-local\nMakefile\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "scripts-only scripts" "$scripts" "true"
+assert_eq "scripts-only rust" "$rust" "false"
+
+eval "$(printf '.github/workflows/ci.yml\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "ci-only ci" "$ci" "true"
+assert_eq "ci-only rust" "$rust" "false"
+
+# 8. bin/ci-local --list modes
+LIST_DEFAULT="$("$ROOT/bin/ci-local" --list)"
+assert_contains "list-default cache" "$LIST_DEFAULT" "cache=clean-room"
+assert_contains "list-default check-docs" "$LIST_DEFAULT" "check-docs"
+assert_contains "list-default clippy" "$LIST_DEFAULT" "cargo clippy"
+
+LIST_NO_NEXTEST="$(CARGO_NEXTEST=0 "$ROOT/bin/ci-local" --list)"
+assert_contains "list-no-nextest runner" "$LIST_NO_NEXTEST" "runner=cargo-test"
+assert_contains "list-no-nextest cargo test" "$LIST_NO_NEXTEST" "cargo test --lib --workspace"
+
+LIST_KEEP_CACHE="$(CI_KEEP_CACHE=1 "$ROOT/bin/ci-local" --list)"
+assert_contains "list-keep-cache" "$LIST_KEEP_CACHE" "cache=kept"
+
+# 9. Isolated temp repo tests: docs-only zero-Cargo skip + 4-mirror pre-push stamp deduplication
+TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/test-ci-local.XXXXXX")"
+cleanup() {
+	rm -rf "$TMP_BASE"
+}
+trap cleanup EXIT INT TERM
+
+# 9a. Docs-only zero-Cargo skip test
+DOCS_REPO="$TMP_BASE/docs-repo"
+SHIM_BIN="$TMP_BASE/shim-bin"
+mkdir -p "$DOCS_REPO/bin" "$SHIM_BIN"
+cp "$ROOT/bin/ci-local" "$ROOT/bin/ci-changes" "$ROOT/bin/check-docs" "$ROOT/bin/check-trademarks" "$DOCS_REPO/bin/"
+chmod +x "$DOCS_REPO/bin/"*
+cat >"$SHIM_BIN/cargo" <<'EOF'
+#!/bin/sh
+echo "UNEXPECTED CARGO INVOCATION: $*" >&2
+exit 99
+EOF
+chmod +x "$SHIM_BIN/cargo"
+
+(
+	cd "$DOCS_REPO"
+	git init -q -b main
+	git config user.name "CI Test"
+	git config user.email "ci-test@example.invalid"
+	printf '# Temp Repo\n' >README.md
+	printf '[workspace]\nmembers = []\n' >Cargo.toml
+	git add README.md Cargo.toml bin
+	git commit -q -m "init"
+	printf '\nUpdated docs.\n' >>README.md
+	OUT="$(PATH="$SHIM_BIN:$PATH" "$DOCS_REPO/bin/ci-local" --changed)"
+	printf '%s\n' "$OUT"
+) >"$TMP_BASE/docs-run.log" 2>&1 || {
+	cat "$TMP_BASE/docs-run.log" >&2
+	exit 1
+}
+assert_contains "docs-zero-cargo rust=false" "$(cat "$TMP_BASE/docs-run.log")" "rust=false"
+assert_not_contains "docs-zero-cargo no cargo" "$(cat "$TMP_BASE/docs-run.log")" "UNEXPECTED CARGO INVOCATION"
+
+# 9aa. Clean-room sanitization strips kache/wrapper env vars unless CI_KEEP_CACHE=1
+ENV_REPO="$TMP_BASE/env-repo"
+ENV_SHIM="$TMP_BASE/env-shim"
+mkdir -p "$ENV_REPO/bin" "$ENV_SHIM"
+cp "$ROOT/bin/ci-local" "$ROOT/bin/ci-changes" "$ROOT/bin/check-docs" "$ROOT/bin/check-trademarks" "$ENV_REPO/bin/"
+cat >"$ENV_SHIM/cargo" <<'EOF'
+#!/bin/sh
+echo "WRAPPER=${RUSTC_WRAPPER:-unset}"
+echo "RUNNER=${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER:-unset}"
+echo "KACHE=${KACHE_ENDPOINT:-unset}"
+exit 0
+EOF
+chmod +x "$ENV_SHIM/cargo" "$ENV_REPO/bin/"*
+(
+	cd "$ENV_REPO"
+	git init -q -b main
+	git config user.name "CI Test"
+	git config user.email "ci-test@example.invalid"
+	printf '[workspace]\nmembers = []\n' >Cargo.toml
+	printf '# Env Test\n' >README.md
+	git add Cargo.toml README.md bin
+	git commit -q -m "init"
+	RUSTC_WRAPPER=kache \
+	CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="kache test-runner" \
+	KACHE_ENDPOINT="http://127.0.0.1:9999" \
+	CARGO_NEXTEST=0 \
+	CI_LOCAL_SKIP_SELF_TEST=1 \
+	PATH="$ENV_SHIM:$PATH" \
+		"$ENV_REPO/bin/ci-local" --smoke
+) >"$TMP_BASE/env-clean.log" 2>&1
+assert_contains "clean-room unsets RUSTC_WRAPPER" "$(cat "$TMP_BASE/env-clean.log")" "WRAPPER=unset"
+assert_contains "clean-room unsets RUNNER" "$(cat "$TMP_BASE/env-clean.log")" "RUNNER=unset"
+assert_contains "clean-room unsets KACHE_*" "$(cat "$TMP_BASE/env-clean.log")" "KACHE=unset"
+
+# 9b. 4-mirror .githooks/pre-push stamp deduplication test
+for i in 1 2 3 4; do
+	git init -q --bare -b main "$TMP_BASE/mirror${i}.git"
+done
+
+WORK_REPO="$TMP_BASE/work"
+mkdir -p "$WORK_REPO/bin" "$WORK_REPO/.githooks"
+cp "$ROOT/.githooks/pre-push" "$WORK_REPO/.githooks/pre-push"
+cp "$ROOT/bin/install-hooks" "$WORK_REPO/bin/install-hooks"
+chmod +x "$WORK_REPO/.githooks/pre-push" "$WORK_REPO/bin/install-hooks"
+
+CALL_LOG="$TMP_BASE/ci-local-calls.log"
+: >"$CALL_LOG"
+cat >"$WORK_REPO/bin/ci-local" <<EOF
+#!/bin/sh
+printf '%s\n' "\$*" >>"$CALL_LOG"
+exit 0
+EOF
+chmod +x "$WORK_REPO/bin/ci-local"
+
+(
+	cd "$WORK_REPO"
+	git init -q -b main
+	git config user.name "CI Test"
+	git config user.email "ci-test@example.invalid"
+	"$WORK_REPO/bin/install-hooks" >/dev/null
+	git remote add origin "$TMP_BASE/mirror1.git"
+	git remote set-url --add --push origin "$TMP_BASE/mirror1.git"
+	git remote set-url --add --push origin "$TMP_BASE/mirror2.git"
+	git remote set-url --add --push origin "$TMP_BASE/mirror3.git"
+	git remote set-url --add --push origin "$TMP_BASE/mirror4.git"
+	printf 'hello\n' >README.md
+	git add README.md .githooks/pre-push bin/install-hooks bin/ci-local
+	git commit -q -m "initial commit"
+	git push -q origin main
+)
+
+CALL_COUNT="$(wc -l <"$CALL_LOG" | tr -d ' ')"
+assert_eq "4-mirror push invokes ci-local once" "$CALL_COUNT" "1"
+
+HEAD_SHA="$(git -C "$WORK_REPO" rev-parse HEAD)"
+for i in 1 2 3 4; do
+	MIRROR_SHA="$(git --git-dir="$TMP_BASE/mirror${i}.git" rev-parse refs/heads/main)"
+	assert_eq "mirror${i} received HEAD" "$MIRROR_SHA" "$HEAD_SHA"
+done
+
+STAMP_PATH="$(git -C "$WORK_REPO" rev-parse --git-dir)/ci-local-pre-push.stamp"
+[ -f "$WORK_REPO/$STAMP_PATH" ] && STAMP_EXISTS="true" || STAMP_EXISTS="false"
+assert_eq "stamp file created" "$STAMP_EXISTS" "true"
+
+# Test CI_PRE_PUSH_NO_CACHE=1 bypasses stamp
+(
+	cd "$WORK_REPO"
+	printf 'refs/heads/main %s refs/heads/main %s\n' "$HEAD_SHA" "$HEAD_SHA" |
+		CI_PRE_PUSH_NO_CACHE=1 "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror2.git" >/dev/null
+)
+CALL_COUNT_2="$(wc -l <"$CALL_LOG" | tr -d ' ')"
+assert_eq "CI_PRE_PUSH_NO_CACHE=1 forces run" "$CALL_COUNT_2" "2"
+
+# Test CI_PRE_PUSH_DRY_RUN=1 passes --list and does not write stamp
+rm -f "$WORK_REPO/$STAMP_PATH"
+(
+	cd "$WORK_REPO"
+	printf 'refs/heads/main %s refs/heads/main %s\n' "$HEAD_SHA" "$HEAD_SHA" |
+		CI_PRE_PUSH_DRY_RUN=1 "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror1.git" >/dev/null
+)
+assert_eq "dry-run last call had --list" "$(tail -n 1 "$CALL_LOG")" "--smoke --list"
+[ ! -f "$WORK_REPO/$STAMP_PATH" ] && NO_STAMP_ON_DRY="true" || NO_STAMP_ON_DRY="false"
+assert_eq "dry-run does not create stamp" "$NO_STAMP_ON_DRY" "true"
+
+# Test CI_PRE_PUSH_MODE=off skips invocation
+(
+	cd "$WORK_REPO"
+	printf 'refs/heads/main %s refs/heads/main %s\n' "$HEAD_SHA" "$HEAD_SHA" |
+		CI_PRE_PUSH_MODE=off "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror1.git" >/dev/null
+)
+CALL_COUNT_3="$(wc -l <"$CALL_LOG" | tr -d ' ')"
+assert_eq "CI_PRE_PUSH_MODE=off skips ci-local" "$CALL_COUNT_3" "3"
+
+if [ "$FAIL" -ne 0 ]; then
+	echo "test-ci-local: $PASS passed, $FAIL failed." >&2
+	exit 1
+fi
+
+echo "test-ci-local passed: $PASS assertions."
