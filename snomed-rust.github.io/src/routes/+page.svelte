@@ -17,6 +17,7 @@
 	} from '@lilydesignsystem/svelte-headless';
 	import { page } from '$app/state';
 	import { crates } from '#lib/crates.js';
+	import { faqs, schemaJsonLdScript } from '#lib/schema.js';
 
 	const quickStart = `use snomed::prelude::*;
 
@@ -42,6 +43,7 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 		name="description"
 		content="A local-first Rust workspace for SNOMED CT: RF2 parsing, SCTID validation, hierarchy queries, ECL, FHIR terminology operations, OWL parsing, and EL classification — zero external dependencies."
 	/>
+	{@html schemaJsonLdScript}
 </svelte:head>
 
 <main id="content">
@@ -148,6 +150,20 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 			</div>
 		</div>
 	</section>
+
+	<section aria-labelledby="faq-heading">
+		<div class="container">
+			<h2 id="faq-heading">Frequently asked questions</h2>
+			<dl class="faq-list">
+				{#each faqs as item (item.question)}
+					<div class="faq-item">
+						<dt>{item.question}</dt>
+						<dd>{item.answer}</dd>
+					</div>
+				{/each}
+			</dl>
+		</div>
+	</section>
 </main>
 
 <style>
@@ -158,5 +174,22 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 		overflow: hidden;
 		clip: rect(0 0 0 0);
 		white-space: nowrap;
+	}
+
+	.faq-list {
+		display: grid;
+		gap: var(--space-5);
+		margin: 0;
+		max-width: 56rem;
+	}
+
+	.faq-item dt {
+		font-weight: 700;
+		margin-bottom: var(--space-2);
+	}
+
+	.faq-item dd {
+		margin: 0;
+		color: var(--color-text-muted);
 	}
 </style>

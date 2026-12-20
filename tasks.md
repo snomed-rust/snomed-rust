@@ -93,6 +93,51 @@ from 2026-11-25 through release 0.59.0 are in
 
 ## Next up
 
+### Release 0.62.1 and project update (2026-12-20)
+
+- [x] Assessed `spec/` (all 46 files), manifests, docs, skills, Dependabot
+      alerts (0 open), PRs (0 open), GitHub notifications for `snomed-rust/*`
+      (0), and private vulnerability reporting (`enabled: true` on both the
+      main and Pages repos). Confirmed `docs/audits/` does not exist,
+      `CC-BY-SA-4.0` is already in place, no Postgres/`mimalloc`/`chrono`/
+      `ring`/`cron`/`tarpaulin` are used, and `cargo-llvm-cov` and
+      single-binary integration tests are already configured.
+- [x] Refreshed local gitignored `benches/Cargo.lock` and `fuzz/Cargo.lock`
+      (syncing `fuzz/` crates to `0.62.1`); verified
+      `cargo +1.98 check --all-targets`,
+      `cargo +1.99 check --all-targets`, `cargo +1.100.1 check --all-targets`,
+      `cargo +1.98 clippy --all-targets -- -D warnings`, and
+      `make ci-minimum-supported-rust-version`.
+- [x] Updated `snomed-rust.github.io/`: upgraded `packageManager` to
+      `pnpm@12.30.1` and refreshed npm dependencies (keeping TypeScript at
+      `^6.0.3` because `svelte-check` 4.8.1 requires experimental content
+      mappers for TS 7.1), extended `scripts/gen-crates.js` to emit
+      `src/lib/generated/workspace.json`, added `SoftwareSourceCode` and
+      `FAQPage` Schema.org JSON-LD (`src/lib/schema.ts`) with a matching
+      visible FAQ section and header link, and verified `pnpm run check`
+      (0 errors, 0 warnings) and `pnpm run build`.
+- [x] Harmonized project-policy counts and local CI commands across
+      `README.md`, `index.md`, `CLAUDE.md`,
+      `skills/snomed-rust-maintainer-skill/SKILL.md`, and `plan.md`;
+      archived the 2026-09-03..2026-11-19 `memberFieldFilter` narrative
+      verbatim into [`docs/plan-archive-3.md`](docs/plan-archive-3.md) so
+      `plan.md` stays within the 40 KB budget.
+- [x] Ran `cargo sweep --recursive --installed` and `--time 14`; verified
+      formatting and Clippy across workspace, `benches/`, and `fuzz/`, all
+      725 workspace tests (719 unit/integration + 6 doctests, 1 ignored),
+      `make test-coverage` (99.20% lines), exact production coverage
+      (`8435/8435` regions, `842/842` functions, `7506/7506` lines, and
+      `986/986` branches — 100.00% each), all 13 libFuzzer target builds,
+      `bin/check-docs`, `bin/check-trademarks`, `bin/test-ci-local`,
+      `bin/ci-local --fast` (10 steps), and `make test-benchmarks` (all
+      seven Criterion benchmark files, exit 0; `BENCHMARKS.md` baseline
+      untouched per `spec/rust-bench.md` rule 9).
+- [ ] Commit `Release 0.62.1`, push `main`, and observe all seven GitHub
+      Actions CI jobs green on the release commit.
+- [ ] Push signed tag `v0.62.1` (GitHub, GitLab, Codefloe, and check
+      Codeberg), redeploy `snomed-rust.github.io`, and publish all nine
+      crates in dependency order.
+
 ### Release 0.62.0 (2026-12-15)
 
 - [x] Bumped all nine crates and release documentation to 0.62.0 for

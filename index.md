@@ -11,7 +11,7 @@ Start here rather than guessing which file to open:
 | **Agent skills** | "I'm using an AI coding agent against this repo — what should it know?" | [`snomed-rust-skill`](skills/snomed-rust-skill/SKILL.md) (using the toolkit), [`snomed-rust-maintainer-skill`](skills/snomed-rust-maintainer-skill/SKILL.md) (changing this repo's own code; symlinked from `.claude/skills/`) |
 | **Tutorial** | "I'm new — walk me through it step by step." | [`docs/tutorial.md`](docs/tutorial.md) |
 | **Troubleshooting** | "I hit an error / something looks wrong — is this expected?" | [`docs/troubleshooting.md`](docs/troubleshooting.md) |
-| **Project policies** | "What Rust version, how is this verified beyond unit tests, what breaks downstream?" | full table (all twenty-one) in [`spec/README.md`](spec/README.md); most worth knowing up front: [`spec/rust-msrv-n-minus-2/index.md`](spec/rust-msrv-n-minus-2/index.md), [`spec/rust-fuzz.md`](spec/rust-fuzz.md), [`spec/rust-bench.md`](spec/rust-bench.md), [`spec/rust-coverage.md`](spec/rust-coverage.md), [`spec/rust-checked-arithmetic/index.md`](spec/rust-checked-arithmetic/index.md), [`spec/rust-api-stability.md`](spec/rust-api-stability.md), [`spec/rust-no-unsafe/index.md`](spec/rust-no-unsafe/index.md), [`spec/professionalization/index.md`](spec/professionalization/index.md) |
+| **Project policies** | "What Rust version, how is this verified beyond unit tests, what breaks downstream?" | full table (all twenty-two) in [`spec/README.md`](spec/README.md); most worth knowing up front: [`spec/rust-msrv-n-minus-2/index.md`](spec/rust-msrv-n-minus-2/index.md), [`spec/rust-fuzz.md`](spec/rust-fuzz.md), [`spec/rust-bench.md`](spec/rust-bench.md), [`spec/rust-coverage.md`](spec/rust-coverage.md), [`spec/rust-checked-arithmetic/index.md`](spec/rust-checked-arithmetic/index.md), [`spec/rust-api-stability.md`](spec/rust-api-stability.md), [`spec/rust-no-unsafe/index.md`](spec/rust-no-unsafe/index.md), [`spec/professionalization/index.md`](spec/professionalization/index.md) |
 
 Plus two process documents that aren't reference material:
 [`plan.md`](plan.md) (the roadmap by phase, with the *why* behind
@@ -78,7 +78,7 @@ stale pointers behind in silence.
 | [13-classification.md](spec/13-classification.md) — EL subsumption | `snomed-classify` |
 | [14-necessary-normal-form.md](spec/14-necessary-normal-form.md) — RF2 relationship generation | `snomed-classify` |
 
-Twenty-one further `spec/` files are project policy rather than a distillation
+Twenty-two further `spec/` files are project policy rather than a distillation
 of an external specification, and bind the same way:
 
 | Policy | Covers | Lives in |
@@ -104,6 +104,7 @@ of an external specification, and bind the same way:
 | [llms-json-and-llms-txt/](spec/llms-json-and-llms-txt/index.md) | AI guidance helper files — `llms.json`/`llms.txt`, a curated map of the project's most important content | `llms.json`, `llms.txt`, `snomed-rust.github.io/static/` |
 | [node-current-version/](spec/node-current-version/index.md) | the GitHub Pages site's Node.js version: current major (26), enforced at CI and install time | `snomed-rust.github.io/.github/workflows/deploy.yml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc` |
 | [monorepo-github-pages/](spec/monorepo-github-pages/index.md) | the GitHub Pages site publishes via `git subtree` to a read-only sibling repo, never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
+| [tests/optimizations/](spec/tests/optimizations/index.md) | local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and 4-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
 
 `snomed` (the facade) and `snomed-cli` (the terminal binary) both sit on
 top of every crate above rather than implementing a spec of their own —

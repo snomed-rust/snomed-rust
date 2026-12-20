@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.62.0**, released 2026-12-15 |
+| Version | **0.62.1**, released 2026-12-20 |
 | Crates | nine, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -19,12 +19,13 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.62.0 emits modeled necessary-normal-form attributes entailed by general
-concept inclusions (`spec/14` rule 7), enforces whitespace or comment
-separators and unmixed acceptability kinds in ECL dialect filters, preserves
-OWL nesting-depth errors ahead of trailing lexical errors, and adds static
-guards for checked arithmetic and `#![forbid(unsafe_code)]` across every
-crate root. See the [changelog](CHANGELOG.md) for details.
+0.62.1 is a maintenance and tooling release adding the fast local CI
+pipeline (`bin/ci-local`, `bin/ci-changes`, `.config/nextest.toml` smoke
+profile, and 4-mirror `.githooks/pre-push` deduplication), Schema.org
+JSON-LD entity and FAQ markup on the documentation site, refreshed
+`benches/`, `fuzz/`, and website dependencies, and harmonized project
+documentation. No Rust API changes from 0.62.0. See the
+[changelog](CHANGELOG.md) for details.
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
 adoption:** a minor version bump may include breaking API changes. The
@@ -90,6 +91,7 @@ project is young and says so.
 | 2026-12-10 | 0.60.0 — export input protection, normal-form cycle fix, module-version validation |
 | 2026-12-15 | 0.61.0 — description ID filters, numeric active values, unassigned dates, and FHIR discovery of empty refsets |
 | 2026-12-15 | 0.62.0 — GCI-entailed normal-form attributes, stricter ECL dialect/acceptability sets, OWL nesting-error precedence, and checked-arithmetic/crate-root guards |
+| 2026-12-20 | 0.62.1 — maintenance release: local CI optimization scripts, site Schema.org JSON-LD and FAQ section, dependency refreshes, and doc harmonization |
 
 ## Following updates
 
@@ -175,7 +177,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.62.0, first published in August 2026, one
+- **Maturity.** Version 0.62.1, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.

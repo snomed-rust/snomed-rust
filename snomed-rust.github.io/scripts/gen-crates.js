@@ -25,6 +25,7 @@ const defaultRoot = existsSync(join(siteRoot, '..', 'Cargo.toml'))
 	: join(siteRoot, '.monorepo');
 const root = process.argv[2] ?? defaultRoot;
 const out = join(siteRoot, 'src/lib/generated/crates.json');
+const workspaceOut = join(siteRoot, 'src/lib/generated/workspace.json');
 
 /** Return the body of `[section]` up to the next top-level table header. */
 function section(toml, name) {
@@ -64,3 +65,18 @@ const crates = members.map((path) => {
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, JSON.stringify(crates, null, '\t') + '\n');
 console.log(`wrote ${crates.length} crates to ${out}`);
+
+const workspacePkg = section(workspace, 'workspace\\.package');
+const version = str(workspacePkg, 'version');
+const rustVersion = str(workspacePkg, 'rust-version');
+const license = str(workspacePkg, 'license');
+const repository = str(workspacePkg, 'repository');
+if (!version) throw new Error(`${root}/Cargo.toml [workspace.package] has no version`);
+if (!rustVersion) throw new Error(`${root}/Cargo.toml [workspace.package] has no rust-version`);
+if (!license) throw new Error(`${root}/Cargo.toml [workspace.package] has no license`);
+if (!repository) throw new Error(`${root}/Cargo.toml [workspace.package] has no repository`);
+
+const workspaceMeta = { version, rustVersion, license, repository };
+mkdirSync(dirname(workspaceOut), { recursive: true });
+writeFileSync(workspaceOut, JSON.stringify(workspaceMeta, null, '\t') + '\n');
+console.log(`wrote workspace metadata (${version}) to ${workspaceOut}`);

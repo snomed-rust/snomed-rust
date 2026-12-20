@@ -65,7 +65,7 @@ Supporting documents:
   and questions, answered.
 - [`spec/`](spec/README.md) — project-local distillation of the official
   [RF2 Release File Specification](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-release-file-specification);
-  the normative reference for this codebase. It also holds twenty-one project
+  the normative reference for this codebase. It also holds twenty-two project
   policies that bind the same way — the full table, kept current, is in
   [`spec/README.md`](spec/README.md); the ones most worth knowing up front
   are
@@ -176,6 +176,7 @@ cargo run -p snomed-cli -- nnf ./SnomedCT_InternationalRF2_PRODUCTION_20250801/S
 ## Development
 
 ```sh
+bin/ci-local --smoke          # default fast gate: docs, trademarks, helper tests, fmt, clippy, lib tests (or: make smoke)
 cargo test                    # unit + integration + doctests
 cargo clippy --all-targets    # kept warning-free
 cargo fmt

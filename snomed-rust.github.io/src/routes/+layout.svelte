@@ -29,6 +29,7 @@
 				<a href="#crates-heading">Crates</a>
 				<a href="#quick-start-heading">Quick start</a>
 				<a href="#fits-heading">Where this fits</a>
+				<a href="#faq-heading">FAQ</a>
 				<a href="https://github.com/snomed-rust/snomed-rust">GitHub</a>
 			</NavigationMenu>
 			<div class="header-utilities">
