@@ -132,11 +132,20 @@ from 2026-11-25 through release 0.59.0 are in
       `bin/ci-local --fast` (10 steps), and `make test-benchmarks` (all
       seven Criterion benchmark files, exit 0; `BENCHMARKS.md` baseline
       untouched per `spec/rust-bench.md` rule 9).
-- [ ] Commit `Release 0.62.1`, push `main`, and observe all seven GitHub
-      Actions CI jobs green on the release commit.
-- [ ] Push signed tag `v0.62.1` (GitHub, GitLab, Codefloe, and check
-      Codeberg), redeploy `snomed-rust.github.io`, and publish all nine
-      crates in dependency order.
+- [x] Committed signed `Release 0.62.1` (`ec3cb46`), pushed `main` to
+      GitHub, GitLab, and Codefloe (Codeberg still returned
+      repository-not-found), and observed all seven
+      [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/50596988497)
+      green on `ec3cb46`.
+- [x] Pushed signed tag `v0.62.1` to GitHub, GitLab, and Codefloe (Codeberg
+      still returned repository-not-found),
+      [redeployed Pages](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/50608298654)
+      from signed subtree commit `774b45c` without rewriting its history,
+      and published all nine crates to crates.io in dependency order
+      (`snomed-core` through `snomed`; after `snomed-core`, the remaining
+      eight used maintainer-approved
+      `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` to clear the local
+      2-day `global-min-publish-age` setting).
 
 ### Release 0.62.0 (2026-12-15)
 
