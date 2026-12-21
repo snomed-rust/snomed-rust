@@ -8,10 +8,54 @@ API changes, not just additions.
 
 All crates in this workspace share one version number — they're released
 together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
-→ `snomed-store` → `snomed-classify` → `snomed-ecl` → `snomed-fhir` →
-`snomed-cli` → `snomed`), not independently.
+→ `snomed-store` → `snomed-classify` → `snomed-random` → `snomed-ecl` →
+`snomed-fhir` → `snomed-cli` → `snomed`), not independently.
 
 ## [Unreleased]
+
+## [0.63.0] — 2026-12-21
+
+New crate `snomed-random` and a `snomed random` subcommand; the CLI moves
+to clap and its binary is renamed `snomed`.
+
+**Breaking (CLI).** The installed binary is now named `snomed` (was
+`snomed-cli`), and argument errors are clap's messages
+(`unexpected argument 'x' found`, `Usage: snomed load <RELEASE_DIR>`)
+instead of the hand-rolled `usage: …` / `unknown option` texts.
+`snomed-cli` now has one external dependency, `clap`.
+
+### Added
+- `snomed-random` (new crate): seeded, deterministic, fictional releases
+  (`generate`, `RandomOptions`, `RandomRelease`, `RandomRelease::files`,
+  `RandomRelease::write_snapshot`, `ReleaseFile`, `Rng`, `RandomError`).
+  A release holds the root, 13 metadata concepts, top-level hierarchies, a
+  random hierarchy, attribute types, simple refsets, an FSN and a synonym per
+  concept, one OWL axiom per concept, and inferred relationships computed as
+  the necessary normal form of those axioms. It loads, validates, and
+  classifies cleanly (`spec/15-random.md`, rules 1-8). Examples
+  `random_release` and `random_ecl`.
+- `snomed random <OUTPUT_DIR>` subcommand (`--seed`, `--concepts`,
+  `--top-level`, `--attribute-types`, `--refsets`, `--attribute-percent`,
+  `--defined-percent`, `--first-item`, `--effective-time`).
+- `snomed --version`, `snomed help <SUBCOMMAND>`, and per-subcommand
+  `--help` with defaults.
+- `snomed_cli::UsageError` (`#[non_exhaustive]`), the error `run` returns
+  for a rejected command line.
+- `snomed` facade: `snomed::random` re-exports `snomed_random`.
+- `snomed-cli` example `in_process`.
+- `spec/15-random.md`; `agents/random-engineer.md`.
+
+### Changed
+- `snomed-cli`: argument parsing moved from hand-rolled code to clap's
+  builder API (default features off; `std`, `help`, `usage`,
+  `error-context`, `string`). The binary target is `snomed`. Exit status
+  stays 1 for every error.
+- `snomed/tests/crypto_inventory`: now requires every library crate's
+  manifest to name no external package, allows exactly `clap` in
+  `snomed-cli`'s, and checks every external package in `Cargo.lock`
+  against `docs/cryptography.md`.
+- `spec/rust-api-stability.md`: added `RandomError`, `UsageError`,
+  `RandomRelease`, and `ReleaseFile` to the membership tables.
 
 ## [0.62.1] — 2026-12-20
 

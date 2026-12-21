@@ -10,13 +10,23 @@ keywords.workspace = true
 categories.workspace = true
 authors.workspace = true
 
+[[bin]]
+name = "snomed"
+path = "src/main.rs"
+
 [lints]
 workspace = true
 
 [dependencies]
+# The one external dependency in the workspace: see plan.md "Phase 10" and
+# agents/cli-engineer.md. Default features off keeps it to clap's core plus
+# the builder API: no derive macros (so no proc-macro crates), no color, no
+# suggestions; `string` lets help text show defaults computed at run time.
+clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "string"] }
 snomed-classify.workspace = true
 snomed-core.workspace = true
 snomed-ecl.workspace = true
 snomed-owl.workspace = true
+snomed-random.workspace = true
 snomed-rf2.workspace = true
 snomed-store.workspace = true

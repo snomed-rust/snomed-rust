@@ -3,7 +3,8 @@
 Rust workspace for SNOMED CT tooling: RF2 release file parsing, SCTID
 validation, an in-memory snapshot store with hierarchy queries, ECL,
 FHIR terminology building blocks, OWL axiom parsing, and EL subsumption
-classification with necessary normal form generation.
+classification with necessary normal form generation, random fictional
+release generation, and the `snomed` command-line binary.
 
 ## Commands
 
@@ -18,7 +19,10 @@ classification with necessary normal form generation.
 - Lint (must stay clean): `cargo clippy --all-targets`
 - Format: `cargo fmt`
 - Run the CLI: `cargo run -p snomed-cli -- <subcommand> [args...]`
-  (`sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`)
+  (`sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`,
+  `random`); the installed binary is named `snomed`
+- Try it without a licence: `cargo run -p snomed-cli -- random ./release`
+  writes a fictional RF2 release (spec/15)
 - Benchmark: `cargo bench --manifest-path benches/Cargo.toml`
   (add `-- --test` for a smoke run) — see `spec/rust-bench.md`
 - Fuzz: `cargo +nightly fuzz run <target>` from `fuzz/`
@@ -53,8 +57,11 @@ subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
 - `snomed-classify/` — EL-profile subsumption classifier
   (`classify`) plus necessary normal form generation
   (`necessary_normal_form`) on top of it.
-- `snomed-cli/` — the `snomed-cli` binary; see Commands above for
-  its subcommands.
+- `snomed-random/` — seeded, deterministic, fictional releases
+  (`generate`, `RandomRelease::write_snapshot`); inferred relationships
+  are the necessary normal form of its OWL axioms (spec/15).
+- `snomed-cli/` — installs the `snomed` binary (clap builder API); see
+  Commands above for its subcommands.
 - `spec/` — project-local distillation of the official RF2 specification
   and the other normative sources this workspace implements (ECL, FHIR,
   OWL, EL classification, necessary normal form).
@@ -71,12 +78,15 @@ subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
    comments cite the spec file they implement (e.g. "per spec/04-sctid.md").
    If code and spec disagree, fix the spec first or fix the code — never let
    them drift.
-2. **Zero external dependencies** in the current crates — dev-dependencies
-   included. Adding one is a design decision for `plan.md`, not a
-   convenience. The two tools that genuinely need external crates
-   (`fuzz/` → `libfuzzer-sys`, `benches/` → `criterion`) live in their own
-   packages *outside* the workspace, so `cargo build`, `cargo test`, and
-   `cargo clippy` never build them.
+2. **Zero external dependencies in the library crates** — dev-dependencies
+   included. The one exception is `snomed-cli` → `clap` (builder API,
+   default features off, no derive; plan.md "Random releases and clap",
+   `agents/cli-engineer.md`). Adding any other dependency, or a clap
+   feature, is a design decision for `plan.md`, not a convenience. The two
+   tools that genuinely need external crates (`fuzz/` → `libfuzzer-sys`,
+   `benches/` → `criterion`) live in their own packages *outside* the
+   workspace, so `cargo build`, `cargo test`, and `cargo clippy` never
+   build them. `snomed/tests/crypto_inventory` enforces this.
 3. **Never commit SNOMED CT release content.** RF2 data is licensed material;
    `.gitignore` blocks `sct2_*`/`der2_*`/`data/`. Tests may use well-known
    metadata SCTIDs and tiny hand-written rows only.

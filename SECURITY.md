@@ -46,7 +46,7 @@ advisory and the changelog unless you ask otherwise.
 **Only the newest published version.** There are no backports and no long-term
 support branches.
 
-All nine crates share one version number and are released together, so
+All ten crates share one version number and are released together, so
 "supported" means the whole set at its latest version. The project is pre-1.0,
 where a minor bump may carry breaking API changes ([CHANGELOG.md](CHANGELOG.md)),
 which means upgrading to receive a fix can cost you a code change. That is a
@@ -54,8 +54,8 @@ real burden and it is stated rather than glossed.
 
 | Version | Supported |
 |---|---|
-| 0.62.x | yes |
-| < 0.62 | no |
+| 0.63.x | yes |
+| < 0.63 | no |
 
 ## What counts as a vulnerability here
 

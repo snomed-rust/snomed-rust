@@ -160,6 +160,38 @@ and harmonizes it with the sibling repositories (`hl7-rust`, `er7-rust`,
   integrity) are now `spec/docs-budget-and-links/`, enforced by
   `bin/check-docs` in the CI `docs` job.
 
+## Random releases and clap (2026-12-21)
+
+The maintainer's call, 2026-12-21: two crates, `snomed-random` holding the
+logic and `snomed-cli` holding clap and installing a binary named `snomed`.
+
+- **`snomed-random`** (spec/15): seeded, deterministic, fictional releases,
+  so anyone without a licence, and every test, demo, and benchmark, has a
+  realistic release to run on. Inferred relationships are not hand-made;
+  they are the necessary normal form of the generated OWL axioms, so the
+  stated and inferred views agree by construction. It has no external
+  dependencies: its PRNG is the hand-rolled xorshift64\* the benchmarks
+  already used.
+- **clap in `snomed-cli`**, the first external dependency inside the
+  workspace. It was weighed against the precedent above (tools needing
+  crates live outside the workspace). Moving the CLI out would have dropped
+  it from `cargo test`, the exact-coverage gate, and the MSRV job, which is
+  a worse trade for the primary user interface. The terms that keep the
+  cost small: **builder API, no derive** (no syn/quote/proc-macro2, and
+  derive's generated methods would fail the 100% coverage gate); **default
+  features off** (`std`, `help`, `usage`, `error-context`, `string`),
+  which gives four packages in `Cargo.lock`, all MIT OR Apache-2.0; **only
+  `snomed-cli`**, enforced by `snomed/tests/crypto_inventory`. Another
+  clap feature or crate is a new decision here.
+- **Binary renamed** `snomed-cli` → `snomed`. The crate keeps its name, so
+  `cargo install snomed-cli` still works. Breaking for scripts that called
+  `snomed-cli`, and for anything matching the old `usage:` error texts.
+- **Follow-ups** (`tasks.md`): move `benches/src/lib.rs` and the two
+  synthetic-benchmark examples onto `snomed-random` (it changes benchmark
+  inputs, so the first run after compares unlike data, per
+  spec/rust-bench.md); a `fuzz/` target for `generate`; and a Full and
+  Delta view with history.
+
 ## Lessons from FerroTERM (2026-12-08)
 
 On 15 December the opt-in parser check reached 113 of 121 official ECL 2.3
@@ -391,10 +423,10 @@ measures repeated broad and small-subtree queries on synthetic data.
 
 ## Current status
 
-All eight phases above are closed. As of 0.62.1 (2026-12-20) the
-workspace is 9 published
-crates with zero dependencies, 725 tests (719 unit/integration plus 6
-doctests; 1 ignored opt-in ECL corpus test), a clean
+All eight phases above are closed. As of 0.63.0 (2026-12-21) the
+workspace is 10 published
+crates (the libraries dependency-free, `snomed-cli` depending only on
+clap), 759 passing tests (1 ignored opt-in ECL corpus test), a clean
 `cargo clippy --all-targets`, 13 fuzz targets, and seven criterion
 benchmark files. What is *not* done is tracked
 in two places and nowhere
@@ -479,7 +511,11 @@ licensed-rehearsal item lives in `tasks.md` "Next up".
   the inferred file only (spec/07), so this does not block Phases 4–5.
 - Licensing: keep `.gitignore` guards; never vendor RF2 rows into tests
   beyond the handful of metadata SCTIDs that are quotable identifiers.
-- The zero-dependency stance now has a precedent for tools that genuinely
+- The zero-dependency stance has one exception inside the workspace:
+  `snomed-cli` → `clap` (2026-12-21, "Random releases and clap" above).
+  Watch its `Cargo.lock` footprint on every clap update (Dependabot); a
+  release that adds a package needs a decision here.
+- The zero-dependency stance also has a precedent for tools that genuinely
   need external crates: `fuzz/` and `benches/` are separate packages
   outside the workspace (Phase 8), not workspace members with
   dev-dependencies. Anything future that needs a dependency should first

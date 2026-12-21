@@ -17,10 +17,12 @@ in-memory snapshot store with hierarchy queries (`snomed-store`), an
 Expression Constraint Language parser/evaluator (`snomed-ecl`), FHIR
 terminology service building blocks (`snomed-fhir`), an OWL axiom parser
 (`snomed-owl`), an EL-profile subsumption classifier plus necessary normal form
-generation (`snomed-classify`), a command-line binary (`snomed-cli`), and
-a facade crate (`snomed`). Two development-tool packages — `fuzz/`
+generation (`snomed-classify`), random fictional release generation
+(`snomed-random`), the `snomed` command-line binary (`snomed-cli`), and a
+facade crate (`snomed`). Two development-tool packages — `fuzz/`
 (libFuzzer targets) and `benches/` (criterion benchmarks) — sit outside
-the workspace so the published crates keep zero dependencies.
+the workspace so the library crates keep zero dependencies; `snomed-cli`'s
+`clap` is the one external dependency inside it.
 
 ## Ground rules
 
@@ -29,10 +31,11 @@ the workspace so the published crates keep zero dependencies.
 2. Run `cargo test` and `cargo clippy --all-targets` before declaring work
    done; both must be clean.
 3. No new external dependencies — dev-dependencies included — without an
-   entry in `plan.md` explaining why. The two tools that genuinely need
+   entry in `plan.md` explaining why. The library crates have none;
+   `snomed-cli` has exactly one, `clap` (builder API, default features
+   off), recorded in `plan.md`. The two tools that genuinely need
    external crates live in their own packages outside the workspace
-   (`fuzz/`, `benches/`), which is what keeps `cargo build`/`test`/
-   `clippy` dependency-free.
+   (`fuzz/`, `benches/`).
 4. Every crate root carries `#![forbid(unsafe_code)]`
    (`spec/rust-no-unsafe/index.md`); a new one gets it too. Do not write
    `unsafe` — the build will refuse it, and the answer is never to lift the
@@ -83,7 +86,8 @@ it keeps its uppercase name, which is the file-level convention:
 - `agents/owl-engineer.md` — extending the OWL axiom lexer/parser.
 - `agents/classify-engineer.md` — extending the EL subsumption
   classifier.
-- `agents/cli-engineer.md` — extending the `snomed-cli` binary.
+- `agents/cli-engineer.md` — extending the `snomed` binary (`snomed-cli`).
+- `agents/random-engineer.md` — `snomed-random`'s generator (spec/15).
 - `agents/qa-reviewer.md` — review and verification checklist.
 
 `snomed-core` has no dedicated playbook: extending its component structs

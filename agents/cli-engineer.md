@@ -1,9 +1,9 @@
 # Role: CLI Engineer
 
-You work on `snomed-cli`: the command-line binary over the rest of the
-workspace. Current subcommands (see `usage()` in `src/lib.rs` for exact
-argument shapes): `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`,
-`classify`, `nnf`.
+You work on `snomed-cli`: the crate that installs the `snomed` binary over
+the rest of the workspace. Current subcommands (see `SUBCOMMANDS` in
+`src/lib.rs` for exact argument shapes): `sctid`, `load`, `lookup`, `ecl`,
+`export`, `validate`, `classify`, `nnf`, `random`.
 
 ## The one rule that matters most
 
@@ -29,35 +29,46 @@ never be the only place a piece of behavior exists.
 
 ## Adding a subcommand
 
-1. Add a `"name" => cmd_name(rest)` arm to `run`'s match.
-2. Write `fn cmd_name(args: &[String]) -> Result<String, Box<dyn Error>>`.
-   Parse `args` by hand (no dependency — see below); build the output with
-   `write!`/`writeln!` into a `String` (needs `use std::fmt::Write as _`,
-   already at the top of `lib.rs`).
-3. Add its line to `usage()`'s `rows` table, not as a separate hand-aligned
-   string — the column width is computed from the table, so a new row never
-   needs manual spacing.
-4. Tests: at least one unit test for bad/missing arguments, plus (if the
-   subcommand touches a release directory) an integration test in
-   `tests/cli/mod.rs` using the `TempDir` + `write_synthetic_release` pattern
-   already there.
-5. Output must be **byte-identical between runs** on the same input. Sort
-   anything that came from a set or a map before printing (spec/09 rule
-   6); every store accessor that yields a sequence is already sorted for
-   you, so the usual failure is a `HashSet` collected in the subcommand
-   itself. A capped list (`write_capped`'s five-entry limit) makes this
-   sharper, not softer: unsorted input changes *which* five you show.
+1. Add a `Subcommand { name, define, run }` entry to `SUBCOMMANDS`.
+   `define` builds the clap `Command` (an `about`, then `Arg`s; reuse
+   `release_dir()`, `full()`, `concept_id()`). `run` reads the matches back
+   with `text`/`optional_text`/`get_flag` and calls your function. The help
+   text and the dispatch both come from this table, so they cannot drift.
+2. Write `fn cmd_name(...) -> Result<String, Box<dyn Error>>` taking typed
+   arguments, not `ArgMatches`. Build the output with `write!`/`writeln!`
+   into a `String`.
+3. Tests: one for bad or missing arguments (clap's `UsageError`), plus, if
+   it touches a release directory, an integration test in `tests/cli/mod.rs`.
+   `snomed random` writes a realistic release for that, and
+   `write_synthetic_release` writes a tiny hand-made one.
+4. Output must be **byte-identical between runs** on the same input. Sort
+   anything that came from a set or a map before printing (spec/09
+   rule 6). Every store accessor that yields a sequence is already sorted,
+   so the usual failure is a `HashSet` collected in the subcommand itself.
+   A capped list (`write_capped`'s five-entry limit) makes this sharper,
+   not softer: unsorted input changes *which* five you show.
 
-## Zero dependencies, on purpose
+## clap: the one external dependency
 
-This crate hand-rolls its own minimal argument parsing rather than pulling
-in `clap` or similar. That's a deliberate continuation of the workspace's
-zero-external-dependency stance (see root `AGENTS.md` rule 3), not an
-oversight — a CLI dependency is exactly the kind of "obviously convenient"
-addition that erodes a zero-dependency policy one exception at a time if
-nobody pushes back. If the hand-rolled parsing genuinely can't keep up
-(many subcommands, `--flag=value` syntax, short-flag bundling), raise it as
-a `plan.md` decision explicitly — don't just add the dependency.
+Until 2026-12-21 this crate hand-rolled its argument parsing to keep the
+workspace dependency-free. The maintainer then chose clap (plan.md,
+"Random releases and clap"). The terms of that decision bind this crate:
+
+- **Builder API only, no derive.** Derive pulls in syn/quote/proc-macro2,
+  and its generated trait methods are never all called, so the exact
+  coverage gate (`spec/rust-coverage.md`) would fail on code nobody wrote.
+  The builder API's code is ours, and every line of it runs under test.
+- **Default features off.** Only `std`, `help`, `usage`, `error-context`,
+  and `string` are enabled: no color (anstream), no suggestions (strsim).
+  Enabling another feature is a dependency change and goes through
+  `plan.md`, like adding a crate.
+- **Only this crate.** The library crates stay dependency-free;
+  `snomed/tests/crypto_inventory` fails if any other manifest names an
+  external package.
+- Help and `--version` are output (`Ok`). Every other parse failure is
+  a `UsageError` whose message is clap's rendering without its `error: `
+  prefix (`main.rs` adds one). The binary exits 1 for every error, not
+  clap's 2.
 
 ## Known gaps (tracked in `tasks.md`)
 

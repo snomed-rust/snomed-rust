@@ -14,7 +14,7 @@ the build rather than by policy.
 | Question | Answer |
 | --- | --- |
 | Does this software send data anywhere? | **No.** It opens no network connection at all — there is no networking code in any crate. `grep` the tree for `std::net`: zero uses. |
-| Does it phone home, or collect telemetry or analytics? | **No.** There is no such code in the repository, and the zero-dependency rule means none can arrive hidden inside a third-party crate. |
+| Does it phone home, or collect telemetry or analytics? | **No.** There is no such code in the repository, and the zero-dependency rule means none can arrive hidden inside a third-party crate: the library crates have no dependencies, and the `snomed` binary's one (`clap`, argument parsing) has no network code either. |
 | Does it embed or call an AI model at runtime? | **No.** AI is used to *build* this project ([`AI_STATEMENT.md`](AI_STATEMENT.md)); nothing AI-related ships in it. |
 | Does it hold PHI? | **It has no store, no database, and no persistence.** Everything lives in your process's memory for the lifetime of the objects you create, and is gone when they drop. |
 | Does it read or write files? | **Only where you invoke it.** `snomed-store`'s release loader and the `snomed-cli` binary read the file paths you name; the `snomed-rf2` reader takes any `BufRead` you construct. The libraries never write files; `snomed-cli export` writes NDJSON only to the output path you explicitly supply. Nothing opens or writes a file on its own initiative. |
@@ -51,10 +51,11 @@ events.
 
 Two properties make the claim stronger than a promise:
 
-- **Zero external dependencies**, enforced: the nine published crates depend
-  on the Rust standard library and nothing else, so the no-network,
-  no-telemetry claims hold for the entire compiled artifact, not just for the
-  first-party code ([`spec/rust-no-unsafe/index.md`](spec/rust-no-unsafe/index.md)
+- **Zero external dependencies in the libraries**, enforced: the nine published
+  library crates depend on the Rust standard library and nothing else, and the
+  `snomed-cli` binary adds only `clap` (argument parsing, default features
+  off), so the no-network, no-telemetry claims hold for the entire compiled
+  artifact, not just for the first-party code ([`spec/rust-no-unsafe/index.md`](spec/rust-no-unsafe/index.md)
   explains how this pairing also makes the no-`unsafe` guarantee transitive).
 - **No content in the repository**, enforced: development fixtures are
   well-known metadata SCTIDs and tiny hand-written rows, never licensed

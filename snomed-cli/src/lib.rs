@@ -1,17 +1,59 @@
-//! Command-line toolkit over the `snomed` workspace crates: SCTID
-//! validation, release loading, concept lookup, ECL queries, NDJSON export,
-//! release validation, OWL classification, and necessary normal form.
+//! The `snomed` command line: SCTID validation, release loading, concept
+//! lookup, ECL queries, NDJSON export, release validation, OWL
+//! classification, necessary normal form, and random release generation.
 //!
-//! This crate is deliberately a thin presentation layer — every subcommand
-//! (`sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`,
-//! `nnf`) is a few lines of formatting around calls into `snomed-core`,
-//! `snomed-rf2`, `snomed-store`, `snomed-ecl`, `snomed-owl`, and
-//! `snomed-classify`. New domain logic belongs in those crates, not here
-//! (see `agents/cli-engineer.md`).
+//! Installing this crate (`cargo install snomed-cli`) installs one binary,
+//! **`snomed`**. Its subcommands:
 //!
-//! [`run`] is the single entry point, returning the formatted output as a
-//! `String` (rather than printing directly) so subcommands are unit- and
-//! integration-testable without spawning the compiled binary.
+//! | Subcommand | What it does | Built on |
+//! |---|---|---|
+//! | `sctid <ID>` | validate an SCTID and show its structure | `snomed-core` (spec/04) |
+//! | `load <RELEASE_DIR> [--full]` | load a release, summarize what loaded and what was skipped | `snomed-store` (spec/02, spec/09) |
+//! | `lookup <RELEASE_DIR> <ID>` | FSN, synonyms, parents, children | `snomed-store` |
+//! | `ecl <RELEASE_DIR> <EXPRESSION>` | evaluate an ECL expression | `snomed-ecl` (spec/10) |
+//! | `export <INPUT> [OUTPUT] [--full]` | one RF2 file, or a whole release, to NDJSON | `snomed-rf2`, `snomed-store` |
+//! | `validate <RELEASE_DIR> [--full] [--module-version ID=DATE]...` | referential integrity, IS-A acyclicity, module dependencies | `snomed-store` (spec/07, spec/08) |
+//! | `classify <RELEASE_DIR> [CONCEPT_ID] [--full]` | EL classification of the OWL refset | `snomed-owl`, `snomed-classify` (spec/12, spec/13) |
+//! | `nnf <RELEASE_DIR> [CONCEPT_ID] [--full]` | necessary normal form | `snomed-classify` (spec/14) |
+//! | `random <OUTPUT_DIR> [OPTIONS]` | write a random, fictional RF2 release | `snomed-random` (spec/15) |
+//!
+//! `snomed help <SUBCOMMAND>` (or `snomed <SUBCOMMAND> --help`) describes
+//! each one's arguments and defaults.
+//!
+//! # Try it without a licence
+//!
+//! ```sh
+//! snomed random ./release --concepts 2000 --seed 7   # fictional, deterministic
+//! snomed validate ./release
+//! snomed ecl ./release "<< 138875005"
+//! snomed classify ./release
+//! ```
+//!
+//! # Design
+//!
+//! This crate is a thin presentation layer: every subcommand is a few lines
+//! of formatting around calls into the library crates. New domain logic
+//! belongs in those crates, not here (`agents/cli-engineer.md`).
+//!
+//! Argument parsing uses [clap](https://docs.rs/clap)'s builder API — the
+//! workspace's one external dependency, recorded in `plan.md` — with
+//! default features off and no derive macros, so it pulls in no proc-macro
+//! crates and every line of the command definition runs under test (the
+//! exact-coverage gate, `spec/rust-coverage.md`).
+//!
+//! [`run`] is the single entry point. It returns the formatted output as a
+//! `String` instead of printing, so every subcommand is testable without
+//! spawning the binary:
+//!
+//! ```
+//! let args = ["sctid".to_string(), "22298006".to_string()];
+//! let output = snomed_cli::run(&args).unwrap();
+//! assert!(output.contains("component type: Concept"));
+//!
+//! // Argument errors come back as a UsageError carrying clap's message.
+//! let error = snomed_cli::run(&["sctid".to_string()]).unwrap_err();
+//! assert!(error.downcast_ref::<snomed_cli::UsageError>().is_some());
+//! ```
 //!
 //! # Trademarks
 //!
@@ -57,86 +99,393 @@ use snomed_rf2::refset::{
 use snomed_rf2::release_type::ReleaseType;
 use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
 
+use clap::error::ErrorKind;
+use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use snomed_owl::Axiom;
+use snomed_random::{generate, RandomOptions};
 
-/// Dispatches on `args[0]` (the subcommand name) and returns the formatted
-/// output. Pass the command and its arguments as Unicode strings, omitting
-/// the program name.
+/// One subcommand: its clap definition and the function that runs it.
+///
+/// `define` builds the clap [`Command`] (name, help, arguments); `run` reads
+/// the matched arguments back out and calls the subcommand's `cmd_*`
+/// function. Adding a subcommand means adding one entry to [`SUBCOMMANDS`]
+/// and one `cmd_*` function — see `agents/cli-engineer.md`.
+struct Subcommand {
+    name: &'static str,
+    define: fn() -> Command,
+    run: fn(&ArgMatches) -> Result<String, Box<dyn Error>>,
+}
+
+/// Every subcommand, in `--help` order. The command line is built from this
+/// table and dispatched through it, so the two cannot disagree.
+const SUBCOMMANDS: [Subcommand; 9] = [
+    Subcommand {
+        name: "sctid",
+        define: || {
+            Command::new("sctid")
+                .about("Validate an SCTID and show its structure")
+                .arg(
+                    Arg::new("id")
+                        .value_name("ID")
+                        .required(true)
+                        .help("The SCTID to check"),
+                )
+        },
+        run: |m| cmd_sctid(text(m, "id")),
+    },
+    Subcommand {
+        name: "load",
+        define: || {
+            Command::new("load")
+                .about("Load a release directory, print a summary")
+                .arg(release_dir())
+                .arg(full())
+        },
+        run: |m| cmd_load(text(m, "release_dir"), release_type(m.get_flag("full"))),
+    },
+    Subcommand {
+        name: "lookup",
+        define: || {
+            Command::new("lookup")
+                .about("Look up a concept: FSN, synonyms, parents, children")
+                .arg(release_dir())
+                .arg(
+                    Arg::new("id")
+                        .value_name("ID")
+                        .required(true)
+                        .help("The concept SCTID"),
+                )
+        },
+        run: |m| cmd_lookup(text(m, "release_dir"), text(m, "id")),
+    },
+    Subcommand {
+        name: "ecl",
+        define: || {
+            Command::new("ecl")
+                .about("Evaluate an ECL expression (quote it)")
+                .arg(release_dir())
+                .arg(
+                    Arg::new("expression")
+                        .value_name("EXPRESSION")
+                        .required(true)
+                        .help("The ECL expression, as one argument"),
+                )
+        },
+        run: |m| cmd_ecl(text(m, "release_dir"), text(m, "expression")),
+    },
+    Subcommand {
+        name: "export",
+        define: || {
+            Command::new("export")
+                .about(
+                    "Convert one RF2 file to NDJSON (stdout if no output file), or every \
+                     exportable file in a release directory into an output directory",
+                )
+                .arg(
+                    Arg::new("input")
+                        .value_name("INPUT")
+                        .required(true)
+                        .help("An RF2 file, or a release directory"),
+                )
+                .arg(
+                    Arg::new("output")
+                        .value_name("OUTPUT")
+                        .help("The output file (optional for a file), or the output directory"),
+                )
+                .arg(full())
+        },
+        run: |m| {
+            cmd_export(
+                text(m, "input"),
+                optional_text(m, "output"),
+                m.get_flag("full"),
+            )
+        },
+    },
+    Subcommand {
+        name: "validate",
+        define: || {
+            Command::new("validate")
+                .about("Check referential integrity, IS-A acyclicity, and module dependencies")
+                .arg(release_dir())
+                .arg(full())
+                .arg(
+                    Arg::new("module_version")
+                        .long("module-version")
+                        .value_name("MODULE_ID=YYYYMMDD")
+                        .action(ArgAction::Append)
+                        .help("An authoritative module version, repeatable"),
+                )
+        },
+        run: |m| {
+            let flags: Vec<String> = m
+                .get_many::<String>("module_version")
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            cmd_validate(
+                text(m, "release_dir"),
+                release_type(m.get_flag("full")),
+                &flags,
+            )
+        },
+    },
+    Subcommand {
+        name: "classify",
+        define: || {
+            Command::new("classify")
+                .about(
+                    "Classify the release's OWL axioms; show one concept's entailed \
+                     supertypes, or a summary",
+                )
+                .arg(release_dir())
+                .arg(concept_id())
+                .arg(full())
+        },
+        run: |m| {
+            cmd_classify(
+                text(m, "release_dir"),
+                optional_text(m, "concept_id"),
+                release_type(m.get_flag("full")),
+            )
+        },
+    },
+    Subcommand {
+        name: "nnf",
+        define: || {
+            Command::new("nnf")
+                .about(
+                    "Necessary normal form: proximal parents and redundancy-reduced \
+                     attributes, or a summary",
+                )
+                .arg(release_dir())
+                .arg(concept_id())
+                .arg(full())
+        },
+        run: |m| {
+            cmd_nnf(
+                text(m, "release_dir"),
+                optional_text(m, "concept_id"),
+                release_type(m.get_flag("full")),
+            )
+        },
+    },
+    Subcommand {
+        name: "random",
+        define: random_command,
+        run: cmd_random,
+    },
+];
+
+fn release_dir() -> Arg {
+    Arg::new("release_dir")
+        .value_name("RELEASE_DIR")
+        .required(true)
+        .help("An unzipped RF2 release directory")
+}
+
+fn full() -> Arg {
+    Arg::new("full")
+        .long("full")
+        .action(ArgAction::SetTrue)
+        .help("Read the Full view instead of the Snapshot")
+}
+
+fn concept_id() -> Arg {
+    Arg::new("concept_id")
+        .value_name("CONCEPT_ID")
+        .help("Show this concept instead of a summary")
+}
+
+/// `random`'s options, one per [`RandomOptions`] field, each defaulting to
+/// [`RandomOptions::default`]'s value.
+fn random_command() -> Command {
+    let defaults = RandomOptions::default();
+    let number = |id: &'static str, default: String, help: &'static str| {
+        Arg::new(id)
+            .long(id.replace('_', "-"))
+            .value_parser(value_parser!(u64))
+            .default_value(default)
+            .help(help)
+    };
+    let percent = |id: &'static str, default: u8, help: &'static str| {
+        Arg::new(id)
+            .long(id.replace('_', "-"))
+            .value_parser(value_parser!(u8))
+            .default_value(default.to_string())
+            .help(help)
+    };
+    Command::new("random")
+        .about("Write a random, fictional RF2 Snapshot release (spec/15)")
+        .arg(
+            Arg::new("output_dir")
+                .value_name("OUTPUT_DIR")
+                .required(true)
+                .help("Directory to write into; created if missing, existing files are never overwritten"),
+        )
+        .arg(number(
+            "seed",
+            defaults.seed.to_string(),
+            "Seed: the same options always write the same bytes",
+        ))
+        .arg(number(
+            "concepts",
+            defaults.concepts.to_string(),
+            "Concepts below the top-level hierarchies",
+        ))
+        .arg(number(
+            "top_level",
+            defaults.top_level.to_string(),
+            "Top-level hierarchies under the root",
+        ))
+        .arg(number(
+            "attribute_types",
+            defaults.attribute_types.to_string(),
+            "Fictional attribute types",
+        ))
+        .arg(number(
+            "refsets",
+            defaults.refsets.to_string(),
+            "Fictional simple refsets",
+        ))
+        .arg(percent(
+            "attribute_percent",
+            defaults.attribute_percent,
+            "Percentage of concepts with a role group of attributes",
+        ))
+        .arg(percent(
+            "defined_percent",
+            defaults.defined_percent,
+            "Percentage of concepts with attributes that are fully defined",
+        ))
+        .arg(number(
+            "first_item",
+            defaults.first_item.to_string(),
+            "First item identifier of every generated SCTID",
+        ))
+        .arg(
+            Arg::new("effective_time")
+                .long("effective-time")
+                .value_name("YYYYMMDD")
+                .value_parser(EffectiveTime::parse)
+                .default_value(defaults.effective_time.to_string())
+                .help("effectiveTime of every row"),
+        )
+}
+
+/// The whole command line.
+fn command() -> Command {
+    SUBCOMMANDS.iter().fold(
+        Command::new("snomed")
+            .version(env!("CARGO_PKG_VERSION"))
+            .about("snomed — local SNOMED CT RF2 toolkit")
+            .after_help(
+                "<RELEASE_DIR> is an unzipped RF2 release directory. Commands read its\n\
+                 Snapshot view by default; pass `--full` to `load`, `validate`,\n\
+                 `classify`, `nnf`, or directory `export` to read the Full view.",
+            ),
+        |command, subcommand| command.subcommand((subcommand.define)()),
+    )
+}
+
+/// A required string argument's value. clap has already rejected a command
+/// line without it, so the empty fallback is never reached.
+fn text<'a>(matches: &'a ArgMatches, id: &str) -> &'a str {
+    matches.get_one::<String>(id).map_or("", String::as_str)
+}
+
+fn optional_text<'a>(matches: &'a ArgMatches, id: &str) -> Option<&'a str> {
+    matches.get_one::<String>(id).map(String::as_str)
+}
+
+/// A command line clap rejected: the message and usage clap rendered,
+/// without its own leading `error: `, which the binary adds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct UsageError {
+    /// clap's rendered message, usage line, and hint.
+    pub message: String,
+}
+
+impl std::fmt::Display for UsageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl Error for UsageError {}
+
+/// Parses `args` (the subcommand and its arguments, without the program
+/// name) and returns the subcommand's formatted output. An empty command
+/// line, `help`, `--help`, and `--version` return the rendered text as
+/// output; any other argument error is a [`UsageError`].
+///
+/// # Errors
+///
+/// A [`UsageError`] for a command line clap rejects; a
+/// [`ValidationFailed`] when `validate` finds issues (its report is in the
+/// error); otherwise the library crate's own error (a [`snomed_core::sctid::SctIdError`],
+/// `snomed_store::LoadError`, `snomed_ecl::EclError`, `snomed_random::RandomError`, …).
+///
+/// ```
+/// let dir = std::env::temp_dir().join(format!("snomed-cli-doc-{}", std::process::id()));
+/// # let _ = std::fs::remove_dir_all(&dir);
+/// let dir = dir.to_str().unwrap().to_string();
+/// let run = |args: &[&str]| {
+///     let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+///     snomed_cli::run(&args)
+/// };
+///
+/// let written = run(&["random", &dir, "--concepts", "50"]).unwrap();
+/// assert!(written.starts_with("wrote 6 file(s)"));
+/// let report = run(&["validate", &dir]).unwrap();
+/// assert!(report.contains("no issues found"));
+/// # std::fs::remove_dir_all(&dir).unwrap();
+/// ```
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let Some((cmd, rest)) = args.split_first() else {
-        return Ok(usage());
+    let argv = std::iter::once("snomed").chain(args.iter().map(String::as_str));
+    let matches = match command().try_get_matches_from(argv) {
+        Ok(matches) => matches,
+        Err(error) => return parse_failure(&error),
     };
-    match cmd.as_str() {
-        "sctid" => cmd_sctid(rest),
-        "load" => cmd_load(rest),
-        "lookup" => cmd_lookup(rest),
-        "ecl" => cmd_ecl(rest),
-        "export" => cmd_export(rest),
-        "validate" => cmd_validate(rest),
-        "classify" => cmd_classify(rest),
-        "nnf" => cmd_nnf(rest),
-        "help" | "-h" | "--help" => Ok(usage()),
-        other => Err(format!("unknown command `{other}` (try `snomed-cli help`)").into()),
+    let Some((name, sub_matches)) = matches.subcommand() else {
+        return Ok(command().render_help().to_string());
+    };
+    // clap accepts only the names in SUBCOMMANDS, so the lookup always
+    // succeeds; the help text is the (eagerly built) answer if it did not.
+    let help = Ok(command().render_help().to_string());
+    SUBCOMMANDS
+        .iter()
+        .find(|subcommand| subcommand.name == name)
+        .map_or(help, |subcommand| (subcommand.run)(sub_matches))
+}
+
+/// Help and version requests are output; every other parse failure is a
+/// [`UsageError`].
+fn parse_failure(error: &clap::Error) -> Result<String, Box<dyn Error>> {
+    let rendered = error.render().to_string();
+    match error.kind() {
+        ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => Ok(rendered),
+        _ => Err(Box::new(UsageError {
+            message: rendered
+                .strip_prefix("error: ")
+                .unwrap_or(&rendered)
+                .trim_end()
+                .to_string(),
+        })),
     }
 }
 
-fn usage() -> String {
-    let rows: &[(&str, &str)] = &[
-        ("sctid <id>", "validate an SCTID and show its structure"),
-        (
-            "load <release-dir> [--full]",
-            "load a release directory, print a summary",
-        ),
-        (
-            "lookup <release-dir> <id>",
-            "look up a concept: FSN, synonyms, parents, children",
-        ),
-        (
-            "ecl <release-dir> <expression>",
-            "evaluate an ECL expression (quote it)",
-        ),
-        (
-            "export <rf2-file> [output-file]",
-            "convert one RF2 file to NDJSON (stdout if no output file)",
-        ),
-        (
-            "export <release-dir> <output-dir> [--full]",
-            "convert every exportable file in a release directory to NDJSON",
-        ),
-        (
-            "validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...",
-            "check referential integrity, IS-A acyclicity, and module dependencies",
-        ),
-        (
-            "classify <release-dir> [concept-id] [--full]",
-            "classify the release's OWL axioms; show one concept's entailed supertypes, or a summary",
-        ),
-        (
-            "nnf <release-dir> [concept-id] [--full]",
-            "necessary normal form: proximal parents + redundancy-reduced attributes, or a summary",
-        ),
-    ];
-    let width = rows.iter().map(|(cmd, _)| cmd.len()).max().unwrap_or(0);
-
-    let mut out = String::new();
-    let _ = writeln!(out, "snomed-cli — local SNOMED CT RF2 toolkit\n");
-    let _ = writeln!(out, "USAGE:");
-    for (cmd, desc) in rows {
-        let _ = writeln!(out, "  snomed-cli {cmd:width$}   {desc}");
+fn release_type(full: bool) -> ReleaseType {
+    if full {
+        ReleaseType::Full
+    } else {
+        ReleaseType::Snapshot
     }
-    let _ = writeln!(
-        out,
-        "\n<release-dir> is an unzipped RF2 release directory. Commands read its\n\
-         Snapshot view by default; pass `--full` to `load`, `validate`,\n\
-         `classify`, `nnf`, or directory `export` to read the Full view."
-    );
-    out
 }
 
-fn cmd_sctid(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let [raw] = args else {
-        return Err("usage: sctid <id>".into());
-    };
+fn cmd_sctid(raw: &str) -> Result<String, Box<dyn Error>> {
     let id = SctId::parse(raw)?;
 
     let mut out = String::new();
@@ -168,36 +517,6 @@ fn component_type_label(id: SctId) -> String {
     }
 }
 
-fn parse_flag_args<'a>(
-    args: &'a [String],
-    usage_msg: &'static str,
-) -> Result<(Vec<&'a str>, ReleaseType), Box<dyn Error>> {
-    let mut positional = Vec::new();
-    let mut release_type = ReleaseType::Snapshot;
-    for a in args {
-        match a.as_str() {
-            "--full" => release_type = ReleaseType::Full,
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option `{other}`\nusage: {usage_msg}").into());
-            }
-            other => positional.push(other),
-        }
-    }
-    Ok((positional, release_type))
-}
-
-fn parse_load_args<'a>(
-    args: &'a [String],
-    usage_msg: &'static str,
-) -> Result<(&'a str, ReleaseType), Box<dyn Error>> {
-    let (positional, release_type) = parse_flag_args(args, usage_msg)?;
-    match positional.as_slice() {
-        [dir] => Ok((dir, release_type)),
-        [] => Err(format!("usage: {usage_msg}").into()),
-        [_, extra, ..] => Err(format!("unexpected argument `{extra}`\nusage: {usage_msg}").into()),
-    }
-}
-
 fn load(dir: &str, release_type: ReleaseType) -> Result<(SnapshotStore, String), Box<dyn Error>> {
     let start = Instant::now();
     let mut builder = SnapshotStoreBuilder::new();
@@ -218,8 +537,7 @@ fn load(dir: &str, release_type: ReleaseType) -> Result<(SnapshotStore, String),
     Ok((store, out))
 }
 
-fn cmd_load(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, release_type) = parse_load_args(args, "load <release-dir> [--full]")?;
+fn cmd_load(dir: &str, release_type: ReleaseType) -> Result<String, Box<dyn Error>> {
     let (store, mut out) = load(dir, release_type)?;
     let _ = writeln!(
         out,
@@ -248,39 +566,6 @@ impl std::fmt::Display for ValidationFailed {
 
 impl Error for ValidationFailed {}
 
-type ValidateArgs<'a> = (&'a str, ReleaseType, Vec<(SctId, EffectiveTime)>);
-
-fn parse_validate_args(args: &[String]) -> Result<ValidateArgs<'_>, Box<dyn Error>> {
-    let usage_msg = "validate <release-dir> [--full] [--module-version <module-id>=<YYYYMMDD>]...";
-    let mut dir = None;
-    let mut release_type = ReleaseType::Snapshot;
-    let mut module_versions = Vec::new();
-    let mut iter = args.iter();
-    while let Some(arg) = iter.next() {
-        match arg.as_str() {
-            "--full" => release_type = ReleaseType::Full,
-            "--module-version" => {
-                let spec = iter.next().ok_or_else(|| {
-                    format!(
-                        "`--module-version` requires `<module-id>=<YYYYMMDD>`\nusage: {usage_msg}"
-                    )
-                })?;
-                module_versions.push(parse_module_version_flag(spec)?);
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option `{other}`\nusage: {usage_msg}").into());
-            }
-            other => {
-                if dir.replace(other).is_some() {
-                    return Err(format!("unexpected argument `{other}`\nusage: {usage_msg}").into());
-                }
-            }
-        }
-    }
-    let dir = dir.ok_or_else(|| format!("usage: {usage_msg}"))?;
-    Ok((dir, release_type, module_versions))
-}
-
 fn parse_module_version_flag(spec: &str) -> Result<(SctId, EffectiveTime), Box<dyn Error>> {
     let Some((module, date)) = spec.split_once('=') else {
         return Err(format!(
@@ -291,8 +576,15 @@ fn parse_module_version_flag(spec: &str) -> Result<(SctId, EffectiveTime), Box<d
     Ok((SctId::parse(module)?, EffectiveTime::parse(date)?))
 }
 
-fn cmd_validate(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, release_type, module_versions) = parse_validate_args(args)?;
+fn cmd_validate(
+    dir: &str,
+    release_type: ReleaseType,
+    module_version_flags: &[String],
+) -> Result<String, Box<dyn Error>> {
+    let module_versions = module_version_flags
+        .iter()
+        .map(|flag| parse_module_version_flag(flag))
+        .collect::<Result<Vec<_>, _>>()?;
     let (store, mut out) = load(dir, release_type)?;
     let report = store.validate_with_module_versions(module_versions);
 
@@ -368,18 +660,6 @@ fn write_ids(out: &mut String, label: &str, ids: &[SctId]) {
     }
 }
 
-fn parse_classification_args<'a>(
-    args: &'a [String],
-    usage: &'static str,
-) -> Result<(&'a str, Option<SctId>, ReleaseType), Box<dyn Error>> {
-    let (positional, release_type) = parse_flag_args(args, usage)?;
-    match positional.as_slice() {
-        [dir] => Ok((dir, None, release_type)),
-        [dir, id] => Ok((dir, Some(SctId::parse(id)?), release_type)),
-        _ => Err(usage.into()),
-    }
-}
-
 /// Parses every active OWLExpression refset member in the loaded release
 /// and runs `snomed-classify`'s EL completion over the result. With a
 /// `concept-id`, shows that concept's entailed supertypes (spec/13);
@@ -387,9 +667,12 @@ fn parse_classification_args<'a>(
 /// `snomed-owl` doesn't support yet, spec/12) is skipped and reported —
 /// same "don't let one bad row block everything else" philosophy as
 /// `load`/`validate`, not a hard error.
-fn cmd_classify(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, concept_id, release_type) =
-        parse_classification_args(args, "usage: classify <release-dir> [concept-id] [--full]")?;
+fn cmd_classify(
+    dir: &str,
+    concept_id: Option<&str>,
+    release_type: ReleaseType,
+) -> Result<String, Box<dyn Error>> {
+    let concept_id = concept_id.map(SctId::parse).transpose()?;
 
     let (store, mut out) = load(dir, release_type)?;
     let axioms = load_owl_axioms(&store, &mut out);
@@ -476,9 +759,12 @@ fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Vec<Axiom> {
 /// redundancy-reduced attributes — built on `snomed-classify`'s
 /// classification, one layer up from `classify` itself. With a
 /// `concept-id`, shows that concept's form; without one, a summary.
-fn cmd_nnf(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, concept_id, release_type) =
-        parse_classification_args(args, "usage: nnf <release-dir> [concept-id] [--full]")?;
+fn cmd_nnf(
+    dir: &str,
+    concept_id: Option<&str>,
+    release_type: ReleaseType,
+) -> Result<String, Box<dyn Error>> {
+    let concept_id = concept_id.map(SctId::parse).transpose()?;
 
     let (store, mut out) = load(dir, release_type)?;
     let axioms = load_owl_axioms(&store, &mut out);
@@ -575,11 +861,64 @@ fn concept_name(store: &SnapshotStore, id: SctId) -> &str {
     }
 }
 
-fn cmd_lookup(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, id_raw) = match args {
-        [dir, id] => (dir.as_str(), id.as_str()),
-        _ => return Err("usage: lookup <release-dir> <id>".into()),
-    };
+/// Generates a random release (spec/15) and writes it under `OUTPUT_DIR`.
+fn cmd_random(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
+    let number = |id: &str, default: u64| matches.get_one::<u64>(id).copied().unwrap_or(default);
+    let percent = |id: &str, default: u8| matches.get_one::<u8>(id).copied().unwrap_or(default);
+    let output_dir = text(matches, "output_dir");
+    let mut options = RandomOptions::default();
+    options.seed = number("seed", options.seed);
+    options.concepts = number("concepts", options.concepts);
+    options.top_level = number("top_level", options.top_level);
+    options.attribute_types = number("attribute_types", options.attribute_types);
+    options.refsets = number("refsets", options.refsets);
+    options.attribute_percent = percent("attribute_percent", options.attribute_percent);
+    options.defined_percent = percent("defined_percent", options.defined_percent);
+    options.first_item = number("first_item", options.first_item);
+    options.effective_time = matches
+        .get_one::<EffectiveTime>("effective_time")
+        .copied()
+        .unwrap_or(options.effective_time);
+    let release = generate(&options)?;
+    let written = release.write_snapshot(Path::new(output_dir))?;
+
+    let is_a = release
+        .relationships
+        .iter()
+        .filter(|r| r.type_id == snomed_core::constants::IS_A)
+        .count();
+    let mut out = String::new();
+    let _ = writeln!(out, "wrote {} file(s) to {output_dir}", written.len());
+    let _ = writeln!(out, "  concepts:               {}", release.concepts.len());
+    let _ = writeln!(
+        out,
+        "  descriptions:           {}",
+        release.descriptions.len()
+    );
+    let _ = writeln!(
+        out,
+        "  inferred relationships: {} ({is_a} IS-A)",
+        release.relationships.len()
+    );
+    let _ = writeln!(
+        out,
+        "  OWL axioms:             {}",
+        release.owl_members.len()
+    );
+    let _ = writeln!(
+        out,
+        "  language members:       {}",
+        release.language_members.len()
+    );
+    let _ = writeln!(
+        out,
+        "  simple refset members:  {}",
+        release.simple_members.len()
+    );
+    Ok(out)
+}
+
+fn cmd_lookup(dir: &str, id_raw: &str) -> Result<String, Box<dyn Error>> {
     let id = SctId::parse(id_raw)?;
     let (store, _) = load(dir, ReleaseType::Snapshot)?;
 
@@ -617,11 +956,7 @@ fn write_related(out: &mut String, label: &str, ids: &[SctId], store: &SnapshotS
     }
 }
 
-fn cmd_ecl(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (dir, expr_str) = match args {
-        [dir, expr] => (dir.as_str(), expr.as_str()),
-        _ => return Err("usage: ecl <release-dir> <expression> (quote the expression)".into()),
-    };
+fn cmd_ecl(dir: &str, expr_str: &str) -> Result<String, Box<dyn Error>> {
     let expr = snomed_ecl::parse(expr_str)?;
     let (store, _) = load(dir, ReleaseType::Snapshot)?;
     let matches = snomed_ecl::evaluate(&expr, &store);
@@ -641,27 +976,19 @@ fn cmd_ecl(args: &[String]) -> Result<String, Box<dyn Error>> {
 /// whole-release-directory mode (`export <release-dir> <output-dir>
 /// [--full]`), auto-detected by whether the first argument is a directory —
 /// so the common single-file shape needs no extra flag.
-fn cmd_export(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let usage =
-        "usage: export <rf2-file> [output-file] | export <release-dir> <output-dir> [--full]";
-    let first_positional = args.iter().find(|a| a.as_str() != "--full").ok_or(usage)?;
-    if Path::new(first_positional).is_dir() || args.iter().any(|a| a == "--full") {
-        cmd_export_dir(args)
+fn cmd_export(input: &str, output: Option<&str>, full: bool) -> Result<String, Box<dyn Error>> {
+    if Path::new(input).is_dir() || full {
+        let out_dir = output.ok_or("usage: snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]")?;
+        cmd_export_dir(input, out_dir, release_type(full))
     } else {
-        cmd_export_file(args)
+        cmd_export_file(input, output)
     }
 }
 
 /// Converts one RF2 file to NDJSON, dispatching by (content type, summary)
 /// exactly like `SnapshotStoreBuilder::load_release_dir`'s internal
 /// dispatch — same content types, just serialized instead of stored.
-fn cmd_export_file(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let (input, output) = match args {
-        [input] => (input.as_str(), None),
-        [input, output] => (input.as_str(), Some(output.as_str())),
-        _ => return Err("usage: export <rf2-file> [output-file]".into()),
-    };
-
+fn cmd_export_file(input: &str, output: Option<&str>) -> Result<String, Box<dyn Error>> {
     let path = Path::new(input);
     let file_name = utf8_file_name(path)?;
     let parsed = ReleaseFileName::parse(file_name)?;
@@ -690,14 +1017,11 @@ fn cmd_export_file(args: &[String]) -> Result<String, Box<dyn Error>> {
 /// rejected before writing any files. Unsupported content types
 /// are skipped and reported, same as `load`; malformed data in a
 /// recognized file is a hard error, same as `load`.
-fn cmd_export_dir(args: &[String]) -> Result<String, Box<dyn Error>> {
-    let usage = "usage: export <release-dir> <output-dir> [--full]";
-    let (positional, release_type) = parse_flag_args(args, usage)?;
-    let (dir, out_dir) = match positional.as_slice() {
-        [dir, out_dir] => (*dir, *out_dir),
-        _ => return Err(usage.into()),
-    };
-
+fn cmd_export_dir(
+    dir: &str,
+    out_dir: &str,
+    release_type: ReleaseType,
+) -> Result<String, Box<dyn Error>> {
     let mut protected = Vec::new();
     let mut files = Vec::new();
     for view in [ReleaseType::Full, ReleaseType::Snapshot, ReleaseType::Delta] {
@@ -1070,19 +1394,29 @@ mod tests {
     #[test]
     fn no_args_prints_usage() {
         let out = run(&[]).unwrap();
-        assert!(out.contains("USAGE"));
+        assert!(out.contains("Usage: snomed [COMMAND]"), "{out}");
     }
 
     #[test]
-    fn help_prints_usage() {
-        let out = run(&args(&["help"])).unwrap();
-        assert!(out.contains("USAGE"));
+    fn help_and_version_are_output_not_errors() {
+        for flags in [&["help"][..], &["--help"], &["-h"], &["help", "random"]] {
+            let out = run(&args(flags)).unwrap();
+            assert!(out.contains("Usage: snomed"), "{flags:?}: {out}");
+        }
+        let version = run(&args(&["--version"])).unwrap();
+        assert_eq!(version, format!("snomed {}\n", env!("CARGO_PKG_VERSION")));
     }
 
     #[test]
     fn unknown_command_errors() {
         let err = run(&args(&["nope"])).unwrap_err();
-        assert!(err.to_string().contains("unknown command"));
+        let usage = err.downcast_ref::<UsageError>().unwrap();
+        assert!(
+            usage.message.starts_with("unrecognized subcommand 'nope'"),
+            "{usage}"
+        );
+        assert!(!usage.message.ends_with('\n'));
+        assert_eq!(err.to_string(), usage.message);
     }
 
     #[test]
@@ -1101,7 +1435,7 @@ mod tests {
     #[test]
     fn load_missing_dir_errors() {
         let err = run(&args(&["load"])).unwrap_err();
-        assert!(err.to_string().contains("usage"));
+        assert!(err.to_string().contains("Usage: snomed load"), "{err}");
     }
 
     #[test]
@@ -1118,13 +1452,14 @@ mod tests {
     }
 
     #[test]
-    fn load_argument_parser_accepts_full_and_rejects_extras() {
-        let full_args = args(&["release", "--full"]);
-        let parsed = parse_load_args(&full_args, "load <release-dir>").unwrap();
-        assert_eq!(parsed, ("release", ReleaseType::Full));
-
-        let error = parse_load_args(&args(&["one", "two"]), "load <release-dir>").unwrap_err();
-        assert!(error.to_string().contains("unexpected argument `two`"));
+    fn load_accepts_full_and_rejects_extras() {
+        assert_eq!(release_type(true), ReleaseType::Full);
+        assert_eq!(release_type(false), ReleaseType::Snapshot);
+        let error = run(&args(&["load", "one", "two"])).unwrap_err();
+        assert!(
+            error.to_string().contains("unexpected argument 'two'"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1133,16 +1468,24 @@ mod tests {
             "sctid", "load", "validate", "lookup", "ecl", "classify", "nnf", "export",
         ] {
             let error = run(&args(&[command])).unwrap_err();
-            assert!(error.to_string().contains("usage"), "{command}: {error}");
+            assert!(error.to_string().contains("Usage:"), "{command}: {error}");
         }
 
         for command in ["classify", "nnf"] {
             let error = run(&args(&[command, "--full"])).unwrap_err();
-            assert!(error.to_string().contains("usage"), "{command}: {error}");
+            assert!(error.to_string().contains("Usage:"), "{command}: {error}");
         }
 
         let error = run(&args(&["export", "one", "two", "three"])).unwrap_err();
-        assert!(error.to_string().contains("usage: export"));
+        assert!(
+            error.to_string().contains("Usage: snomed export"),
+            "{error}"
+        );
+        let error = run(&args(&["export", "one", "--full"])).unwrap_err();
+        assert!(
+            error.to_string().contains("usage: snomed export"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -1201,17 +1544,20 @@ mod tests {
 
         let out_file = root.join("out-file");
         fs::write(&out_file, "not a directory").unwrap();
-        assert!(cmd_export_dir(&args(&[root_text, out_file.to_str().unwrap()])).is_err());
+        assert!(
+            cmd_export_dir(root_text, out_file.to_str().unwrap(), ReleaseType::Snapshot).is_err()
+        );
 
         let release = root.join("release");
         let out_dir = root.join("out-dir");
         fs::create_dir_all(&release).unwrap();
         let malformed = release.join("sct2_Concept_Snapshot_INT_20240131.txt");
         fs::write(&malformed, "malformed header\n").unwrap();
-        assert!(cmd_export_dir(&args(&[
+        assert!(cmd_export_dir(
             release.to_str().unwrap(),
-            out_dir.to_str().unwrap()
-        ]))
+            out_dir.to_str().unwrap(),
+            ReleaseType::Snapshot
+        )
         .is_err());
 
         fs::write(
@@ -1222,13 +1568,14 @@ mod tests {
         .unwrap();
         fs::create_dir_all(&out_dir).unwrap();
         fs::create_dir_all(out_dir.join("sct2_Concept_Snapshot_INT_20240131.ndjson")).unwrap();
-        assert!(cmd_export_dir(&args(&[
+        assert!(cmd_export_dir(
             release.to_str().unwrap(),
-            out_dir.to_str().unwrap()
-        ]))
+            out_dir.to_str().unwrap(),
+            ReleaseType::Snapshot
+        )
         .is_err());
 
-        assert!(cmd_export_dir(&args(&[missing, out_dir.to_str().unwrap()])).is_err());
+        assert!(cmd_export_dir(missing, out_dir.to_str().unwrap(), ReleaseType::Snapshot).is_err());
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -1236,7 +1583,7 @@ mod tests {
     #[test]
     fn unchecked_identifier_and_non_utf8_path_helpers_are_total() {
         assert_eq!(component_type_label(SctId::new_unchecked(1)), "unknown");
-        assert!(cmd_export_file(&args(&["/"])).is_err());
+        assert!(cmd_export_file("/", None).is_err());
 
         #[cfg(unix)]
         {

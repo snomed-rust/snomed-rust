@@ -4,7 +4,8 @@
 > in-memory snapshot store with hierarchy queries, ECL (Expression
 > Constraint Language), FHIR terminology building blocks, OWL axiom
 > parsing, and EL-profile subsumption classification with necessary normal
-> form generation. Nine published crates, zero external dependencies.
+> form generation, plus fictional random releases and the `snomed` CLI. Ten
+> published crates; the libraries have zero external dependencies.
 
 Independent community project, not affiliated with, endorsed by, or
 certified by SNOMED International. Ships no SNOMED CT content — release
@@ -39,6 +40,7 @@ links, lives at the project repository's own
 - [spec/12-owl.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/12-owl.md): OWL 2 functional-syntax subset used in the OWL Expression refset
 - [spec/13-classification.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/13-classification.md): EL-profile subsumption classification
 - [spec/14-necessary-normal-form.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/14-necessary-normal-form.md): necessary normal form (RF2 relationship) generation
+- [spec/15-random.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/15-random.md): random, fictional, deterministic release generation
 
 ## Crates
 
@@ -50,7 +52,8 @@ links, lives at the project repository's own
 - [snomed-fhir](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-fhir/README.md): FHIR terminology service building blocks
 - [snomed-owl](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-owl/README.md): OWL 2 functional-syntax parser
 - [snomed-classify](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-classify/README.md): EL subsumption classifier, necessary normal form generation
-- [snomed-cli](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-cli/README.md): `snomed-cli` binary — `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`
+- [snomed-random](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-random/README.md): seeded, deterministic, fictional RF2 releases for demos, tests, and benchmarks
+- [snomed-cli](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-cli/README.md): `snomed` binary — `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `random`
 
 ## Project policies
 

@@ -9,8 +9,9 @@ forge, or a dependency changes. Next review: 2027-12.
 
 ## What the code does
 
-The published crates do no cryptography and open no network connection. They have
-no external dependency, they read local RF2 files, and they write to a path or a
+The published crates do no cryptography and open no network connection. The
+library crates have no external dependency, and `snomed-cli`'s one (`clap`, with
+`anstyle` and `clap_lex`) does no cryptography. They read local RF2 files, and they write to a path or a
 buffer that the caller chooses. So there is no TLS setting, key, token, or
 signature format here to migrate. No database is used.
 

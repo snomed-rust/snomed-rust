@@ -43,10 +43,13 @@ or analytics pipelines.
 | [`snomed-fhir`](snomed-fhir) | FHIR terminology service building blocks: `$subsumes`, `$lookup`, `$expand` |
 | [`snomed-owl`](snomed-owl) | Parser for the OWL 2 functional-syntax subset used in the OWL Expression reference set |
 | [`snomed-classify`](snomed-classify) | EL-profile subsumption classifier (completion algorithm) over OWL axioms, plus necessary normal form (RF2 relationship) generation |
-| [`snomed-cli`](snomed-cli) | `snomed-cli` binary: `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf` subcommands |
+| [`snomed-random`](snomed-random) | Seeded, deterministic, fictional RF2 releases — concepts, descriptions, OWL axioms, inferred relationships from necessary normal form, language and simple refsets — for demos, tests, and benchmarks without licensed content (spec/15) |
+| [`snomed-cli`](snomed-cli) | the `snomed` binary: `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `random` subcommands (clap) |
 
-Two development-tool packages sit deliberately **outside** the workspace, so
-the published crates keep zero dependencies — dev-dependencies included — and
+The library crates have zero dependencies — dev-dependencies included. The
+one external dependency in the workspace is `snomed-cli`'s `clap` (builder
+API, default features off, no proc macros), recorded in `plan.md`. Two
+development-tool packages sit deliberately **outside** the workspace, so
 `cargo build`/`cargo test`/`cargo clippy` never build either one:
 
 | Package | Purpose |
@@ -159,7 +162,16 @@ let entailed = report
     .is_subsumed_by(SctId::parse("404684003")?, constants::ROOT_CONCEPT);
 ```
 
-Or from the terminal, once you have an unzipped RF2 release directory:
+Or from the terminal with the `snomed` binary (`cargo install snomed-cli`).
+No release yet? Generate a fictional one first (spec/15):
+
+```sh
+snomed random ./random-release --concepts 5000 --seed 42
+snomed validate ./random-release
+snomed ecl ./random-release "<< 138875005"
+```
+
+With an unzipped RF2 release directory, from a checkout:
 
 ```sh
 cargo run -p snomed-cli -- sctid 22298006

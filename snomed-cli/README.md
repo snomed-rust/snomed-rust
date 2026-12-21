@@ -7,38 +7,58 @@ Health Terminology Standards Development Organisation (IHTSDO). Use of the
 trademarks does not constitute endorsement of this product by IHTSDO. This
 project is an independent work.
 
-A command-line interface binary over the `snomed` workspace: validate an SCTID,
-sanity-check an RF2 release directory, look up a concept's neighborhood, run an
-ECL query, classify a release's OWL axioms, or compute their necessary normal
-form — all from the terminal, without writing Rust.
+A command-line interface over the `snomed` workspace. Installing it gives you
+one binary, **`snomed`**, which can:
+
+- validate an SCTID;
+- sanity-check an RF2 release directory;
+- look up a concept's neighborhood;
+- run an ECL query;
+- export RF2 to NDJSON;
+- classify a release's OWL axioms, or compute their necessary normal form;
+- write a random, fictional release to try all of the above on.
+
+All of it works from the terminal, without writing Rust.
 
 ## Install / run
 
-From the workspace root:
+```sh
+cargo install snomed-cli          # installs the `snomed` binary
+snomed --help
+```
+
+From the workspace root, during development:
 
 ```sh
 cargo run -p snomed-cli -- <subcommand> [args...]
+cargo build -p snomed-cli --release && ./target/release/snomed <subcommand> [args...]
 ```
 
-Or build the binary once and use it directly:
+No SNOMED CT release? Generate a fictional one and use it like the real thing:
 
 ```sh
-cargo build -p snomed-cli --release
-./target/release/snomed-cli <subcommand> [args...]
+snomed random ./release --concepts 2000 --seed 7
+snomed validate ./release
+snomed lookup ./release 138875005
+snomed ecl ./release "<< 138875005"
 ```
 
 ## Subcommands
 
 ```
-snomed-cli sctid <id>                       validate an SCTID and show its structure
-snomed-cli load <release-dir> [--full]      load a release directory, print a summary
-snomed-cli lookup <release-dir> <id>        look up a concept: FSN, synonyms, parents, children
-snomed-cli ecl <release-dir> <expression>   evaluate an ECL expression (quote it)
-snomed-cli export <rf2-file> [output-file]  convert one RF2 file to NDJSON (stdout if no output file)
-snomed-cli export <release-dir> <output-dir> [--full]  convert every exportable file in a release directory to NDJSON
-snomed-cli validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  check referential integrity, IS-A acyclicity, and module dependencies
-snomed-cli classify <release-dir> [concept-id] [--full]  classify the release's OWL axioms
-snomed-cli nnf <release-dir> [concept-id] [--full]  necessary normal form: proximal parents + reduced attributes
+snomed sctid <ID>                                  validate an SCTID and show its structure
+snomed load <RELEASE_DIR> [--full]                 load a release directory, print a summary
+snomed lookup <RELEASE_DIR> <ID>                   look up a concept: FSN, synonyms, parents, children
+snomed ecl <RELEASE_DIR> <EXPRESSION>              evaluate an ECL expression (quote it)
+snomed export <RF2_FILE> [OUTPUT_FILE]             convert one RF2 file to NDJSON (stdout if no output file)
+snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]  convert every exportable file in a release directory
+snomed validate <RELEASE_DIR> [--full] [--module-version <ID>=<YYYYMMDD>]...
+snomed classify <RELEASE_DIR> [CONCEPT_ID] [--full]
+snomed nnf <RELEASE_DIR> [CONCEPT_ID] [--full]
+snomed random <OUTPUT_DIR> [--seed N] [--concepts N] [--top-level N] [--attribute-types N]
+              [--refsets N] [--attribute-percent P] [--defined-percent P]
+              [--first-item N] [--effective-time YYYYMMDD]
+snomed help [SUBCOMMAND]
 ```
 
 `<release-dir>` is an unzipped RF2 release directory (i.e. the folder
@@ -50,7 +70,7 @@ either works). `load`/`lookup`/`ecl` read the **Snapshot** view by default;
 ### `sctid`
 
 ```sh
-$ snomed-cli sctid 22298006
+$ snomed sctid 22298006
 22298006
   component type: Concept
   format:         short (International)
@@ -64,7 +84,7 @@ No release directory needed — pure SCTID structural validation.
 ### `load`
 
 ```sh
-$ snomed-cli load ./SnomedCT_InternationalRF2_PRODUCTION_20250801T120000Z/Snapshot
+$ snomed load ./SnomedCT_InternationalRF2_PRODUCTION_20250801T120000Z/Snapshot
 loaded <N> file(s), skipped <M> in <elapsed>
   skipped <path>: Readme.txt: not an RF2 release file name
   ...
@@ -84,7 +104,7 @@ references and cyclic hierarchy, see `validate` below.
 ### `lookup`
 
 ```sh
-$ snomed-cli lookup ./Snapshot 22298006
+$ snomed lookup ./Snapshot 22298006
 22298006  active=true  module=900000000000207008
   FSN: Myocardial infarction (disorder)
   synonym: Heart attack
@@ -100,7 +120,7 @@ contents depend on the loaded release.)
 ### `ecl`
 
 ```sh
-$ snomed-cli ecl ./Snapshot "<< 404684003 MINUS << 64572001"
+$ snomed ecl ./Snapshot "<< 404684003 MINUS << 64572001"
 <N> match(es)
 404684003  Clinical finding (finding)
 ...
@@ -118,18 +138,18 @@ set, which is worth knowing before you read the output — the ids that come
 back are not descendants of what you asked about:
 
 ```sh
-$ snomed-cli ecl ./Snapshot "< 19829001 . 116676008"
+$ snomed ecl ./Snapshot "< 19829001 . 116676008"
 ```
 
 ### `export`
 
 ```sh
-$ snomed-cli export sct2_Concept_Snapshot_INT_20250801.txt
+$ snomed export sct2_Concept_Snapshot_INT_20250801.txt
 {"id":"138875005","effectiveTime":"20190731","active":true,"moduleId":"900000000000207008","definitionStatusId":"900000000000074008"}
 {"id":"404684003","effectiveTime":"20190731","active":true,"moduleId":"900000000000207008","definitionStatusId":"900000000000074008"}
 ...
 
-$ snomed-cli export sct2_Concept_Snapshot_INT_20250801.txt concepts.ndjson
+$ snomed export sct2_Concept_Snapshot_INT_20250801.txt concepts.ndjson
 wrote 361763 line(s) to concepts.ndjson
 ```
 
@@ -158,7 +178,7 @@ mode this holds for each file, not for the directory as a whole.
 the first argument is a directory rather than a file:
 
 ```sh
-$ snomed-cli export ./Snapshot ./ndjson-out
+$ snomed export ./Snapshot ./ndjson-out
 exported 2 file(s), skipped 0 to ./ndjson-out
 $ ls ./ndjson-out
 sct2_Concept_Snapshot_INT_20190731.ndjson
@@ -181,7 +201,7 @@ the directory-walking and release-view-filtering logic itself lives in
 ### `validate`
 
 ```sh
-$ snomed-cli validate ./Snapshot
+$ snomed validate ./Snapshot
 loaded <N> file(s), skipped <M> in <elapsed>
 no issues found (<count> concepts checked)
 ```
@@ -189,7 +209,7 @@ no issues found (<count> concepts checked)
 Or, when it finds something:
 
 ```sh
-$ snomed-cli validate ./Snapshot
+$ snomed validate ./Snapshot
 loaded 2 file(s), skipped 0 in 422.88µs
 1 issue(s) found:
   dangling relationship source references (1):
@@ -216,7 +236,7 @@ are out of scope for now — see `snomed-store/README.md`.
 ### `classify`
 
 ```sh
-$ snomed-cli classify ./Snapshot 22298006
+$ snomed classify ./Snapshot 22298006
 loaded 3 file(s), skipped 0 in 1.90ms
 OWL axioms: 2 parsed, 0 failed to parse
 22298006 is entailed to be subsumed by 2 concept(s):
@@ -234,7 +254,7 @@ axiom. Only the file count/elapsed time are illustrative.)
 Without a `concept-id`, prints a summary instead:
 
 ```sh
-$ snomed-cli classify ./Snapshot
+$ snomed classify ./Snapshot
 loaded 3 file(s), skipped 0 in 1.41ms
 OWL axioms: 2 parsed, 0 failed to parse
 3 concept(s) classified, 3 entailed subsumption pair(s) total
@@ -255,7 +275,7 @@ counted and reported, never silently dropped. Both failure lists cap at
 ### `nnf`
 
 ```sh
-$ snomed-cli nnf ./Snapshot 22298006
+$ snomed nnf ./Snapshot 22298006
 loaded 3 file(s), skipped 0 in 1.01ms
 OWL axioms: 2 parsed, 0 failed to parse
 22298006 necessary normal form:
@@ -277,7 +297,7 @@ are illustrative.)
 Without a `concept-id`, prints a summary instead:
 
 ```sh
-$ snomed-cli nnf ./Snapshot
+$ snomed nnf ./Snapshot
 loaded 3 file(s), skipped 0 in 0.70ms
 OWL axioms: 2 parsed, 0 failed to parse
 3 concept(s), 2 proximal parent(s), 0 attribute(s) total
@@ -291,21 +311,55 @@ lines show `group <N>: <type> (<name>) = <destination> (<name>)`, with
 constructs (now also including a stated attribute whose filler isn't a
 plain concept) are reported the same way `classify` reports them.
 
+### `random`
+
+```sh
+$ snomed random ./release --concepts 300 --seed 9
+wrote 6 file(s) to ./release
+  concepts:               328
+  descriptions:           656
+  inferred relationships: 1519 (328 IS-A)
+  OWL axioms:             327
+  language members:       656
+  simple refset members:  145
+```
+
+(The counts above are real output for these options. The same options
+always write the same bytes, so you will see exactly these numbers.)
+
+Writes a seeded, fictional RF2 Snapshot release (`snomed-random`, spec/15).
+It holds the root and 13 metadata concepts, top-level hierarchies, a random
+hierarchy below them, attribute types, simple refsets, FSNs and synonyms, one
+OWL axiom per concept, and the inferred relationships. Those are the necessary
+normal form of the axioms, which is why there are more of them than stated
+attributes: inherited attributes are included. The release loads, validates
+and classifies cleanly. An existing file is never overwritten: a second run
+into the same directory fails and names the file. `snomed help random` lists
+each option's default.
+
 ## Design
 
-`src/lib.rs::run(args) -> Result<String, Box<dyn Error>>` holds all the
-logic and returns formatted output as a `String` rather than printing
-directly — every subcommand is unit- and integration-testable by calling
-`run` with a slice of strings and asserting on the returned text, with no
-need to spawn the compiled binary. `src/main.rs` is intentionally about ten
-lines: collect `std::env::args()`, call `run`, print the result or the
-error message, set the exit code.
+`src/lib.rs::run(args) -> Result<String, Box<dyn Error>>` holds all the logic.
+It returns formatted output as a `String` rather than printing, so every
+subcommand is unit- and integration-testable by calling `run` with a slice
+of strings and asserting on the text, without spawning the binary. Argument
+errors come back as a `UsageError` carrying clap's message. `src/main.rs`
+is a few lines: collect `std::env::args_os()`, call `run`, print the result
+or the error, and set the exit code.
 
-This crate is deliberately a thin presentation layer. Argument parsing is
-hand-rolled (no `clap`) — a continuation of the workspace's
-zero-external-dependency stance, not an oversight. See
-`agents/cli-engineer.md` in the repo root before adding a subcommand or a
-dependency.
+This crate is deliberately a thin presentation layer. Argument parsing uses
+clap's **builder** API, the workspace's one external dependency (recorded in
+`plan.md`). Default features are off and there are no derive macros, so no
+proc-macro crates come with it. The command line is built from one table,
+`SUBCOMMANDS`, which also dispatches it, so the help text and the handlers
+cannot drift apart. See `agents/cli-engineer.md` in the repo root before
+adding a subcommand or a dependency.
+
+`examples/in_process.rs` drives the whole command line in process:
+
+```sh
+cargo run --example in_process -p snomed-cli
+```
 
 ## Known gaps
 

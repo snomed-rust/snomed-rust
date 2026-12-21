@@ -53,7 +53,7 @@ where it gets made.
 
 ## §4. The release is scoped the way this workspace always scopes one
 
-All nine crates publish together, in the dependency order `CHANGELOG.md`
+All ten crates publish together, in the dependency order `CHANGELOG.md`
 states, at the one shared version number. This authority does not extend
 to publishing a subset of crates or picking different version numbers
 per crate, which this workspace has never done and this policy does not

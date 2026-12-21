@@ -94,7 +94,7 @@ fn binary_reports_position_of_non_unicode_argument() {
         use std::os::windows::ffi::OsStringExt;
         std::ffi::OsString::from_wide(&[0xd800])
     };
-    let output = Command::new(env!("CARGO_BIN_EXE_snomed-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_snomed"))
         .arg("load")
         .arg(invalid)
         .output()
@@ -106,10 +106,12 @@ fn binary_reports_position_of_non_unicode_argument() {
 
 #[test]
 fn binary_entry_point_prints_success_and_error_results() {
-    let binary = env!("CARGO_BIN_EXE_snomed-cli");
+    let binary = env!("CARGO_BIN_EXE_snomed");
     let help = Command::new(binary).arg("help").output().unwrap();
     assert!(help.status.success());
-    assert!(String::from_utf8(help.stdout).unwrap().contains("USAGE:"));
+    assert!(String::from_utf8(help.stdout)
+        .unwrap()
+        .contains("Usage: snomed [COMMAND]"));
 
     let error = Command::new(binary).arg("not-a-command").output().unwrap();
     assert_eq!(error.status.code(), Some(1));
@@ -126,9 +128,12 @@ fn binary_entry_point_prints_success_and_error_results() {
         .unwrap();
     assert_eq!(extra.status.code(), Some(1));
     assert!(extra.stdout.is_empty());
-    assert!(String::from_utf8(extra.stderr)
-        .unwrap()
-        .contains("usage: sctid <id>"));
+    let stderr = String::from_utf8(extra.stderr).unwrap();
+    assert!(
+        stderr.starts_with("error: unexpected argument '404684003'"),
+        "{stderr}"
+    );
+    assert!(stderr.contains("Usage: snomed sctid <ID>"), "{stderr}");
 
     let tmp = TempDir::new("binary-classify-skipped");
     write_synthetic_release(tmp.path());
@@ -797,7 +802,7 @@ fn export_dir_reads_the_full_view_with_the_full_flag() {
     ])
     .unwrap_err();
     assert!(
-        err.to_string().contains("unknown option `--bogus`"),
+        err.to_string().contains("unexpected argument '--bogus'"),
         "{err}"
     );
     assert!(!Path::new("--bogus").exists());
@@ -1141,7 +1146,7 @@ fn validate_fails_an_empty_release_directory() {
 #[test]
 fn validate_binary_exits_non_zero_on_findings_and_prints_the_report() {
     let tmp = TempDir::new("validate-binary-empty");
-    let output = std::process::Command::new(env!("CARGO_BIN_EXE_snomed-cli"))
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_snomed"))
         .args(["validate", tmp.path().to_str().unwrap()])
         .output()
         .unwrap();
@@ -1166,7 +1171,7 @@ fn validate_binary_reports_dangling_sources_when_no_concepts_were_loaded() {
              {id}\t20190731\t1\t900000000000207008\t138875005\t#1\t0\t404684003\t900000000000011006\t900000000000451002\n"
         ),
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_snomed-cli"))
+    let output = Command::new(env!("CARGO_BIN_EXE_snomed"))
         .arg("validate")
         .arg(tmp.path())
         .output()
@@ -1359,7 +1364,7 @@ fn validate_distinguishes_unverified_and_declared_module_versions() {
 #[test]
 fn cli_usage_lookup_without_fsn_and_export_full_non_dir_errors() {
     let usage = snomed_cli::run(&[]).unwrap();
-    assert!(usage.contains("snomed-cli"), "{usage}");
+    assert!(usage.contains("Usage: snomed [COMMAND]"), "{usage}");
 
     let tmp = TempDir::new("cli-lookup-no-fsn");
     write(
@@ -1687,4 +1692,128 @@ fn directory_export_refuses_shared_publication_paths_including_dangling_links() 
     .unwrap();
     let err = export(&release, &out_cycle).unwrap_err();
     assert!(err.contains("too many symbolic links"), "{err}");
+}
+
+fn run(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
+    let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+    snomed_cli::run(&args)
+}
+
+#[test]
+fn random_writes_a_release_every_other_command_accepts() {
+    // spec/15 rule 3, end to end through the command line.
+    let tmp = TempDir::new("random-release");
+    let dir = tmp.path().join("release");
+    let dir = dir.to_str().unwrap();
+    let out = run(&["random", dir, "--concepts", "300", "--seed", "9"]).unwrap();
+    assert!(
+        out.starts_with(&format!("wrote 6 file(s) to {dir}\n")),
+        "{out}"
+    );
+    assert!(out.contains("  concepts:               328\n"), "{out}");
+
+    let load = run(&["load", dir]).unwrap();
+    assert!(load.contains("loaded 6 file(s), skipped 0"), "{load}");
+    assert!(load.contains("concepts: 328 (328 active)"), "{load}");
+    let validate = run(&["validate", dir]).unwrap();
+    assert!(
+        validate.contains("no issues found (328 concepts checked)"),
+        "{validate}"
+    );
+    let classify = run(&["classify", dir]).unwrap();
+    assert!(
+        classify.contains("OWL axioms: 327 parsed, 0 failed to parse"),
+        "{classify}"
+    );
+    assert!(!classify.contains("not modeled"), "{classify}");
+    let ecl = run(&["ecl", dir, "<< 138875005"]).unwrap();
+    assert!(ecl.starts_with("328 match(es)"), "{ecl}");
+    let lookup = run(&["lookup", dir, "116680003"]).unwrap();
+    assert!(lookup.contains("FSN: Is a (attribute)"), "{lookup}");
+
+    // spec/15 rule 7: a second run into the same directory fails and
+    // names the file it refused to replace.
+    let again = run(&["random", dir]).unwrap_err().to_string();
+    assert!(
+        again.contains("sct2_Concept_Snapshot_INT_20250801.txt"),
+        "{again}"
+    );
+}
+
+#[test]
+fn random_options_reach_the_generator_and_bad_ones_fail() {
+    let tmp = TempDir::new("random-options");
+    let dir = tmp.path().join("release");
+    let dir = dir.to_str().unwrap();
+    let out = run(&[
+        "random",
+        dir,
+        "--seed",
+        "3",
+        "--concepts",
+        "20",
+        "--top-level",
+        "2",
+        "--attribute-types",
+        "0",
+        "--refsets",
+        "1",
+        "--attribute-percent",
+        "100",
+        "--defined-percent",
+        "100",
+        "--first-item",
+        "7000",
+        "--effective-time",
+        "20240131",
+    ])
+    .unwrap();
+    // 1 root + 13 metadata + 2 + 20 + 0 + 1; no attribute types means no
+    // attributes, so no inferred relationship but IS-A.
+    assert!(out.contains("  concepts:               37\n"), "{out}");
+    assert!(out.contains("(36 IS-A)"), "{out}");
+    assert!(Path::new(dir)
+        .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20240131.txt")
+        .is_file());
+
+    let percent = run(&["random", dir, "--defined-percent", "101"]).unwrap_err();
+    assert!(
+        percent.to_string().contains("`defined_percent` is 101"),
+        "{percent}"
+    );
+    let date = run(&["random", dir, "--effective-time", "20241301"]).unwrap_err();
+    assert!(
+        date.to_string().contains("invalid value '20241301'"),
+        "{date}"
+    );
+}
+
+#[test]
+fn random_is_byte_identical_across_processes() {
+    // spec/15 rule 1 and spec/09 rule 6: two separate processes, same
+    // options, same bytes.
+    let tmp = TempDir::new("random-processes");
+    let binary = env!("CARGO_BIN_EXE_snomed");
+    let mut contents = Vec::new();
+    for name in ["a", "b"] {
+        let dir = tmp.path().join(name);
+        let status = Command::new(binary)
+            .args(["random", dir.to_str().unwrap(), "--concepts", "200"])
+            .output()
+            .unwrap();
+        assert!(status.status.success());
+        let mut files = Vec::new();
+        for file in [
+            "Terminology/sct2_Concept_Snapshot_INT_20250801.txt",
+            "Terminology/sct2_Description_Snapshot-en_INT_20250801.txt",
+            "Terminology/sct2_Relationship_Snapshot_INT_20250801.txt",
+            "Terminology/sct2_sRefset_OWLExpressionSnapshot_INT_20250801.txt",
+            "Refset/Language/der2_cRefset_LanguageSnapshot-en_INT_20250801.txt",
+            "Refset/Content/der2_Refset_SimpleSnapshot_INT_20250801.txt",
+        ] {
+            files.push(fs::read(dir.join("Snapshot").join(file)).unwrap());
+        }
+        contents.push(files);
+    }
+    assert_eq!(contents[0], contents[1]);
 }

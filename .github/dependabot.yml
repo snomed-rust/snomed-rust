@@ -4,6 +4,7 @@
 # actually builds (CLAUDE.md "Rules that matter here" #2): the workspace
 # at "/", and `fuzz/` and `benches/`, which are deliberately kept outside
 # the workspace so the zero-dependency crates never pull in their deps.
+# The root entry also watches snomed-cli's one dependency, clap.
 # Plus one "github-actions" entry for the workflow action versions.
 
 version: 2

@@ -212,7 +212,7 @@ driven, single source of truth" means in practice, not just in the docs.
   reference and design notes for the crate you're about to extend.
 - [`snomed-cli/README.md`](../snomed-cli/README.md) — every
   step above, minus writing Rust, from the terminal:
-  `snomed-cli sctid`, `load`, `lookup`, `ecl`, `classify`, `nnf`,
+  `snomed sctid`, `load`, `lookup`, `ecl`, `classify`, `nnf`,
   `export`, `validate`.
 - About to change something rather than just use it? Every parser and
   algorithm here has a fuzz target asserting its spec's properties

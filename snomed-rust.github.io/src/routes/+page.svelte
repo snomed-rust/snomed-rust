@@ -41,7 +41,7 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 	<title>{page.data.title}</title>
 	<meta
 		name="description"
-		content="A local-first Rust workspace for SNOMED CT: RF2 parsing, SCTID validation, hierarchy queries, ECL, FHIR terminology operations, OWL parsing, and EL classification — zero external dependencies."
+		content="A local-first Rust workspace for SNOMED CT: RF2 parsing, SCTID validation, hierarchy queries, ECL, FHIR terminology operations, OWL parsing, EL classification, and fictional random releases — zero-dependency libraries."
 	/>
 	{@html schemaJsonLdScript}
 </svelte:head>
@@ -63,7 +63,8 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 					the international clinical terminology used in electronic health records: parse official
 					RF2 release files, validate SCTIDs, build an in-memory snapshot store, run hierarchy and
 					subsumption queries, evaluate ECL queries, answer FHIR terminology-service operations, parse
-					OWL axioms, and classify them — all with zero external dependencies.
+					OWL axioms, and classify them — all in libraries with zero external dependencies. No
+					licence yet? <code>snomed random</code> writes a fictional release to practise on.
 				</p>
 				<div class="cta-row">
 					<ActionLink href="https://github.com/snomed-rust/snomed-rust">View on GitHub</ActionLink>
@@ -92,7 +93,7 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 	<section aria-labelledby="crates-heading">
 		<div class="container">
 			<h2 id="crates-heading">Workspace layout</h2>
-			<p>Nine crates, each scoped to one layer of the RF2 → store → ECL/FHIR/OWL pipeline.</p>
+			<p>Ten crates, each scoped to one layer of the RF2 → store → ECL/FHIR/OWL pipeline.</p>
 			<div class="table-scroll">
 				<DataTable label="Crates in the snomed workspace">
 					<DataTableHead>

@@ -4,7 +4,8 @@
 > in-memory snapshot store with hierarchy queries, ECL (Expression
 > Constraint Language), FHIR terminology building blocks, OWL axiom
 > parsing, and EL-profile subsumption classification with necessary normal
-> form generation. Nine published crates, zero external dependencies.
+> form generation, plus fictional random releases and the `snomed` CLI. Ten
+> published crates; the libraries have zero external dependencies.
 
 Independent community project, not affiliated with, endorsed by, or
 certified by SNOMED International. Ships no SNOMED CT content — release
@@ -37,6 +38,7 @@ The project homepage serves website-appropriate versions of this file at
 - [spec/12-owl.md](spec/12-owl.md): OWL 2 functional-syntax subset used in the OWL Expression refset
 - [spec/13-classification.md](spec/13-classification.md): EL-profile subsumption classification
 - [spec/14-necessary-normal-form.md](spec/14-necessary-normal-form.md): necessary normal form (RF2 relationship) generation
+- [spec/15-random.md](spec/15-random.md): random, fictional, deterministic release generation
 
 ## Crates
 
@@ -48,7 +50,8 @@ The project homepage serves website-appropriate versions of this file at
 - [snomed-fhir](snomed-fhir/README.md): FHIR terminology service building blocks
 - [snomed-owl](snomed-owl/README.md): OWL 2 functional-syntax parser
 - [snomed-classify](snomed-classify/README.md): EL subsumption classifier, necessary normal form generation
-- [snomed-cli](snomed-cli/README.md): `snomed-cli` binary — `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`
+- [snomed-random](snomed-random/README.md): seeded, deterministic, fictional RF2 releases for demos, tests, and benchmarks
+- [snomed-cli](snomed-cli/README.md): `snomed` binary — `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `random`
 
 ## Project policies
 

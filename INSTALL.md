@@ -61,11 +61,11 @@ From crates.io:
 cargo install snomed-cli
 ```
 
-This builds and places a `snomed-cli` binary in `~/.cargo/bin`, which
+This builds and places a `snomed` binary (from the `snomed-cli` crate) in `~/.cargo/bin`, which
 `rustup` already puts on your `PATH`. Verify it:
 
 ```sh
-snomed-cli sctid 22298006
+snomed sctid 22298006
 ```
 
 That command needs no data files — it validates an identifier's structure and
@@ -74,7 +74,7 @@ Verhoeff check digit — so it is the fastest way to confirm the install worked.
 To install a specific version, or to reinstall over an existing copy:
 
 ```sh
-cargo install snomed-cli --version 0.62.1 --force
+cargo install snomed-cli --version 0.63.0 --force
 ```
 
 ## Build from source
@@ -86,7 +86,7 @@ cargo build --release
 cargo test
 ```
 
-The binary lands at `target/release/snomed-cli`. During development you can
+The binary lands at `target/release/snomed`. During development you can
 skip installing entirely and run it in place:
 
 ```sh
@@ -137,15 +137,25 @@ Keep the data outside this repository. `.gitignore` blocks `sct2_*`,
 `der2_*`, and `data/` precisely so licensed content cannot be committed by
 accident.
 
+## First run without a licence
+
+No release yet? Write a fictional one (spec/15) and try every command on it:
+
+```sh
+snomed random ./random-release --concepts 2000
+snomed validate ./random-release
+snomed ecl ./random-release "<< 138875005"
+```
+
 ## First run against real data
 
 Point the CLI at your unzipped `Snapshot` directory:
 
 ```sh
-snomed-cli load    ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot
-snomed-cli lookup  ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot 22298006
-snomed-cli ecl     ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot "<< 404684003"
-snomed-cli validate ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot
+snomed load    ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot
+snomed lookup  ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot 22298006
+snomed ecl     ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot "<< 404684003"
+snomed validate ./SnomedCT_InternationalRF2_PRODUCTION_20250801/Snapshot
 ```
 
 `load` reports what it read and is the right first command: if the file names
@@ -167,7 +177,7 @@ cargo update                 # for a project using the crates
 cargo install snomed-cli --force   # for the binary
 ```
 
-All nine crates share one version number and are released together, so keep
+All ten crates share one version number and are released together, so keep
 them in step: mixing, say, `snomed-store 0.14.0` with `snomed-ecl 0.13.0` is
 not a supported combination. Read [CHANGELOG.md](CHANGELOG.md) before a minor
 bump — before 1.0, a minor bump may include breaking API changes.

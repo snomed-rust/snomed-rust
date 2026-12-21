@@ -12,7 +12,7 @@ semantics; where a file disagrees with the spec, fix the file or change the spec
 ## Layout (every crate is a top-level directory; no `crates/`)
 
 `snomed/` (facade + end-to-end tests), `snomed-core`, `snomed-rf2`, `snomed-store`, `snomed-ecl`, `snomed-fhir`,
-`snomed-owl`, `snomed-classify`, `snomed-cli`. Outside the workspace on purpose: `fuzz/` (libFuzzer, 13 targets,
+`snomed-owl`, `snomed-classify`, `snomed-random`, `snomed-cli` (installs the `snomed` binary). Outside the workspace on purpose: `fuzz/` (libFuzzer, 13 targets,
 nightly) and `benches/` (criterion) so published crates keep zero dependencies. Also `spec/` (numbered RF2/ECL/FHIR/OWL
 specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, rust-checked-arithmetic, rust-coverage.md, ai-release-authority, trusted-publishing,
 docs-budget-and-links, professionalization, tests/optimizations), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
@@ -24,7 +24,7 @@ cli-engineer, qa-reviewer), `docs/` (tutorial, troubleshooting, cryptography.md,
 
 1. Spec first; code and docs cite rules as `spec/NN rule M`. `snomed/tests/spec_citations/mod.rs` fails on a citation to a
    nonexistent rule, so renumbering means fixing citations in the same change (ECL rule numbers all live in `10-ecl.md`).
-2. No new dependencies, dev-dependencies included, without a `plan.md` entry. Hand-rolled error enums, no `thiserror`.
+2. No new dependencies, dev-dependencies included, without a `plan.md` entry; the one exception is `snomed-cli` -> `clap` (builder API, default features off). Hand-rolled error enums, no `thiserror`.
 3. `#![forbid(unsafe_code)]` in every crate root; never lift it.
 4. Never add SNOMED CT release data beyond trivial hand-written fixtures; `.gitignore` blocks `sct2_*`, `der2_*`, `data/`.
 5. No panics on public API input; typed errors. New public error enums are `#[non_exhaustive]`, grammar/AST enums are not (`spec/rust-api-stability.md`).
@@ -58,11 +58,11 @@ When a doc grows past the 40 KB budget, archive history into `docs/*-archive*.md
 
 ## Release (spec/ai-release-authority, GOVERNANCE.md, MAINTAINERS.md)
 
-All nine crates share one version and publish together in dependency order (`snomed-core` -> `snomed-rf2` -> `snomed-owl` ->
-`snomed-store` -> `snomed-classify` -> `snomed-ecl` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
+All ten crates share one version and publish together in dependency order (`snomed-core` -> `snomed-rf2` -> `snomed-owl` ->
+`snomed-store` -> `snomed-classify` -> `snomed-random` -> `snomed-ecl` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
 break. An agent may judge a release ready only if: CI green on the exact pushed commit; `CHANGELOG.md` `[Unreleased]` accurate against the
 diff with the version computed from it; no new dependency, no release content, no unrecorded `plan.md` open-decision resolved; scoped to the
-full nine. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Trusted
+full ten. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Trusted
 publishing: `spec/trusted-publishing`. The current version is in `Cargo.toml`; unreleased changes are in `CHANGELOG.md` `[Unreleased]`. A bump also touches `SECURITY.md`, `CITATION.cff`, `INSTALL.md`, `NEWS.md`, and `skills/snomed-rust-skill`.
 
 ## Pitfalls
