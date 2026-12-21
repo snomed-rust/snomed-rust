@@ -59,7 +59,7 @@ When a doc grows past the 40 KB budget, archive history into `docs/*-archive*.md
 ## Release (spec/ai-release-authority, GOVERNANCE.md, MAINTAINERS.md)
 
 All ten crates share one version and publish together in dependency order (`snomed-core` -> `snomed-rf2` -> `snomed-owl` ->
-`snomed-store` -> `snomed-classify` -> `snomed-random` -> `snomed-ecl` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
+`snomed-store` -> `snomed-classify` -> `snomed-ecl` -> `snomed-random` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
 break. An agent may judge a release ready only if: CI green on the exact pushed commit; `CHANGELOG.md` `[Unreleased]` accurate against the
 diff with the version computed from it; no new dependency, no release content, no unrecorded `plan.md` open-decision resolved; scoped to the
 full ten. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Trusted

@@ -8,8 +8,9 @@ API changes, not just additions.
 
 All crates in this workspace share one version number — they're released
 together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
-→ `snomed-store` → `snomed-classify` → `snomed-random` → `snomed-ecl` →
-`snomed-fhir` → `snomed-cli` → `snomed`), not independently.
+→ `snomed-store` → `snomed-classify` → `snomed-ecl` → `snomed-random` →
+`snomed-fhir` → `snomed-cli` → `snomed`; `snomed-random` follows `snomed-ecl`
+because its dev-dependency on it must already be on crates.io), not independently.
 
 ## [Unreleased]
 

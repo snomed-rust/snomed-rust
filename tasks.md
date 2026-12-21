@@ -129,8 +129,21 @@ from 2026-11-25 through release 0.59.0 are in
       `pnpm run check` 0 errors, `pnpm run build` clean.
 - [x] Release 0.63.0: version bump, CHANGELOG, NEWS, CITATION, INSTALL,
       SECURITY support table, skills, `spec/ai-release-authority` crate count.
-- [ ] Commit, merge to `main`, push to all mirrors, observe CI green.
-- [ ] Tag `v0.63.0`, redeploy Pages, publish all ten crates in order.
+- [x] Committed signed `50c2c24`, merged to `main` as `b52b396`, pushed to
+      GitHub, GitLab, and Codefloe (Codeberg still returned
+      repository-not-found), and observed all seven
+      [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/50877630385)
+      green on `b52b396`.
+- [x] Pushed signed tag `v0.63.0` (same three mirrors), redeployed Pages via
+      `make publish` (`7a1ef34`,
+      [deploy](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/50879225483);
+      a forced subtree push, replacing signed `774b45c`), and published all
+      ten crates at 0.63.0, including the first `snomed-random`. After
+      `snomed-core`, the rest used maintainer-approved
+      `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`. The first attempt
+      stopped at `snomed-random` because its dev-dependency `snomed-ecl` was
+      not yet published. The order is now `snomed-ecl` before
+      `snomed-random`, corrected in CHANGELOG and the maintainer skill.
 
 ### Release 0.62.1 and project update (2026-12-20)
 
