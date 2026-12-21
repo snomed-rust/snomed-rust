@@ -15,7 +15,9 @@
 //!   subset used in the OWL Expression reference set;
 //! - [`classify`] ([`snomed_classify`]) — EL-profile subsumption
 //!   classifier over `snomed_owl::Axiom`s, plus necessary normal form
-//!   (RF2 relationship) generation on top of it.
+//!   (RF2 relationship) generation on top of it;
+//! - [`random`] ([`snomed_random`]) — seeded, fictional random releases
+//!   for demos, tests, and benchmarks (spec/15).
 //!
 //! ```
 //! use snomed::prelude::*;
@@ -46,6 +48,7 @@ pub use snomed_core as core;
 pub use snomed_ecl as ecl;
 pub use snomed_fhir as fhir;
 pub use snomed_owl as owl;
+pub use snomed_random as random;
 pub use snomed_rf2 as rf2;
 pub use snomed_store as store;
 

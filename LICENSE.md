@@ -86,17 +86,19 @@ terminology this software reads. No trademark license is granted by any of the l
 
 ## Third-party code and dependencies
 
-There is none, and that is a design rule rather than an accident: the
-published crates have zero external dependencies, dev-dependencies included
-(see rule 2 in [CLAUDE.md](CLAUDE.md)). The two development-tool packages that
+The library crates have none, and that is a design rule rather than an accident: the
+published library crates have zero external dependencies, dev-dependencies
+included, and `snomed-cli` has exactly one, `clap` (MIT OR Apache-2.0; see
+rule 2 in [CLAUDE.md](CLAUDE.md)). The two development-tool packages that
 do need external crates — `fuzz/` (libfuzzer-sys) and `benches/` (criterion) —
 sit deliberately **outside** the Cargo workspace and are never built by
 `cargo build`, `cargo test`, or `cargo clippy`, and are never published.
 
 For a downstream license review this means the software bill of materials for
 anything you consume from crates.io is: these crates, under
-the seven-way choice above, and the Rust standard library. There is no transitive
-license surface to audit.
+the seven-way choice above, and the Rust standard library. The `snomed-cli`
+binary adds `clap`, `clap_builder`, `clap_lex`, and `anstyle`, each
+MIT OR Apache-2.0 — the whole transitive license surface to audit.
 
 ## Contributions
 

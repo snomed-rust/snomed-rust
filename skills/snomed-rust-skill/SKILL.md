@@ -1,11 +1,11 @@
 ---
 name: snomed-rust-skill
-description: Help someone use snomed-rust, a zero-dependency Rust workspace for SNOMED CT - parse RF2 release files, validate SCTIDs, build an in-memory snapshot store with hierarchy/subsumption queries, evaluate ECL, answer FHIR $lookup/$subsumes/$expand, parse OWL axioms and classify them, via the `snomed` crates or the `snomed-cli` binary. Use when a task involves SNOMED CT data or identifiers in Rust, RF2 files, ECL expressions, or the snomed-cli commands. Not for changing this repository itself - see snomed-rust-maintainer-skill.
+description: Help someone use snomed-rust, a Rust workspace (zero-dependency libraries) for SNOMED CT - parse RF2 release files, validate SCTIDs, build an in-memory snapshot store with hierarchy/subsumption queries, evaluate ECL, answer FHIR $lookup/$subsumes/$expand, parse OWL axioms and classify them, generate fictional random releases, via the `snomed` crates or the `snomed` binary (crate `snomed-cli`). Use when a task involves SNOMED CT data or identifiers in Rust, RF2 files, ECL expressions, or the snomed CLI commands. Not for changing this repository itself - see snomed-rust-maintainer-skill.
 ---
 
 # snomed-rust-skill - using the snomed crates and snomed-cli
 
-A local-first Rust workspace (version 0.62.x, MSRV 1.98, no external dependencies, no `unsafe`).
+A local-first Rust workspace (version 0.63.x, MSRV 1.98, no external dependencies in the libraries, only clap in the CLI, no `unsafe`).
 It ships **no SNOMED CT content**: RF2 release files are licensed material you obtain under your
 own affiliate license (national release centre, e.g. NLM in the US). Never commit release files.
 SNOMED(R) and SNOMED CT(R) are registered trademarks of IHTSDO / SNOMED International; this is an
@@ -23,25 +23,27 @@ independent work. Maintaining the repo itself is the sibling `snomed-rust-mainta
 | `snomed-fhir` | `$lookup`, `$subsumes`, `$expand` building blocks (no HTTP server here) |
 | `snomed-owl` | OWL 2 functional-syntax subset parser (OWL Expression refset) |
 | `snomed-classify` | EL subsumption classifier + necessary normal form |
-| `snomed-cli` | the `snomed-cli` binary |
+| `snomed-random` | seeded, fictional random releases (spec/15) |
+| `snomed-cli` | the `snomed` binary |
 
 ```sh
 cargo add snomed                 # or pick layers: snomed-core, snomed-rf2, snomed-store, ...
 cargo install snomed-cli
 ```
 
-## The CLI (verified `snomed-cli --help`)
+## The CLI (verified `snomed --help`; `cargo install snomed-cli` installs `snomed`)
 
 ```sh
-snomed-cli sctid 22298006                       # validate an SCTID; needs no data (install smoke test)
-snomed-cli load <release-dir> [--full]          # summary; Snapshot view by default, --full = Full view
-snomed-cli lookup <release-dir> <id>            # FSN, synonyms, parents, children
-snomed-cli ecl <release-dir> '<< 404684003'     # evaluate an ECL expression (quote it)
-snomed-cli export <rf2-file> [out.ndjson]       # one RF2 file to NDJSON
-snomed-cli export <release-dir> <out-dir> [--full]
-snomed-cli validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  # referential integrity, acyclicity, rootless concepts, module dependencies
-snomed-cli classify <release-dir> [concept-id] [--full]
-snomed-cli nnf <release-dir> [concept-id] [--full]   # necessary normal form
+snomed sctid 22298006                       # validate an SCTID; needs no data (install smoke test)
+snomed load <release-dir> [--full]          # summary; Snapshot view by default, --full = Full view
+snomed lookup <release-dir> <id>            # FSN, synonyms, parents, children
+snomed ecl <release-dir> '<< 404684003'     # evaluate an ECL expression (quote it)
+snomed export <rf2-file> [out.ndjson]       # one RF2 file to NDJSON
+snomed export <release-dir> <out-dir> [--full]
+snomed validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  # referential integrity, acyclicity, rootless concepts, module dependencies
+snomed classify <release-dir> [concept-id] [--full]
+snomed nnf <release-dir> [concept-id] [--full]   # necessary normal form
+snomed random <out-dir> [--concepts N] [--seed N]  # write a fictional RF2 release to practise on (no licence needed)
 ```
 
 `<release-dir>` is an unzipped RF2 release (the loader walks recursively). A full International

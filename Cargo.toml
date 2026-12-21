@@ -8,12 +8,13 @@ members = [
     "snomed-ecl",
     "snomed-fhir",
     "snomed-owl",
+    "snomed-random",
     "snomed-rf2",
     "snomed-store",
 ]
 
 [workspace.package]
-version = "0.62.1"
+version = "0.63.0"
 edition = "2021"
 rust-version = "1.98"
 license = "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0"
@@ -23,13 +24,14 @@ categories = ["science", "parser-implementations"]
 authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
 
 [workspace.dependencies]
-snomed-classify = { path = "snomed-classify", version = "0.62.1" }
-snomed-core = { path = "snomed-core", version = "0.62.1" }
-snomed-ecl = { path = "snomed-ecl", version = "0.62.1" }
-snomed-fhir = { path = "snomed-fhir", version = "0.62.1" }
-snomed-owl = { path = "snomed-owl", version = "0.62.1" }
-snomed-rf2 = { path = "snomed-rf2", version = "0.62.1" }
-snomed-store = { path = "snomed-store", version = "0.62.1" }
+snomed-classify = { path = "snomed-classify", version = "0.63.0" }
+snomed-core = { path = "snomed-core", version = "0.63.0" }
+snomed-ecl = { path = "snomed-ecl", version = "0.63.0" }
+snomed-fhir = { path = "snomed-fhir", version = "0.63.0" }
+snomed-owl = { path = "snomed-owl", version = "0.63.0" }
+snomed-random = { path = "snomed-random", version = "0.63.0" }
+snomed-rf2 = { path = "snomed-rf2", version = "0.63.0" }
+snomed-store = { path = "snomed-store", version = "0.63.0" }
 
 [workspace.lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(coverage_nightly)'] }

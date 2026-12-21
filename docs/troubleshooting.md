@@ -52,10 +52,10 @@ Concept), `404684003` (Clinical finding), `64572001` (Disease),
 memory; "looks like a real SCTID" and "is a real SCTID" have burned this
 project's own development more than once (see `tasks.md`'s history).
 
-## "`load_release_dir` / `snomed-cli load` reports files as skipped"
+## "`load_release_dir` / `snomed load` reports files as skipped"
 
 This is very often not an error — check `LoadReport::skipped` (or
-`snomed-cli load`'s printed `skipped <path>: <reason>` lines) for why. A
+`snomed load`'s printed `skipped <path>: <reason>` lines) for why. A
 file is skipped, never erred on, when its name doesn't parse as a
 `ReleaseFileName`, when its `release_type` doesn't match what you asked
 for (e.g. you loaded `Snapshot` but the file is under `Full/`), or when
@@ -121,14 +121,17 @@ Check `ClassificationReport::skipped` / `NecessaryNormalFormReport::skipped`
 `DataHasValue` (concrete values aren't classified, spec/13), a role
 group or attribute filler that isn't a plain concept reference
 (spec/14), or `ReflexiveObjectProperty`/`SubDataPropertyOf` (not
-modeled, spec/13). `snomed-cli classify`/`nnf` print these directly in
+modeled, spec/13). `snomed classify`/`nnf` print these directly in
 their output.
 
 ## "Why zero external dependencies?"
 
 A deliberate, standing design decision (`CLAUDE.md` rule 2,
 `AGENTS.md`), not an oversight — every parser, every JSON serializer,
-every PRNG used in benchmarks, is hand-rolled. Adding a dependency is a
+every PRNG (benchmarks' and `snomed-random`'s), is hand-rolled. The one
+exception, decided 2026-12-21, is `snomed-cli`'s argument parser: `clap`,
+builder API, default features off — four packages, all MIT OR Apache-2.0,
+none in any library crate. Adding a dependency is a
 `plan.md`-level decision, not something to reach for out of convenience;
 see `plan.md`'s "Risks & watch items" for the current thinking on this.
 
@@ -136,9 +139,9 @@ The two places that genuinely need external crates — `libfuzzer-sys` for
 fuzzing and `criterion` for benchmarking — live in packages *outside* the
 workspace (`fuzz/`, `benches/`), each with its own `Cargo.toml` and an
 empty `[workspace]` table. So `cargo build`, `cargo test`, and
-`cargo clippy` still build nothing but this repository's own code, and
-the published crates carry no dependencies at all, dev-dependencies
-included.
+`cargo clippy` build nothing but this repository's own code plus clap,
+and the published library crates carry no dependencies at all,
+dev-dependencies included.
 
 ## "What Rust version do I need?"
 
@@ -199,7 +202,7 @@ byte-identical between runs — [`spec/09`](../spec/09-versioning.md)
 rules 5-6. The exception is genuinely *set*-valued results
 (`ancestors`, `descendants`, ECL's `evaluate`): those
 are `HashSet`s by type, and callers that render them sort first — as
-`snomed-cli ecl` and `$expand` both do.
+`snomed ecl` and `$expand` both do.
 
 ## "How do I run the fuzz targets or the benchmarks?"
 

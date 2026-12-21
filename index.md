@@ -77,6 +77,7 @@ stale pointers behind in silence.
 | [12-owl.md](spec/12-owl.md) — OWL Expression refset axiom syntax | `snomed-owl` |
 | [13-classification.md](spec/13-classification.md) — EL subsumption | `snomed-classify` |
 | [14-necessary-normal-form.md](spec/14-necessary-normal-form.md) — RF2 relationship generation | `snomed-classify` |
+| [15-random.md](spec/15-random.md) — random fictional releases | `snomed-random`, `snomed-cli` |
 
 Twenty-two further `spec/` files are project policy rather than a distillation
 of an external specification, and bind the same way:

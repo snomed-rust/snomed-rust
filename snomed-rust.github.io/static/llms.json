@@ -1,6 +1,6 @@
 {
   "name": "snomed-rust",
-  "summary": "SNOMED CT tooling for Rust: RF2 release file parsing, SCTID validation, an in-memory snapshot store with hierarchy queries, ECL (Expression Constraint Language), FHIR terminology building blocks, OWL axiom parsing, and EL-profile subsumption classification with necessary normal form generation. Nine published crates, zero external dependencies.",
+  "summary": "SNOMED CT tooling for Rust: RF2 release file parsing, SCTID validation, an in-memory snapshot store with hierarchy queries, ECL (Expression Constraint Language), FHIR terminology building blocks, OWL axiom parsing, and EL-profile subsumption classification with necessary normal form generation, plus fictional random releases and the snomed CLI. Ten published crates; the libraries have zero external dependencies.",
   "repository": "https://github.com/snomed-rust/snomed-rust",
   "homepage": "https://snomed-rust.github.io/",
   "license": "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0",
@@ -29,7 +29,8 @@
         { "title": "spec/11-fhir.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/11-fhir.md", "description": "FHIR $lookup/$subsumes/$expand" },
         { "title": "spec/12-owl.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/12-owl.md", "description": "OWL 2 functional-syntax subset used in the OWL Expression refset" },
         { "title": "spec/13-classification.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/13-classification.md", "description": "EL-profile subsumption classification" },
-        { "title": "spec/14-necessary-normal-form.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/14-necessary-normal-form.md", "description": "necessary normal form (RF2 relationship) generation" }
+        { "title": "spec/14-necessary-normal-form.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/14-necessary-normal-form.md", "description": "necessary normal form (RF2 relationship) generation" },
+        { "title": "spec/15-random.md", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/spec/15-random.md", "description": "random, fictional, deterministic release generation" }
       ]
     },
     {
@@ -43,7 +44,8 @@
         { "title": "snomed-fhir", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-fhir/README.md", "description": "FHIR terminology service building blocks" },
         { "title": "snomed-owl", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-owl/README.md", "description": "OWL 2 functional-syntax parser" },
         { "title": "snomed-classify", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-classify/README.md", "description": "EL subsumption classifier, necessary normal form generation" },
-        { "title": "snomed-cli", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-cli/README.md", "description": "snomed-cli binary — sctid, load, lookup, ecl, export, validate, classify, nnf" }
+        { "title": "snomed-random", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-random/README.md", "description": "seeded, deterministic, fictional RF2 releases for demos, tests, and benchmarks" },
+        { "title": "snomed-cli", "url": "https://github.com/snomed-rust/snomed-rust/blob/main/snomed-cli/README.md", "description": "snomed binary — sctid, load, lookup, ecl, export, validate, classify, nnf, random" }
       ]
     },
     {

@@ -11,21 +11,21 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.62.1**, released 2026-12-20 |
-| Crates | nine, released together and sharing one version number |
+| Version | **0.63.0**, released 2026-12-21 |
+| Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.62.1 is a maintenance and tooling release adding the fast local CI
-pipeline (`bin/ci-local`, `bin/ci-changes`, `.config/nextest.toml` smoke
-profile, and 4-mirror `.githooks/pre-push` deduplication), Schema.org
-JSON-LD entity and FAQ markup on the documentation site, refreshed
-`benches/`, `fuzz/`, and website dependencies, and harmonized project
-documentation. No Rust API changes from 0.62.0. See the
-[changelog](CHANGELOG.md) for details.
+0.63.0 adds `snomed-random`, which generates seeded, deterministic, entirely
+fictional RF2 releases that load, validate, and classify cleanly, so anyone
+can try the toolkit, or test against it, without a SNOMED CT licence. The
+command-line tool gains `snomed random`, moves its argument parsing to clap
+(its one external dependency; the libraries still have none), and installs
+as `snomed` instead of `snomed-cli`. See the [changelog](CHANGELOG.md) for
+details.
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
 adoption:** a minor version bump may include breaking API changes. The
@@ -92,6 +92,7 @@ project is young and says so.
 | 2026-12-15 | 0.61.0 — description ID filters, numeric active values, unassigned dates, and FHIR discovery of empty refsets |
 | 2026-12-15 | 0.62.0 — GCI-entailed normal-form attributes, stricter ECL dialect/acceptability sets, OWL nesting-error precedence, and checked-arithmetic/crate-root guards |
 | 2026-12-20 | 0.62.1 — maintenance release: local CI optimization scripts, site Schema.org JSON-LD and FAQ section, dependency refreshes, and doc harmonization |
+| 2026-12-21 | 0.63.0 — `snomed-random` fictional releases, `snomed random`, clap-based CLI installed as `snomed` |
 
 ## Following updates
 
@@ -154,9 +155,9 @@ it is a terminology server: a long-running service backed by a search cluster,
 which an application queries over the network. `snomed` takes the opposite
 approach, providing the same core logic as a set of Rust libraries and a
 command-line tool that run inside your own process, against a release
-directory on your own disk, with zero external dependencies — the software
-bill of materials is these crates and the Rust standard library, and nothing
-else. It is developed specification-first: the normative rules live in a
+directory on your own disk. The libraries have zero external dependencies —
+their software bill of materials is these crates and the Rust standard
+library, and nothing else; the command-line tool adds only clap. It is developed specification-first: the normative rules live in a
 `spec/` directory in the repository, the code cites the rule it implements,
 and a test fails the build if a citation points at a rule that does not exist.
 It is licensed `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` and contains no SNOMED CT content, which
@@ -177,7 +178,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.62.1, first published in August 2026, one
+- **Maturity.** Version 0.63.0, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.

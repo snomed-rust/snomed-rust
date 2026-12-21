@@ -57,8 +57,9 @@ jobs:
       - name: Test
         run: cargo test --all
 
-      # This workspace has zero external dependencies (CLAUDE.md rule 2), so
-      # target/ here is overwhelmingly our own nine crates' build output —
+      # The library crates have zero external dependencies and snomed-cli has
+      # only clap (CLAUDE.md rule 2), so target/ here is overwhelmingly our
+      # own ten crates' build output —
       # code that changes on nearly every commit, so caching it buys little
       # and its debug/incremental artifacts are the bulk of what actions/
       # cache would upload. --workspace scopes the clean to this Cargo.toml's

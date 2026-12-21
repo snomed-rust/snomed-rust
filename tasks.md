@@ -93,6 +93,45 @@ from 2026-11-25 through release 0.59.0 are in
 
 ## Next up
 
+### Random releases and clap (2026-12-21)
+
+- [x] `spec/15-random.md`: rules 1-8 (determinism, fictional content,
+      structural validity, inferred = NNF of stated, refset text parses to
+      the axioms, typed errors, no overwriting, names), each with its test.
+- [x] `snomed-random` crate: `generate`, `RandomOptions`, `RandomRelease`
+      (`files`, `write_snapshot`), `ReleaseFile`, `Rng`, `RandomError`;
+      unit, integration (load, validate, classify, NNF equality, OWL
+      round-trip), and doc tests; examples `random_release`, `random_ecl`;
+      README; `agents/random-engineer.md`; `#![forbid(unsafe_code)]`.
+- [x] `snomed-cli`: clap builder API (default features off), binary
+      renamed to `snomed`, `random` subcommand, `UsageError`, `--version`,
+      per-subcommand help; tests updated to clap's messages; cross-process
+      byte-identity test for `random`; example `in_process`.
+- [x] `snomed` facade re-exports `snomed_random` as `snomed::random`.
+- [x] `crypto_inventory` test: library manifests have no external
+      dependency, `snomed-cli` exactly `clap`, all of `Cargo.lock`
+      checked against `docs/cryptography.md`.
+- [x] Exact production coverage at 100% (regions, functions, lines,
+      branches) with `nightly-2026-12-02`.
+- [x] Docs: CLAUDE.md, AGENTS.md, README.md, `snomed-cli/README.md`,
+      `agents/cli-engineer.md`, `spec/README.md`, `index.md`,
+      `spec/rust-api-stability.md`, PHI.md, LICENSE.md,
+      `docs/cryptography.md`, `docs/troubleshooting.md`, release-order and
+      crate-count docs, skills, `llms.*`, CHANGELOG `[Unreleased]`.
+- [ ] Move `benches/src/lib.rs` and the synthetic-benchmark examples in
+      `snomed-store`/`snomed-classify` onto `snomed-random`.
+- [ ] `fuzz/` target for `snomed_random::generate` over arbitrary options
+      (no panic; determinism; validate clean).
+- [ ] `snomed-random`: Full/Delta views with history (inactivations,
+      several `effectiveTime`s) for `HistoryStore`.
+- [x] Website: crate table (generated, `snomed-random` ordered after
+      `snomed-classify`), hero copy, crate count, JSON-LD, `llms.*`;
+      `pnpm run check` 0 errors, `pnpm run build` clean.
+- [x] Release 0.63.0: version bump, CHANGELOG, NEWS, CITATION, INSTALL,
+      SECURITY support table, skills, `spec/ai-release-authority` crate count.
+- [ ] Commit, merge to `main`, push to all mirrors, observe CI green.
+- [ ] Tag `v0.63.0`, redeploy Pages, publish all ten crates in order.
+
 ### Release 0.62.1 and project update (2026-12-20)
 
 - [x] Assessed `spec/` (all 46 files), manifests, docs, skills, Dependabot

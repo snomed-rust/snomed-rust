@@ -1,3 +1,8 @@
+//! The `snomed` binary: collects the arguments, calls [`snomed_cli::run`],
+//! prints the output or the error, and sets the exit status (0 on success,
+//! 1 on any error). All logic lives in the library so it can be tested
+//! without spawning this binary (`agents/cli-engineer.md`).
+
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md: this workspace contains no `unsafe`, and
 // the compiler enforces that rather than a grep.

@@ -1,10 +1,11 @@
 //! The cryptography inventory in `docs/cryptography.md` cannot go stale
 //! (spec/post-quantum-cryptography rule 11).
 //!
-//! The published crates have no external dependency, so any package from
-//! outside this workspace in `Cargo.lock` fails. Fuzzing, benchmarks, and
-//! the website do have dependencies; there a known cryptographic package
-//! fails unless the inventory has a row for it. The fuzzing and benchmark
+//! The published library crates have no external dependency, so a
+//! manifest of one that names a package from outside this workspace fails.
+//! `snomed-cli` has exactly one, `clap` (plan.md, Phase 10). It, fuzzing,
+//! benchmarks, and the website do have dependencies; there a known
+//! cryptographic package fails unless the inventory has a row for it. The fuzzing and benchmark
 //! lockfiles are not committed, so their manifests are always read and their
 //! lockfiles (which add the indirect dependencies) only where present.
 
@@ -99,7 +100,7 @@ fn unlisted<'a>(packages: &[&'a str], inventory: &str) -> Vec<&'a str> {
 }
 
 #[test]
-fn published_crates_have_no_external_dependency_and_others_are_inventoried() {
+fn only_the_cli_has_an_external_dependency_and_all_are_inventoried() {
     // A packaged crate has no repository around it, so nothing to check.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     if !root.join("spec").is_dir() {
@@ -112,14 +113,44 @@ fn published_crates_have_no_external_dependency_and_others_are_inventoried() {
     };
     let inventory = read("docs/cryptography.md");
 
+    let is_external = |name: &&str| *name != "snomed" && !name.starts_with("snomed-");
+    let workspace_manifest = read("Cargo.toml");
+    let members: Vec<&str> = workspace_manifest
+        .split_once("members = [")
+        .and_then(|(_, rest)| rest.split_once(']'))
+        .map(|(list, _)| list.split('"').skip(1).step_by(2).collect())
+        .unwrap();
+    assert!(
+        members.contains(&"snomed-cli"),
+        "members not read: {members:?}"
+    );
+    for member in members {
+        let manifest = read(&format!("{member}/Cargo.toml"));
+        let external: Vec<&str> = manifest_dependencies(&manifest)
+            .into_iter()
+            .filter(is_external)
+            .collect();
+        let allowed: &[&str] = if member == "snomed-cli" {
+            &["clap"]
+        } else {
+            &[]
+        };
+        assert_eq!(external, allowed, "{member}: external dependencies");
+    }
+
     let workspace = read("Cargo.lock");
     let external: Vec<&str> = cargo_packages(&workspace)
         .into_iter()
-        .filter(|name| *name != "snomed" && !name.starts_with("snomed-"))
+        .filter(is_external)
         .collect();
     assert!(
-        external.is_empty(),
-        "external packages in Cargo.lock: {external:?}"
+        external.contains(&"clap"),
+        "no packages read from Cargo.lock"
+    );
+    let found = unlisted(&external, &inventory);
+    assert!(
+        found.is_empty(),
+        "Cargo.lock: add to docs/cryptography.md: {found:?}"
     );
 
     for package in ["fuzz", "benches"] {
