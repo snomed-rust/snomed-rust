@@ -17,12 +17,12 @@ version=$(sed -n '/^\[workspace.package\]/,/^version/s/^version = "\(.*\)"/\1/p'
 maintainer=$(sed -n 's/^authors = \["\([^"]*\)".*/\1/p' "$root/Cargo.toml")
 # A checkout whose code differs from the release tag must not pass as it.
 if [ -e "$root/.git" ] && ! git -c safe.directory="$root" -C "$root" \
-    diff --quiet "v$version" -- '*.rs' '*Cargo.toml' Cargo.lock; then
+    diff --quiet "v$version" -- '*.rs' '*Cargo.toml'; then
     version="$version+dev"
 fi
 
 target=${CARGO_TARGET_DIR:-$root/target}
-(cd "$root" && CARGO_TARGET_DIR="$target" cargo build --release --locked -p snomed-cli)
+(cd "$root" && CARGO_TARGET_DIR="$target" cargo build --release -p snomed-cli)
 
 pkg="$work/pkg"
 install -D -m 755 "$target/release/snomed" "$pkg/usr/bin/snomed"

@@ -37,12 +37,13 @@ jobs:
         with:
           ref: refs/tags/${{ env.TAG }}
 
-      # rust-toolchain.toml picks the toolchain.
+      # rust-toolchain.toml picks the toolchain. No --locked: the repository
+      # does not commit Cargo.lock.
       - name: Add the target
         run: rustup target add "${{ matrix.target }}"
 
       - name: Build
-        run: cargo build --release --locked -p snomed-cli --target "${{ matrix.target }}"
+        run: cargo build --release -p snomed-cli --target "${{ matrix.target }}"
 
       - name: Smoke test and package
         run: |

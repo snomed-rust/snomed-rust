@@ -9,10 +9,11 @@ that installing the command needs no Rust toolchain. Implemented by
 2. Targets: `aarch64-apple-darwin`, `x86_64-apple-darwin`,
    `aarch64-unknown-linux-musl`, and `x86_64-unknown-linux-musl`. Linux
    binaries are static, so they do not depend on the distribution's C library.
-3. Each binary MUST be built with `--locked` on a runner of its own
-   architecture, and MUST run `snomed fake` and `snomed validate` there
+3. Each binary MUST be built on a runner of its own architecture, and MUST
+   run `snomed fake` and `snomed validate` there
    before it is published.
 4. Each target's archive is `snomed-<version>-<target>.tar.gz`, holding one
    directory with the binary, `README.md`, and the license files. The release
-   also carries `SHA256SUMS`.
+   also carries `SHA256SUMS`. `Cargo.lock` is not committed, so the one external
+   dependency, `clap`, resolves to its newest compatible version at build time.
 5. A published archive MUST NOT be replaced: package formulae pin its checksum.
