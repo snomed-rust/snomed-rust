@@ -94,6 +94,15 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Release 0.64.0 (2026-12-22)
+
+- [x] CI green on `4d8bb2f`; signed tag `v0.64.0`; website published; ten
+      crates on crates.io, the first `snomed-fake` among them (after
+      `snomed-core`, with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
+      before). Codeberg still returns repository-not-found.
+- [x] Homebrew tap at 0.64.0; `.deb` packages built and tested (not hosted)
+- [ ] Decide whether to yank `snomed-random` 0.63.0
+
 ### Facade features (2026-12-22)
 
 - [x] One feature per crate in `snomed`, plus `cli` and `full`; CI builds each
@@ -107,12 +116,12 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ### Homebrew formula (2026-12-21)
 
-- [x] `packaging/homebrew/snomed.rb` for 0.63.0; its build and test steps
+- [x] `packaging/homebrew/snomed.rb` (first for 0.63.0); its build and test steps
   run by hand (not through `brew`)
 - [x] Publish it to `snomed-rust/homebrew-tap`; add the command to INSTALL.md
 - [ ] Check `brew install snomed-rust/tap/snomed` on a machine where the
   user can run Homebrew
-- [ ] Point it at the first release that has `snomed fake`
+- [x] Point it at the first release that has `snomed fake` (0.64.0)
 
 ### Rename to `snomed-fake` and review of 0.63.0 (2026-12-21)
 

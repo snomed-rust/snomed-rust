@@ -7,8 +7,8 @@
 class Snomed < Formula
   desc "Command-line toolkit for SNOMED CT release files"
   homepage "https://github.com/snomed-rust/snomed-rust"
-  url "https://github.com/snomed-rust/snomed-rust/archive/refs/tags/v0.63.0.tar.gz"
-  sha256 "1eeb0796567160eef7a4ce04931ae6a50ec28662d3a7375e502cafa63c1c993c"
+  url "https://github.com/snomed-rust/snomed-rust/archive/refs/tags/v0.64.0.tar.gz"
+  sha256 "a6d8edb2d315767f24c54378d16ffdc2473880c4e9826b55d101ce8b4537ec6d"
   license any_of: [
     "MIT",
     "Apache-2.0",
@@ -28,5 +28,7 @@ class Snomed < Formula
 
   test do
     assert_match "138875005", shell_output("#{bin}/snomed sctid 138875005")
+    system bin/"snomed", "fake", testpath/"release", "--concepts", "200"
+    system bin/"snomed", "validate", testpath/"release"
   end
 end
