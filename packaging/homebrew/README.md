@@ -1,8 +1,9 @@
 # Homebrew formula
 
-[`snomed.rb`](snomed.rb) installs the `snomed` command by building
-`snomed-cli` from the tagged source on GitHub. This directory is the source of
-truth; the tap holds a copy.
+[`snomed.rb`](snomed.rb) installs the `snomed` command from the prebuilt
+binaries on the GitHub release ([spec/release-binaries](../../spec/release-binaries/index.md)),
+for macOS and Linux on ARM and x86-64. This directory is the source of truth;
+the tap holds a copy.
 
 The tap is [`snomed-rust/homebrew-tap`](https://github.com/snomed-rust/homebrew-tap),
 which holds the copy as `Formula/snomed.rb`. Users run:
@@ -16,10 +17,11 @@ homebrew-core, which has notability requirements for new formulae.
 
 ## Update for a release
 
-After pushing the tag, set `url` to the new tag and `sha256` to the output of:
+Pushing the tag runs the release binaries workflow. When it has finished, set
+`version`, each `url`, and each `sha256` from the release's checksums:
 
 ```sh
-curl -sfL https://github.com/snomed-rust/snomed-rust/archive/refs/tags/vX.Y.Z.tar.gz | shasum -a 256
+gh release download vX.Y.Z --pattern SHA256SUMS --output -
 ```
 
 Then copy the formula to the tap, commit, and push.

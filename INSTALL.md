@@ -66,7 +66,7 @@ API documentation for every crate is on [docs.rs](https://docs.rs/snomed).
 
 ## Install the command-line tool
 
-With Homebrew (this builds 0.64.0 from source):
+With Homebrew (this installs a prebuilt binary; no Rust needed):
 
 ```sh
 brew install snomed-rust/tap/snomed

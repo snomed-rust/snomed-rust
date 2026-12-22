@@ -7,8 +7,7 @@
 class Snomed < Formula
   desc "Command-line toolkit for SNOMED CT release files"
   homepage "https://github.com/snomed-rust/snomed-rust"
-  url "https://github.com/snomed-rust/snomed-rust/archive/refs/tags/v0.64.0.tar.gz"
-  sha256 "a6d8edb2d315767f24c54378d16ffdc2473880c4e9826b55d101ce8b4537ec6d"
+  version "0.64.0"
   license any_of: [
     "MIT",
     "Apache-2.0",
@@ -18,12 +17,31 @@ class Snomed < Formula
     "OGL-UK-3.0",
     "CC-BY-SA-4.0",
   ]
-  head "https://github.com/snomed-rust/snomed-rust.git", branch: "main"
 
-  depends_on "rust" => :build
+  on_macos do
+    on_arm do
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.0/snomed-0.64.0-aarch64-apple-darwin.tar.gz"
+      sha256 "7bae20028ea179e4830344764d70d0122874ecf0477e37a455d85caedc9fa14a"
+    end
+    on_intel do
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.0/snomed-0.64.0-x86_64-apple-darwin.tar.gz"
+      sha256 "f9d53632e3d67594ff20509bb10920415f469ac718b934d83b05c9757661ff80"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.0/snomed-0.64.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "06d3b3b3bba08bc1121339376b320548b74463cff0fce23452040641963fb185"
+    end
+    on_intel do
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.0/snomed-0.64.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "f7d83cd22862cf539d40e71fdf0fa60ca9b37f1aaef5c06f2463ebff6aabb6a9"
+    end
+  end
 
   def install
-    system "cargo", "install", *std_cargo_args(path: "snomed-cli")
+    bin.install "snomed"
   end
 
   test do

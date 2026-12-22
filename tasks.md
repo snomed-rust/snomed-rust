@@ -96,6 +96,8 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ### Release 0.64.0 (2026-12-22)
 
+- [x] Release binaries workflow (spec/release-binaries); four archives on the
+      v0.64.0 GitHub release; the Homebrew formula installs them
 - [x] CI green on `4d8bb2f`; signed tag `v0.64.0`; website published; ten
       crates on crates.io, the first `snomed-fake` among them (after
       `snomed-core`, with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
