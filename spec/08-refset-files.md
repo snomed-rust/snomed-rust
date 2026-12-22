@@ -143,7 +143,7 @@ directly).
    `targetEffectiveTime` = required target version) is evaluated against both
    loaded rows and any authoritative per-module versions supplied by the loader
    or host (`SnapshotStoreBuilder::add_module_version`,
-   `SnapshotStore::validate_with_module_versions`, and `snomed-cli validate
+   `SnapshotStore::validate_with_module_versions`, and `snomed validate
    --module-version <module-id>=<YYYYMMDD>`). A target module's observed version
    is the latest date among its concept, description, relationship (including
    concrete-value relationships), refset member, and alternate-identifier

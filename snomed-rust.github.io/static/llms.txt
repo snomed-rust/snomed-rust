@@ -4,7 +4,7 @@
 > in-memory snapshot store with hierarchy queries, ECL (Expression
 > Constraint Language), FHIR terminology building blocks, OWL axiom
 > parsing, and EL-profile subsumption classification with necessary normal
-> form generation, plus fictional random releases and the `snomed` CLI. Ten
+> form generation, plus fictional fake releases and the `snomed` CLI. Ten
 > published crates; the libraries have zero external dependencies.
 
 Independent community project, not affiliated with, endorsed by, or
@@ -40,11 +40,11 @@ links, lives at the project repository's own
 - [spec/12-owl.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/12-owl.md): OWL 2 functional-syntax subset used in the OWL Expression refset
 - [spec/13-classification.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/13-classification.md): EL-profile subsumption classification
 - [spec/14-necessary-normal-form.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/14-necessary-normal-form.md): necessary normal form (RF2 relationship) generation
-- [spec/15-random.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/15-random.md): random, fictional, deterministic release generation
+- [spec/15-fake.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/15-fake.md): fake, fictional, deterministic release generation
 
 ## Crates
 
-- [snomed](https://github.com/snomed-rust/snomed-rust/blob/main/snomed/README.md): facade crate — re-exports everything, `prelude`, end-to-end tests
+- [snomed](https://github.com/snomed-rust/snomed-rust/blob/main/snomed/README.md): thin facade crate — re-exports everything, one feature per crate, `prelude`, end-to-end tests
 - [snomed-core](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-core/README.md): SCTID, `MemberId` (member UUID), `EffectiveTime`, component structs, well-known constants (no dependencies beyond std)
 - [snomed-rf2](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-rf2/README.md): file naming, streaming reader, refset member types
 - [snomed-store](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-store/README.md): snapshot builder, IS-A hierarchy, subsumption, full version history
@@ -52,8 +52,8 @@ links, lives at the project repository's own
 - [snomed-fhir](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-fhir/README.md): FHIR terminology service building blocks
 - [snomed-owl](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-owl/README.md): OWL 2 functional-syntax parser
 - [snomed-classify](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-classify/README.md): EL subsumption classifier, necessary normal form generation
-- [snomed-random](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-random/README.md): seeded, deterministic, fictional RF2 releases for demos, tests, and benchmarks
-- [snomed-cli](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-cli/README.md): `snomed` binary — `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `random`
+- [snomed-fake](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-fake/README.md): seeded, deterministic, fictional RF2 releases for demos, tests, and benchmarks
+- [snomed-cli](https://github.com/snomed-rust/snomed-rust/blob/main/snomed-cli/README.md): `snomed` binary — `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `fake`
 
 ## Project policies
 

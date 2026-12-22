@@ -199,15 +199,19 @@ fn odia_language_code_and_disjunction_in_one_query() {
         [FINDING, ROOT].into_iter().collect()
     );
 
-    // The encoded ECL term contains the Odia letter କ and a literal "%20".
-    let url = concat!(
-        "http://snomed.info/sct?fhir_vs=ecl/*%20%7B%7B%20D%20language%20=%20or",
-        ",%20term%20=%20exact:%22%E0%AC%95%20%2520%22%20%7D%7D"
-    );
-    let expansion = expand(&store, url, &ExpandOptions::default()).unwrap();
-    assert_eq!(expansion.total, 1);
-    assert_eq!(expansion.contains[0].code, FINDING);
-    assert_eq!(expansion.contains[0].display.as_deref(), Some("କ %20"));
+    // Through a FHIR implicit value set URL.
+    #[cfg(feature = "fhir")]
+    {
+        // The encoded ECL term contains the Odia letter କ and a literal "%20".
+        let url = concat!(
+            "http://snomed.info/sct?fhir_vs=ecl/*%20%7B%7B%20D%20language%20=%20or",
+            ",%20term%20=%20exact:%22%E0%AC%95%20%2520%22%20%7D%7D"
+        );
+        let expansion = expand(&store, url, &ExpandOptions::default()).unwrap();
+        assert_eq!(expansion.total, 1);
+        assert_eq!(expansion.contains[0].code, FINDING);
+        assert_eq!(expansion.contains[0].display.as_deref(), Some("କ %20"));
+    }
 }
 
 #[test]

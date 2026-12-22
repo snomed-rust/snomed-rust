@@ -35,13 +35,21 @@ let mut builder = SnapshotStore::builder();
 for concept in Rf2Reader::<_, Concept>::new(file)? {
     builder.add_concept(concept?);
 }`;
+
+	const install = `# The snomed command
+brew install snomed-rust/tap/snomed
+cargo install snomed-cli
+
+# The libraries: everything, or only the layers you need
+cargo add snomed
+cargo add snomed --no-default-features --features ecl`;
 </script>
 
 <svelte:head>
 	<title>{page.data.title}</title>
 	<meta
 		name="description"
-		content="A local-first Rust workspace for SNOMED CT: RF2 parsing, SCTID validation, hierarchy queries, ECL, FHIR terminology operations, OWL parsing, EL classification, and fictional random releases — zero-dependency libraries."
+		content="A local-first Rust workspace for SNOMED CT: RF2 parsing, SCTID validation, hierarchy queries, ECL, FHIR terminology operations, OWL parsing, EL classification, and fictional fake releases — zero-dependency libraries."
 	/>
 	{@html schemaJsonLdScript}
 </svelte:head>
@@ -64,7 +72,7 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 					RF2 release files, validate SCTIDs, build an in-memory snapshot store, run hierarchy and
 					subsumption queries, evaluate ECL queries, answer FHIR terminology-service operations, parse
 					OWL axioms, and classify them — all in libraries with zero external dependencies. No
-					licence yet? <code>snomed random</code> writes a fictional release to practise on.
+					licence yet? <code>snomed fake</code> writes a fictional release to practise on.
 				</p>
 				<div class="cta-row">
 					<ActionLink href="https://github.com/snomed-rust/snomed-rust">View on GitHub</ActionLink>
@@ -93,7 +101,10 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 	<section aria-labelledby="crates-heading">
 		<div class="container">
 			<h2 id="crates-heading">Workspace layout</h2>
-			<p>Ten crates, each scoped to one layer of the RF2 → store → ECL/FHIR/OWL pipeline.</p>
+			<p>
+				Ten crates, each scoped to one layer of the RF2 → store → ECL/FHIR/OWL pipeline. The
+				<code>snomed</code> crate is a thin wrapper over the others, with one Cargo feature per layer.
+			</p>
 			<div class="table-scroll">
 				<DataTable label="Crates in the snomed workspace">
 					<DataTableHead>
@@ -116,6 +127,18 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 					</DataTableBody>
 				</DataTable>
 			</div>
+		</div>
+	</section>
+
+	<section aria-labelledby="install-heading">
+		<div class="container">
+			<h2 id="install-heading">Install</h2>
+			<pre class="code-block" role="region" aria-label="Install commands"><code>{install}</code></pre>
+			<p>
+				On Debian or Ubuntu, you can
+				<a href="https://github.com/snomed-rust/snomed-rust/tree/main/packaging/debian">build a
+				<code>.deb</code></a> and install it with <code>apt</code>.
+			</p>
 		</div>
 	</section>
 

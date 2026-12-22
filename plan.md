@@ -160,12 +160,17 @@ and harmonizes it with the sibling repositories (`hl7-rust`, `er7-rust`,
   integrity) are now `spec/docs-budget-and-links/`, enforced by
   `bin/check-docs` in the CI `docs` job.
 
-## Random releases and clap (2026-12-21)
+## Fake releases and clap (2026-12-21)
 
-The maintainer's call, 2026-12-21: two crates, `snomed-random` holding the
+Renamed the same day, at the maintainer's request: `snomed-random` is now
+`snomed-fake`, `snomed random` is now `snomed fake`, `Random{Options,Release,Error}`
+are now `Fake*`, and `spec/15-random.md` is now `spec/15-fake.md`. No
+alias is kept. `snomed-random` 0.63.0 stays on crates.io.
+
+The maintainer's call, 2026-12-21: two crates, `snomed-random` (now `snomed-fake`) holding the
 logic and `snomed-cli` holding clap and installing a binary named `snomed`.
 
-- **`snomed-random`** (spec/15): seeded, deterministic, fictional releases,
+- **`snomed-fake`** (spec/15): seeded, deterministic, fictional releases,
   so anyone without a licence, and every test, demo, and benchmark, has a
   realistic release to run on. Inferred relationships are not hand-made;
   they are the necessary normal form of the generated OWL axioms, so the
@@ -187,10 +192,16 @@ logic and `snomed-cli` holding clap and installing a binary named `snomed`.
   `cargo install snomed-cli` still works. Breaking for scripts that called
   `snomed-cli`, and for anything matching the old `usage:` error texts.
 - **Follow-ups** (`tasks.md`): move `benches/src/lib.rs` and the two
-  synthetic-benchmark examples onto `snomed-random` (it changes benchmark
+  synthetic-benchmark examples onto `snomed-fake` (it changes benchmark
   inputs, so the first run after compares unlike data, per
   spec/rust-bench.md); a `fuzz/` target for `generate`; and a Full and
   Delta view with history.
+
+### Facade features (2026-12-22)
+
+`snomed` is a thin wrapper with one feature per crate (spec/01). Its opt-in
+`cli` feature depends on `snomed-cli`, and so on clap; default builds still
+have no external dependency. Publish `snomed-cli` before `snomed`.
 
 ## Lessons from FerroTERM (2026-12-08)
 
@@ -427,7 +438,7 @@ All eight phases above are closed. As of 0.63.0 (2026-12-21) the
 workspace is 10 published
 crates (the libraries dependency-free, `snomed-cli` depending only on
 clap), 759 passing tests (1 ignored opt-in ECL corpus test), a clean
-`cargo clippy --all-targets`, 13 fuzz targets, and seven criterion
+`cargo clippy --all-targets`, 14 fuzz targets, and seven criterion
 benchmark files. What is *not* done is tracked
 in two places and nowhere
 else: `tasks.md`'s "Next up" (scoped work and known gaps, each with the
@@ -512,7 +523,7 @@ licensed-rehearsal item lives in `tasks.md` "Next up".
 - Licensing: keep `.gitignore` guards; never vendor RF2 rows into tests
   beyond the handful of metadata SCTIDs that are quotable identifiers.
 - The zero-dependency stance has one exception inside the workspace:
-  `snomed-cli` → `clap` (2026-12-21, "Random releases and clap" above).
+  `snomed-cli` → `clap` (2026-12-21, "Fake releases and clap" above).
   Watch its `Cargo.lock` footprint on every clap update (Dependabot); a
   release that adds a package needs a decision here.
 - The zero-dependency stance also has a precedent for tools that genuinely

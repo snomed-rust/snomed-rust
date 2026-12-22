@@ -16,7 +16,7 @@ one binary, **`snomed`**, which can:
 - run an ECL query;
 - export RF2 to NDJSON;
 - classify a release's OWL axioms, or compute their necessary normal form;
-- write a random, fictional release to try all of the above on.
+- write a fake, fictional release to try all of the above on.
 
 All of it works from the terminal, without writing Rust.
 
@@ -37,7 +37,7 @@ cargo build -p snomed-cli --release && ./target/release/snomed <subcommand> [arg
 No SNOMED CT release? Generate a fictional one and use it like the real thing:
 
 ```sh
-snomed random ./release --concepts 2000 --seed 7
+snomed fake ./release --concepts 2000 --seed 7
 snomed validate ./release
 snomed lookup ./release 138875005
 snomed ecl ./release "<< 138875005"
@@ -55,7 +55,7 @@ snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]  convert every exportable file
 snomed validate <RELEASE_DIR> [--full] [--module-version <ID>=<YYYYMMDD>]...
 snomed classify <RELEASE_DIR> [CONCEPT_ID] [--full]
 snomed nnf <RELEASE_DIR> [CONCEPT_ID] [--full]
-snomed random <OUTPUT_DIR> [--seed N] [--concepts N] [--top-level N] [--attribute-types N]
+snomed fake <OUTPUT_DIR> [--seed N] [--concepts N] [--top-level N] [--attribute-types N]
               [--refsets N] [--attribute-percent P] [--defined-percent P]
               [--first-item N] [--effective-time YYYYMMDD]
 snomed help [SUBCOMMAND]
@@ -311,10 +311,10 @@ lines show `group <N>: <type> (<name>) = <destination> (<name>)`, with
 constructs (now also including a stated attribute whose filler isn't a
 plain concept) are reported the same way `classify` reports them.
 
-### `random`
+### `fake`
 
 ```sh
-$ snomed random ./release --concepts 300 --seed 9
+$ snomed fake ./release --concepts 300 --seed 9
 wrote 6 file(s) to ./release
   concepts:               328
   descriptions:           656
@@ -327,14 +327,14 @@ wrote 6 file(s) to ./release
 (The counts above are real output for these options. The same options
 always write the same bytes, so you will see exactly these numbers.)
 
-Writes a seeded, fictional RF2 Snapshot release (`snomed-random`, spec/15).
+Writes a seeded, fictional RF2 Snapshot release (`snomed-fake`, spec/15).
 It holds the root and 13 metadata concepts, top-level hierarchies, a random
 hierarchy below them, attribute types, simple refsets, FSNs and synonyms, one
 OWL axiom per concept, and the inferred relationships. Those are the necessary
 normal form of the axioms, which is why there are more of them than stated
 attributes: inherited attributes are included. The release loads, validates
 and classifies cleanly. An existing file is never overwritten: a second run
-into the same directory fails and names the file. `snomed help random` lists
+into the same directory fails and names the file. `snomed help fake` lists
 each option's default.
 
 ## Design

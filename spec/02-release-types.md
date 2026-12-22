@@ -105,7 +105,7 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
 A second public entry point, `list_release_files(dir, release_type)`,
 implements rules 1-2's *file selection* half only (recurse, parse names,
 filter by release type) and returns the matched `(path, ReleaseFileName)`
-pairs without loading them — `snomed-cli export` uses it. One deliberate
+pairs without loading them — `snomed export` uses it. One deliberate
 divergence from rule 3: it silently omits files it filters out and
 reports nothing (there is no `LoadReport` in its return shape), unlike
 `load_release_dir`, which records skipped files. Callers needing the
@@ -113,7 +113,7 @@ skip report must use `load_release_dir`.
 
 ## Exporting
 
-`snomed-cli export` writes files, so it MUST NOT lose data that already
+`snomed export` writes files, so it MUST NOT lose data that already
 exists:
 
 - A destination that is the same file as an input, whether by path, symbolic

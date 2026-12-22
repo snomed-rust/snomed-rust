@@ -107,7 +107,7 @@ file-selection half of `load_release_dir` (recursive walk +
 `ReleaseFileName` parse + release-view filter) standalone, returning
 `(PathBuf, ReleaseFileName)` pairs instead of loading anything. It exists
 so callers that want to route recognized files somewhere other than a
-`SnapshotStoreBuilder` — e.g. `snomed-cli export`'s whole-directory mode —
+`SnapshotStoreBuilder` — e.g. `snomed export`'s whole-directory mode —
 don't have to reimplement directory walking (which would be exactly the
 kind of domain-logic duplication `agents/cli-engineer.md` warns against).
 If `load_release_dir`'s file-selection rules change, `list_release_files`
@@ -119,7 +119,7 @@ automatic.
 Every per-refset-type accessor (`owl_expression_members`,
 `mrcm_domain_members`, etc.) is keyed by `(refsetId, componentId)` —
 correct for "look up this one thing", useless for a caller (e.g.
-`snomed-cli classify`) that wants *every* active member of a type across
+`snomed classify`) that wants *every* active member of a type across
 the whole store, regardless of which refset or component it belongs to.
 `all_owl_expression_members()` is the first of these: a flatten over the
 same grouped map the keyed accessor already uses, not a new index. It

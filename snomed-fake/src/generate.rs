@@ -1,4 +1,6 @@
-//! Planning and building a random release (spec/15).
+//! Planning and building a fake release (spec/15).
+
+use std::collections::HashSet;
 
 use snomed_classify::necessary_normal_form;
 use snomed_core::components::{Concept, Description, Relationship};
@@ -11,7 +13,8 @@ use snomed_rf2::refset::{
     LanguageRefsetMember, OwlExpressionRefsetMember, RefsetMemberCore, SimpleRefsetMember,
 };
 
-use crate::error::RandomError;
+use crate::error::FakeError;
+use crate::history::{self, Superseded};
 use crate::rng::Rng;
 use crate::terms;
 
@@ -20,24 +23,26 @@ pub const MAX_CONCEPTS: u64 = 10_000_000;
 /// The most top-level hierarchies, attribute types, or simple refsets one
 /// release may ask for (spec/15 rule 6).
 pub const MAX_METADATA: u64 = 1_000;
+/// The most release versions one release may hold (spec/15 rule 6).
+pub const MAX_RELEASES: u64 = 100;
 /// The largest item identifier a short-format SCTID can carry: 15 digits,
 /// leaving the partition and check digits within 18 (spec/04).
 pub const MAX_ITEM: u64 = 999_999_999_999_999;
 /// The default first item identifier: a high range, so generated SCTIDs are
 /// unlikely to coincide with real ones. Unlikely is not never — spec/15
-/// rule 2 — so choose your own range with [`RandomOptions::first_item`] when
+/// rule 2 — so choose your own range with [`FakeOptions::first_item`] when
 /// a release will sit beside real content.
 pub const DEFAULT_FIRST_ITEM: u64 = 10_000_000_000;
 
-/// What to generate. Start from [`RandomOptions::default`] and set the
+/// What to generate. Start from [`FakeOptions::default`] and set the
 /// fields you need; every combination either generates or returns a typed
-/// [`RandomError`] (spec/15 rule 6).
+/// [`FakeError`] (spec/15 rule 6).
 ///
 /// ```
-/// use snomed_random::{generate, RandomOptions};
+/// use snomed_fake::{generate, FakeOptions};
 /// use snomed_core::time::EffectiveTime;
 ///
-/// let options = RandomOptions {
+/// let options = FakeOptions {
 ///     seed: 2026,
 ///     concepts: 200,
 ///     top_level: 3,
@@ -45,14 +50,14 @@ pub const DEFAULT_FIRST_ITEM: u64 = 10_000_000_000;
 ///     defined_percent: 25,
 ///     first_item: 77_000,
 ///     effective_time: EffectiveTime::parse("20260131").unwrap(),
-///     ..RandomOptions::default()
+///     ..FakeOptions::default()
 /// };
 /// let release = generate(&options).unwrap();
 /// // root + 13 metadata + 3 top-level + 200 + 4 attribute types + 2 refsets
 /// assert_eq!(release.concepts.len(), 223);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RandomOptions {
+pub struct FakeOptions {
     /// The seed. The same options generate byte-identical files (spec/15
     /// rule 1). Default `1`.
     pub seed: u64,
@@ -75,14 +80,17 @@ pub struct RandomOptions {
     /// The first item identifier of every generated SCTID, per component
     /// type (spec/04). Default [`DEFAULT_FIRST_ITEM`].
     pub first_item: u64,
-    /// The `effectiveTime` of every row and the version date in every file
-    /// name. Default `20250801`.
+    /// The `effectiveTime` of the first release version; each later one is
+    /// a year after the one before. Default `20250801`.
     pub effective_time: EffectiveTime,
+    /// Release versions, 1 to [`MAX_RELEASES`] (spec/15 rule 9). Versions
+    /// after the first inactivate and change rows. Default `1`.
+    pub releases: u64,
 }
 
-impl Default for RandomOptions {
+impl Default for FakeOptions {
     fn default() -> Self {
-        RandomOptions {
+        FakeOptions {
             seed: 1,
             concepts: 1000,
             top_level: 8,
@@ -92,6 +100,7 @@ impl Default for RandomOptions {
             defined_percent: 10,
             first_item: DEFAULT_FIRST_ITEM,
             effective_time: EffectiveTime::new_unchecked(20250801),
+            releases: 1,
         }
     }
 }
@@ -99,15 +108,17 @@ impl Default for RandomOptions {
 /// A generated release: the rows of every file, plus the parsed OWL axioms
 /// the inferred relationships were computed from (spec/15 rule 4).
 ///
-/// Every row is active, in the core module `900000000000207008`, at
-/// [`RandomRelease::effective_time`]. Render it with
-/// [`RandomRelease::files`] or write it with [`RandomRelease::write_snapshot`].
+/// The row fields hold the latest version of every component and member (the
+/// Snapshot view), in the core module `900000000000207008`; with one release
+/// version every row is active and at [`FakeRelease::effective_time`].
+/// Replaced versions are in [`FakeRelease::superseded`]. Render it with
+/// [`FakeRelease::files`] or write it with [`FakeRelease::write_snapshot`].
 ///
 /// ```
 /// use snomed_core::constants;
-/// use snomed_random::{generate, RandomOptions};
+/// use snomed_fake::{generate, FakeOptions};
 ///
-/// let release = generate(&RandomOptions::default()).unwrap();
+/// let release = generate(&FakeOptions::default()).unwrap();
 /// // One OWL axiom per concept but the root, in the same order as `axioms`.
 /// assert_eq!(release.owl_members.len(), release.concepts.len() - 1);
 /// assert_eq!(release.axioms.len(), release.owl_members.len());
@@ -117,15 +128,15 @@ impl Default for RandomOptions {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct RandomRelease {
-    /// The `effectiveTime` of every row.
+pub struct FakeRelease {
+    /// The date of the latest release version, used in every file name.
     pub effective_time: EffectiveTime,
     /// The root, the metadata concepts, and every generated concept.
     pub concepts: Vec<Concept>,
     /// One fully specified name and one synonym per concept (spec/15 rule 8).
     pub descriptions: Vec<Description>,
     /// The inferred relationships: exactly the necessary normal form of
-    /// [`RandomRelease::axioms`] (spec/15 rule 4).
+    /// [`FakeRelease::axioms`] (spec/15 rule 4).
     pub relationships: Vec<Relationship>,
     /// US English language refset members: every description preferred.
     pub language_members: Vec<LanguageRefsetMember>,
@@ -135,6 +146,8 @@ pub struct RandomRelease {
     pub owl_members: Vec<OwlExpressionRefsetMember>,
     /// The axioms `owl_members` spell, in the same order (spec/15 rule 5).
     pub axioms: Vec<Axiom>,
+    /// The row versions later release versions replaced (spec/15 rule 9).
+    pub superseded: Superseded,
 }
 
 /// The validated counts, as `usize`.
@@ -146,7 +159,7 @@ struct Counts {
 }
 
 impl Counts {
-    fn new(options: &RandomOptions) -> Result<Self, RandomError> {
+    fn new(options: &FakeOptions) -> Result<Self, FakeError> {
         let concepts = bounded("concepts", options.concepts, MAX_CONCEPTS)?;
         let top_level = bounded("top_level", options.top_level, MAX_METADATA)?;
         let attribute_types = bounded("attribute_types", options.attribute_types, MAX_METADATA)?;
@@ -156,12 +169,16 @@ impl Counts {
             ("defined_percent", options.defined_percent),
         ] {
             if value > 100 {
-                return Err(RandomError::Percent { option, value });
+                return Err(FakeError::Percent { option, value });
             }
         }
         if top_level == 0 && concepts != 0 {
-            return Err(RandomError::NoTopLevel);
+            return Err(FakeError::NoTopLevel);
         }
+        if options.releases == 0 {
+            return Err(FakeError::NoReleases);
+        }
+        bounded("releases", options.releases, MAX_RELEASES)?;
         Ok(Counts {
             concepts,
             top_level,
@@ -181,11 +198,11 @@ impl Counts {
 }
 
 /// `value` as a `usize`, when it is at most `max`.
-fn bounded(option: &'static str, value: u64, max: u64) -> Result<usize, RandomError> {
+fn bounded(option: &'static str, value: u64, max: u64) -> Result<usize, FakeError> {
     Some(value)
         .filter(|&value| value <= max)
         .and_then(|value| usize::try_from(value).ok())
-        .ok_or(RandomError::TooLarge { option, value, max })
+        .ok_or(FakeError::TooLarge { option, value, max })
 }
 
 /// `count` consecutive SCTIDs of one component type from `first_item`.
@@ -193,12 +210,12 @@ fn bounded(option: &'static str, value: u64, max: u64) -> Result<usize, RandomEr
 /// Built from combinators so that the only failure path is `compose`'s own
 /// (item 0, or more than 15 digits): `take` over the inclusive range cannot
 /// overflow, and `collect` stops at the first error.
-fn ids(first_item: u64, count: usize, kind: ComponentType) -> Result<Vec<SctId>, RandomError> {
+fn ids(first_item: u64, count: usize, kind: ComponentType) -> Result<Vec<SctId>, FakeError> {
     (first_item..=u64::MAX)
         .take(count)
         .map(|item| SctId::compose(item, kind, None))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(RandomError::Id)
+        .map_err(FakeError::Id)
 }
 
 /// The metadata concepts every generated release carries: the real,
@@ -358,7 +375,7 @@ impl Definition {
     }
 }
 
-/// Generates a random release (spec/15).
+/// Generates a fake release (spec/15).
 ///
 /// The steps, in order: validate the options; allocate concept ids; plan
 /// every concept (term, semantic tag, stated definition) drawing from one
@@ -367,9 +384,9 @@ impl Definition {
 /// and write that form out as the inferred relationships.
 ///
 /// ```
-/// use snomed_random::{generate, RandomOptions};
+/// use snomed_fake::{generate, FakeOptions};
 ///
-/// let mut options = RandomOptions::default();
+/// let mut options = FakeOptions::default();
 /// options.concepts = 50;
 /// let a = generate(&options).unwrap();
 /// let b = generate(&options).unwrap();
@@ -381,17 +398,36 @@ impl Definition {
 ///
 /// # Errors
 ///
-/// [`RandomError::TooLarge`], [`RandomError::Percent`], or
-/// [`RandomError::NoTopLevel`] for an option out of range, and
-/// [`RandomError::Id`] when `first_item` is zero or the ids needed run past
+/// [`FakeError::TooLarge`], [`FakeError::Percent`], or
+/// [`FakeError::NoTopLevel`] for an option out of range, and
+/// [`FakeError::Id`] when `first_item` is below 100 or the ids needed run past
 /// [`MAX_ITEM`].
-pub fn generate(options: &RandomOptions) -> Result<RandomRelease, RandomError> {
+pub fn generate(options: &FakeOptions) -> Result<FakeRelease, FakeError> {
     let counts = Counts::new(options)?;
+    // A date built with `new_unchecked` may not be one a file name can carry.
+    if EffectiveTime::parse(&options.effective_time.to_string()).is_err() {
+        return Err(FakeError::InvalidDate(options.effective_time));
+    }
+    // The dates of the versions after the first, checked before any work.
+    let later = (1..options.releases)
+        .map(|years| {
+            u32::try_from(years)
+                .ok()
+                .and_then(|years| history::years_later(options.effective_time, years))
+                .ok_or(FakeError::DateOutOfRange)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     let concept_ids = ids(
         options.first_item,
         counts.generated(),
         ComponentType::Concept,
     )?;
+    // A low `first_item` can reach the ids the release already uses.
+    if let Some(&id) = concept_ids.iter().find(|&&id| {
+        id == constants::ROOT_CONCEPT || METADATA.iter().any(|&(fixed, ..)| fixed == id)
+    }) {
+        return Err(FakeError::ReservedId(id));
+    }
     let mut rng = Rng::new(options.seed);
     let planned = plan(&mut rng, options, &counts, &concept_ids);
 
@@ -449,6 +485,24 @@ pub fn generate(options: &RandomOptions) -> Result<RandomRelease, RandomError> {
                 },
             )
             .collect();
+        // Later versions may inactivate only the generated concepts below the
+        // top-level hierarchies that no axiom or relationship refers to.
+        let referenced: HashSet<SctId> = planned
+            .iter()
+            .filter_map(|p| p.definition.as_ref())
+            .flat_map(|d| {
+                std::iter::once(d.parent).chain(d.attributes.iter().map(|&(_, value)| value))
+            })
+            .chain(release.relationships.iter().map(|r| r.destination_id))
+            .collect();
+        let candidates: Vec<SctId> = planned
+            .iter()
+            .filter(|p| p.role == Role::Content)
+            .skip(counts.top_level)
+            .map(|p| p.id)
+            .filter(|id| !referenced.contains(id))
+            .collect();
+        history::evolve(&mut release, options.seed, &candidates, &later);
         release
     })
 }
@@ -456,7 +510,7 @@ pub fn generate(options: &RandomOptions) -> Result<RandomRelease, RandomError> {
 /// Every concept: the root, the metadata, then the generated ids in order —
 /// top-level hierarchies, the hierarchy below them, attribute types, and
 /// simple refsets.
-fn plan(rng: &mut Rng, options: &RandomOptions, counts: &Counts, ids: &[SctId]) -> Vec<Planned> {
+fn plan(rng: &mut Rng, options: &FakeOptions, counts: &Counts, ids: &[SctId]) -> Vec<Planned> {
     let mut planned = vec![Planned {
         id: constants::ROOT_CONCEPT,
         term: "SNOMED CT Concept".to_string(),
@@ -565,10 +619,10 @@ fn plan(rng: &mut Rng, options: &RandomOptions, counts: &Counts, ids: &[SctId]) 
 /// Every row but the relationships, which come from the axioms.
 fn rows(
     rng: &mut Rng,
-    options: &RandomOptions,
+    options: &FakeOptions,
     planned: &[Planned],
     description_ids: &[SctId],
-) -> RandomRelease {
+) -> FakeRelease {
     let effective_time = options.effective_time;
     let core = |rng: &mut Rng, refset_id: SctId, referenced_component_id: SctId| RefsetMemberCore {
         id: MemberId::from_u128(rng.uuid()),
@@ -578,7 +632,7 @@ fn rows(
         refset_id,
         referenced_component_id,
     };
-    let mut release = RandomRelease {
+    let mut release = FakeRelease {
         effective_time,
         concepts: Vec::with_capacity(planned.len()),
         descriptions: Vec::with_capacity(description_ids.len()),
@@ -587,6 +641,7 @@ fn rows(
         simple_members: Vec::new(),
         owl_members: Vec::with_capacity(planned.len()),
         axioms: Vec::with_capacity(planned.len()),
+        superseded: Superseded::default(),
     };
     for (concept, pair) in planned.iter().zip(description_ids.as_chunks::<2>().0) {
         let defined = concept.definition.as_ref().is_some_and(|d| d.defined);
@@ -660,21 +715,21 @@ mod tests {
 
     #[test]
     fn options_out_of_range_are_typed_errors() {
-        let base = RandomOptions::default();
+        let base = FakeOptions::default();
         let cases = [
-            RandomOptions {
+            FakeOptions {
                 concepts: MAX_CONCEPTS + 1,
                 ..base.clone()
             },
-            RandomOptions {
+            FakeOptions {
                 top_level: MAX_METADATA + 1,
                 ..base.clone()
             },
-            RandomOptions {
+            FakeOptions {
                 attribute_types: MAX_METADATA + 1,
                 ..base.clone()
             },
-            RandomOptions {
+            FakeOptions {
                 refsets: MAX_METADATA + 1,
                 ..base.clone()
             },
@@ -682,55 +737,84 @@ mod tests {
         for options in cases {
             assert!(matches!(
                 generate(&options),
-                Err(RandomError::TooLarge { .. })
+                Err(FakeError::TooLarge { .. })
             ));
         }
         for options in [
-            RandomOptions {
+            FakeOptions {
                 attribute_percent: 101,
                 ..base.clone()
             },
-            RandomOptions {
+            FakeOptions {
                 defined_percent: 255,
                 ..base.clone()
             },
         ] {
-            assert!(matches!(
-                generate(&options),
-                Err(RandomError::Percent { .. })
-            ));
+            assert!(matches!(generate(&options), Err(FakeError::Percent { .. })));
         }
-        let no_top = RandomOptions {
+        let no_top = FakeOptions {
             top_level: 0,
             ..base.clone()
         };
-        assert!(matches!(generate(&no_top), Err(RandomError::NoTopLevel)));
+        assert!(matches!(generate(&no_top), Err(FakeError::NoTopLevel)));
     }
 
     #[test]
     fn item_ranges_that_cannot_compose_are_typed_errors() {
-        let zero = RandomOptions {
+        let zero = FakeOptions {
             first_item: 0,
-            ..RandomOptions::default()
+            ..FakeOptions::default()
         };
-        assert!(matches!(generate(&zero), Err(RandomError::Id(_))));
+        assert!(matches!(generate(&zero), Err(FakeError::Id(_))));
         // Concept ids fit but the (twice as many) description ids do not.
-        let options = RandomOptions {
+        let options = FakeOptions {
             concepts: 10,
             first_item: MAX_ITEM - 30,
-            ..RandomOptions::default()
+            ..FakeOptions::default()
         };
-        assert!(matches!(generate(&options), Err(RandomError::Id(_))));
+        assert!(matches!(generate(&options), Err(FakeError::Id(_))));
+    }
+
+    #[test]
+    fn an_impossible_date_is_a_typed_error() {
+        // spec/15 rule 6.
+        for date in [0, 5, 20_250_230, 99_999_999, u32::MAX] {
+            let options = FakeOptions {
+                effective_time: EffectiveTime::new_unchecked(date),
+                ..FakeOptions::default()
+            };
+            assert!(matches!(generate(&options), Err(FakeError::InvalidDate(_))));
+        }
+    }
+
+    #[test]
+    fn a_range_reaching_the_root_or_metadata_is_a_typed_error() {
+        // spec/15 rule 6: 138875005 and IS A compose from items 138875 and
+        // 116680.
+        for (first_item, reserved) in [
+            (138_875, constants::ROOT_CONCEPT),
+            (116_670, constants::IS_A),
+        ] {
+            let options = FakeOptions {
+                first_item,
+                concepts: 50,
+                ..FakeOptions::default()
+            };
+            assert!(matches!(
+                generate(&options),
+                Err(FakeError::ReservedId(id)) if id == reserved
+            ));
+        }
     }
 
     #[test]
     fn an_empty_generation_is_the_root_and_metadata_only() {
-        let options = RandomOptions {
+        let options = FakeOptions {
             concepts: 0,
             top_level: 0,
             attribute_types: 0,
             refsets: 0,
-            ..RandomOptions::default()
+            ..FakeOptions::default()
         };
         let release = generate(&options).unwrap();
         assert_eq!(release.concepts.len(), METADATA.len() + 1);
@@ -740,11 +824,11 @@ mod tests {
 
     #[test]
     fn attributes_without_attribute_types_are_skipped() {
-        let options = RandomOptions {
+        let options = FakeOptions {
             concepts: 50,
             attribute_types: 0,
             attribute_percent: 100,
-            ..RandomOptions::default()
+            ..FakeOptions::default()
         };
         let release = generate(&options).unwrap();
         assert!(release

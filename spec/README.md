@@ -62,7 +62,7 @@ Official sources:
 | [12-owl.md](12-owl.md) | OWL Expression reference set: parsing axioms in OWL 2 functional syntax | `snomed-owl` |
 | [13-classification.md](13-classification.md) | EL-profile subsumption classification (completion algorithm) | `snomed-classify` |
 | [14-necessary-normal-form.md](14-necessary-normal-form.md) | Necessary normal form: RF2 relationship generation from a classification | `snomed-classify` |
-| [15-random.md](15-random.md) | Random synthetic releases: determinism, fictional content, structural validity, inferred = normal form of stated | `snomed-random`, `snomed-cli` |
+| [15-fake.md](15-fake.md) | Fake synthetic releases: determinism, fictional content, structural validity, inferred = normal form of stated | `snomed-fake`, `snomed-cli` |
 
 Project policy documents (not distillations of an external specification, but
 binding on this workspace in the same way):

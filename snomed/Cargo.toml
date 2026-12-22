@@ -13,12 +13,37 @@ authors.workspace = true
 [lints]
 workspace = true
 
+# One feature per wrapped crate (spec/01-overview.md, "Facade features").
+# `core` is always present. A feature turns on the features whose types its
+# crate's API exposes.
+[features]
+default = ["rf2", "store", "ecl", "fhir", "owl", "classify", "fake"]
+full = ["default", "cli"]
+rf2 = ["dep:snomed-rf2"]
+store = ["rf2", "dep:snomed-store"]
+ecl = ["store", "dep:snomed-ecl"]
+owl = ["dep:snomed-owl"]
+classify = ["owl", "dep:snomed-classify"]
+fhir = ["ecl", "classify", "dep:snomed-fhir"]
+fake = ["rf2", "classify", "dep:snomed-fake"]
+# Off by default: `snomed-cli` brings in clap.
+cli = ["dep:snomed-cli"]
+
+[package.metadata.docs.rs]
+all-features = true
+
+# The tutorial walks through every layer.
+[[example]]
+name = "tutorial"
+required-features = ["fhir"]
+
 [dependencies]
-snomed-classify.workspace = true
+snomed-classify = { workspace = true, optional = true }
+snomed-cli = { workspace = true, optional = true }
 snomed-core.workspace = true
-snomed-ecl.workspace = true
-snomed-fhir.workspace = true
-snomed-owl.workspace = true
-snomed-random.workspace = true
-snomed-rf2.workspace = true
-snomed-store.workspace = true
+snomed-ecl = { workspace = true, optional = true }
+snomed-fhir = { workspace = true, optional = true }
+snomed-owl = { workspace = true, optional = true }
+snomed-fake = { workspace = true, optional = true }
+snomed-rf2 = { workspace = true, optional = true }
+snomed-store = { workspace = true, optional = true }

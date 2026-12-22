@@ -8,10 +8,11 @@ use std::path::{Path, PathBuf};
 
 use snomed_classify::{classify, necessary_normal_form};
 use snomed_core::constants;
+use snomed_core::time::EffectiveTime;
+use snomed_fake::{generate, FakeError, FakeOptions, FakeRelease};
 use snomed_owl::Axiom;
-use snomed_random::{generate, RandomError, RandomOptions, RandomRelease};
 use snomed_rf2::release_type::ReleaseType;
-use snomed_store::SnapshotStoreBuilder;
+use snomed_store::{HistoryStoreBuilder, SnapshotStoreBuilder};
 
 struct TempDir(PathBuf);
 
@@ -23,7 +24,7 @@ impl TempDir {
             .unwrap()
             .as_nanos();
         let dir = std::env::temp_dir().join(format!(
-            "snomed-random-test-{label}-{}-{nanos}",
+            "snomed-fake-test-{label}-{}-{nanos}",
             std::process::id()
         ));
         fs::create_dir_all(&dir).unwrap();
@@ -41,16 +42,151 @@ impl Drop for TempDir {
     }
 }
 
-fn options(seed: u64, concepts: u64) -> RandomOptions {
-    RandomOptions {
+#[test]
+fn history_loads_into_a_history_store_and_matches_snapshot_and_delta() {
+    // spec/15 rule 9.
+    let tmp = TempDir::new("history");
+    let mut history = options(71, 1500);
+    history.releases = 4;
+    let release = generate(&history).unwrap();
+    assert_eq!(release.effective_time.as_u32(), 20_280_801);
+    for view in [ReleaseType::Full, ReleaseType::Snapshot, ReleaseType::Delta] {
+        assert_eq!(release.write_view(tmp.path(), view).unwrap().len(), 6);
+    }
+    assert!(!release.superseded.concepts.is_empty());
+    assert!(!release.superseded.descriptions.is_empty());
+    assert!(!release.superseded.relationships.is_empty());
+    assert!(!release.superseded.owl_members.is_empty());
+    assert!(!release.superseded.simple_members.is_empty());
+
+    let load = |view| {
+        let mut builder = SnapshotStoreBuilder::new();
+        let report = builder.load_release_dir(tmp.path(), view).unwrap();
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        builder.build()
+    };
+    let snapshot = load(ReleaseType::Snapshot);
+    let full = load(ReleaseType::Full);
+    for store in [&snapshot, &full] {
+        let validation = store.validate();
+        assert!(validation.is_clean(), "{validation:?}");
+        for concept in &release.concepts {
+            assert_eq!(store.concept(concept.id), Some(concept));
+        }
+    }
+    assert_eq!(
+        snapshot.active_concepts().count(),
+        release.concepts.iter().filter(|c| c.active).count()
+    );
+
+    let mut builder = HistoryStoreBuilder::new();
+    let report = builder.load_release_dir(tmp.path()).unwrap();
+    assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+    let store = builder.build();
+    let first = EffectiveTime::new_unchecked(20_250_801);
+    for old in &release.superseded.concepts {
+        assert!(old.active);
+        assert_eq!(store.concept_at(old.id, first), Some(old));
+        assert_eq!(store.concept_history(old.id).len(), 2);
+    }
+
+    // The Delta is the rows of the latest version and nothing else.
+    let delta = release.files_of(ReleaseType::Delta);
+    let changed = release
+        .concepts
+        .iter()
+        .filter(|c| c.effective_time == release.effective_time)
+        .count();
+    assert!(changed > 0);
+    assert_eq!(delta[0].contents.lines().count(), changed + 1);
+
+    // spec/15 rule 4 holds for the active axioms of the latest version.
+    let active: Vec<Axiom> = release
+        .owl_members
+        .iter()
+        .zip(&release.axioms)
+        .filter(|(member, _)| member.core.active)
+        .map(|(_, axiom)| axiom.clone())
+        .collect();
+    let forms = necessary_normal_form(&active).forms;
+    let expected: usize = forms
+        .values()
+        .try_fold(0usize, |total, f| {
+            total
+                .checked_add(f.is_a.len())?
+                .checked_add(f.attributes.len())
+        })
+        .unwrap();
+    let relationships: Vec<_> = release.relationships.iter().filter(|r| r.active).collect();
+    assert_eq!(relationships.len(), expected);
+    for r in relationships {
+        let form = &forms[&r.source_id];
+        assert!(if r.type_id == constants::IS_A {
+            form.is_a.contains(&r.destination_id)
+        } else {
+            form.attributes.iter().any(|a| {
+                (a.group, a.type_id, a.destination_id)
+                    == (r.relationship_group, r.type_id, r.destination_id)
+            })
+        });
+    }
+}
+
+#[test]
+fn more_versions_leave_the_first_one_alone() {
+    // spec/15 rule 9.
+    let one = release(81, 600);
+    let mut more = options(81, 600);
+    more.releases = 3;
+    let more = generate(&more).unwrap();
+    let first: Vec<_> = more
+        .concepts
+        .iter()
+        .map(|c| {
+            more.superseded
+                .concepts
+                .iter()
+                .find(|old| old.id == c.id)
+                .unwrap_or(c)
+        })
+        .collect();
+    assert_eq!(first, one.concepts.iter().collect::<Vec<_>>());
+}
+
+#[test]
+fn version_options_out_of_range_are_typed_errors() {
+    // spec/15 rule 6.
+    let with = |releases, date| {
+        let mut o = options(1, 1);
+        o.releases = releases;
+        o.effective_time = EffectiveTime::new_unchecked(date);
+        generate(&o)
+    };
+    assert!(matches!(with(0, 20_250_801), Err(FakeError::NoReleases)));
+    assert!(matches!(
+        with(101, 20_250_801),
+        Err(FakeError::TooLarge { .. })
+    ));
+    assert!(matches!(
+        with(2, 99_990_101),
+        Err(FakeError::DateOutOfRange)
+    ));
+    let leap = with(2, 20_240_229).unwrap();
+    assert_eq!(leap.effective_time.as_u32(), 20_250_228);
+    let february = with(2, 20_240_228).unwrap();
+    assert_eq!(february.effective_time.as_u32(), 20_250_228);
+}
+
+fn options(seed: u64, concepts: u64) -> FakeOptions {
+    FakeOptions {
         seed,
         concepts,
-        ..RandomOptions::default()
+        ..FakeOptions::default()
     }
 }
 
 #[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
-fn release(seed: u64, concepts: u64) -> RandomRelease {
+fn release(seed: u64, concepts: u64) -> FakeRelease {
     generate(&options(seed, concepts)).unwrap()
 }
 
@@ -254,7 +390,7 @@ fn writing_never_overwrites_and_reports_the_path() {
     let before = fs::read_to_string(&concept_file).unwrap();
     let error = release.write_snapshot(tmp.path()).unwrap_err();
     match &error {
-        RandomError::Io { path, source } => {
+        FakeError::Io { path, source } => {
             assert_eq!(path, &concept_file);
             assert_eq!(source.kind(), io::ErrorKind::AlreadyExists);
         }
@@ -267,6 +403,6 @@ fn writing_never_overwrites_and_reports_the_path() {
     fs::write(&blocker, "").unwrap();
     assert!(matches!(
         release.write_snapshot(&blocker),
-        Err(RandomError::Io { .. })
+        Err(FakeError::Io { .. })
     ));
 }

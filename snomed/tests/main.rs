@@ -7,7 +7,11 @@
 mod checked_arithmetic;
 mod crate_roots;
 mod crypto_inventory;
+#[cfg(feature = "ecl")]
 mod ecl;
+#[cfg(all(feature = "fhir", feature = "classify"))]
 mod end_to_end;
+mod features;
+#[cfg(feature = "store")]
 mod history;
 mod spec_citations;

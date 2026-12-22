@@ -1,10 +1,10 @@
-# 15 — Random synthetic releases
+# 15 — Fake synthetic releases
 
 No external specification: like [rust-bench.md](rust-bench.md) and
 [rust-fuzz.md](rust-fuzz.md), this is a project policy that binds the code
 exactly as the distilled specifications do. It is implemented by
-`snomed-random` (`generate`, `RandomRelease::write_snapshot`) and exposed as
-`snomed random <output-dir>` (`snomed-cli`).
+`snomed-fake` (`generate`, `FakeRelease::write_snapshot`) and exposed as
+`snomed fake <output-dir>` (`snomed-cli`).
 
 ## Why
 
@@ -34,14 +34,14 @@ concepts, each under a uniformly chosen earlier hierarchy concept, of which
 `defined_percent` percent of those are fully defined (`EquivalentClasses`);
 `attribute_types` fictional attribute types; and `refsets` fictional simple
 refsets, each of which every hierarchy concept joins with probability 1/4.
-Every row is active, in the core module `900000000000207008`, at
-`effective_time`.
+Every row of the first release version is active, in the core module
+`900000000000207008`, at `effective_time`. Rule 9 covers later versions.
 
 ## Rules
 
-1. **Deterministic.** The same `RandomOptions` MUST produce byte-identical
+1. **Deterministic.** The same `FakeOptions` MUST produce byte-identical
    files, in every process and on every platform. The only source of
-   randomness is `snomed_random::Rng`, a seeded xorshift64\*; nothing reads
+   randomness is `snomed_fake::Rng`, a seeded xorshift64\*; nothing reads
    the clock, the environment, or a `HashMap`'s iteration order (spec/09
    rule 6). Changing `Rng`'s sequence or the generation algorithm changes
    every release for a given seed, so it is a changelogged behavior change.
@@ -65,16 +65,33 @@ Every row is active, in the core module `900000000000207008`, at
    destination) order.
 5. **The refset spells the axioms.** Each OWL refset row's `owlExpression`
    MUST parse (spec/12) to exactly the axiom used in rule 4.
-6. **Typed errors, no panics.** Every `RandomOptions` value MUST either
-   generate or return a `RandomError`: a count above its maximum
+6. **Typed errors, no panics.** Every `FakeOptions` value MUST either
+   generate or return a `FakeError`: a count above its maximum
    (`concepts` ≤ 10,000,000; `top_level`, `attribute_types`, `refsets` ≤
    1,000), a percentage above 100, `top_level` 0 with `concepts` not 0, or
-   an item range that does not compose into SCTIDs (`first_item` 0, or past
-   15 digits; spec/04).
+   an item range that does not compose into SCTIDs (`first_item` below 100, or past
+   15 digits; spec/04), an `effective_time` that is not a date, `releases` 0 or above 100, a later
+   version date past
+   the year 9999, or a concept id range that reaches the root or one of the
+   13 metadata concepts.
 7. **No overwriting.** `write_snapshot` MUST NOT replace an existing file:
-   it fails with `RandomError::Io` naming the path. Files written before the
+   it fails with `FakeError::Io` naming the path. Files written before the
    failure stay in place.
 8. **Names.** Every concept MUST have exactly one active fully specified
    name, `<term> (<semantic tag>)`, and one active synonym, `<term>`, both
    preferred in the US English language refset. A generated concept takes
    its parent's semantic tag; FSNs are unique within a release.
+9. **Versions.** With `releases` = *n*, the release has *n* versions: the
+   first at `effective_time`, each later one a year after the one before (29
+   February becomes the 28th). The first MUST be byte-for-byte the rows a
+   one-version release holds, apart from the date in file names. Each later
+   version, drawing from a second random stream, MAY inactivate concepts that
+   no relationship or axiom of the first version refers to (with their relationships, OWL
+   axiom, and refset memberships), inactivate other simple refset members, and
+   change the case significance of synonyms of active concepts. It never
+   inactivates a top-level hierarchy, an attribute type, a simple refset, or a
+   metadata concept. Rules 3 and 4 MUST hold for the active rows of the latest
+   version. Views follow [02-release-types.md](02-release-types.md): Snapshot
+   is the latest version of every row, Full every version, and Delta the rows
+   dated as the latest version. `snomed fake` writes the Snapshot view
+   alone for one version and all three views for more.

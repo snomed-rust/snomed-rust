@@ -64,7 +64,8 @@ anything they like, because the project binds itself first:
    International, HL7, or W3C document disagree, `spec/` is the thing that is
    wrong and gets corrected first. The maintainer cannot decide the terminology
    works differently than it does.
-3. **Zero external dependencies.** Adding one is a documented design decision
+3. **Zero external dependencies** in the libraries (`snomed-cli` uses
+   `clap`). Adding one is a documented design decision
    in `plan.md`, never a convenience. This is the constraint most likely to be
    eroded by a plausible-sounding pull request, so it is written down as a
    standing refusal.

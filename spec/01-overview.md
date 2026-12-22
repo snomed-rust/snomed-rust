@@ -36,6 +36,27 @@ row is an immutable *version* stamped with an `effectiveTime`.
 - Boolean columns (`active`) contain `1` or `0`.
 - Time columns (`effectiveTime`, `sourceEffectiveTime`, …) contain `YYYYMMDD`.
 
+## Facade features
+
+`snomed` is a thin wrapper: it holds no logic, only re-exports (and a
+`prelude`). Each wrapped crate has a feature of the same name, except
+`snomed-core`, which is always present.
+
+| Feature | Re-exports | Turns on |
+| --- | --- | --- |
+| `rf2` | `snomed::rf2` | |
+| `store` | `snomed::store` | `rf2` |
+| `ecl` | `snomed::ecl` | `store` |
+| `owl` | `snomed::owl` | |
+| `classify` | `snomed::classify` | `owl` |
+| `fhir` | `snomed::fhir` | `ecl`, `classify` |
+| `fake` | `snomed::fake` | `rf2`, `classify` |
+| `cli` | `snomed::cli` | |
+
+The `default` feature MUST enable every library crate and MUST NOT enable
+`cli`, so that a default build has no external dependency. `full` enables
+everything. Every feature MUST compile on its own.
+
 ## Scope of this workspace
 
 Implemented: core component files, every refset pattern this workspace
@@ -46,8 +67,9 @@ four SCTID component types (Concept, Description, Relationship, and
 `RelationshipConcreteValues`), alternate identifiers, plus all eighteen refset member types
 (spec/09 rule 5) — IS-A hierarchy queries, Expression Constraint Language
 (spec/10), FHIR terminology-service building blocks (spec/11), OWL axiom
-parsing (spec/12), EL-profile subsumption classification (spec/13), and
-necessary normal form generation (spec/14).
+parsing (spec/12), EL-profile subsumption classification (spec/13),
+necessary normal form generation (spec/14), and fictional release generation
+(spec/15).
 
 How that implementation is verified is itself specified here:
 [rust-msrv-n-minus-2/](rust-msrv-n-minus-2/index.md) fixes the Rust version

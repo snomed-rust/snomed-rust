@@ -18,12 +18,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     // A command that needs no release at all.
     print!("{}", run(&["sctid", "22298006"])?);
 
-    // Write a small random release, then use it like any other.
+    // Write a small fake release, then use it like any other.
     let dir = std::env::temp_dir().join(format!("snomed-cli-example-{}", std::process::id()));
     let dir = dir.to_str().ok_or("temp dir is not UTF-8")?;
     print!(
         "{}",
-        run(&["random", dir, "--concepts", "200", "--seed", "5"])?
+        run(&["fake", dir, "--concepts", "200", "--seed", "5"])?
     );
     print!("{}", run(&["validate", dir])?);
     print!("{}", run(&["lookup", dir, "138875005"])?);

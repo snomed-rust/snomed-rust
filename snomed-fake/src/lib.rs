@@ -1,11 +1,11 @@
-//! Random, synthetic SNOMED CT-shaped releases (spec/15).
+//! Fake, synthetic SNOMED CT-shaped releases (spec/15).
 //!
 //! SNOMED CT release content is licensed, and this workspace never ships any
 //! (CLAUDE.md rule 3). That leaves anyone without a licence — and every test
 //! suite, benchmark, demo, and tutorial — with nothing realistic to run on.
 //! This crate fills that gap: [`generate`] builds a **seeded, deterministic,
 //! entirely fictional** release that looks and behaves like the real thing,
-//! and [`RandomRelease::write_snapshot`] writes it as an RF2 Snapshot
+//! and [`FakeRelease::write_snapshot`] writes it as an RF2 Snapshot
 //! directory that `snomed_store` loads, validates, classifies, and queries
 //! exactly as it would an International Edition.
 //!
@@ -14,17 +14,17 @@
 //! Generate, write, load, and query a release in a few lines:
 //!
 //! ```
-//! use snomed_random::{generate, RandomOptions};
+//! use snomed_fake::{generate, FakeOptions};
 //! use snomed_rf2::release_type::ReleaseType;
 //! use snomed_store::SnapshotStoreBuilder;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! let mut options = RandomOptions::default();
+//! let mut options = FakeOptions::default();
 //! options.concepts = 500;
 //! options.seed = 7;
 //! let release = generate(&options)?;
 //!
-//! let dir = std::env::temp_dir().join(format!("snomed-random-doc-{}", std::process::id()));
+//! let dir = std::env::temp_dir().join(format!("snomed-fake-doc-{}", std::process::id()));
 //! # let _ = std::fs::remove_dir_all(&dir);
 //! let written = release.write_snapshot(&dir)?;
 //! assert_eq!(written.len(), 6);
@@ -42,9 +42,9 @@
 //! Or, without writing Rust, from the `snomed` binary (`snomed-cli`):
 //!
 //! ```sh
-//! snomed random ./random-release --concepts 5000 --seed 42
-//! snomed validate ./random-release
-//! snomed ecl ./random-release "<< 138875005"
+//! snomed fake ./fake-release --concepts 5000 --seed 42
+//! snomed validate ./fake-release
+//! snomed ecl ./fake-release "<< 138875005"
 //! ```
 //!
 //! # What a release contains
@@ -58,15 +58,15 @@
 //! | Language refset | every description preferred in US English |
 //! | Simple refsets | each hierarchy concept joins each generated refset with probability 1/4 |
 //!
-//! [`RandomRelease`] holds every row as the same typed records
+//! [`FakeRelease`] holds every row as the same typed records
 //! (`snomed_core::components`, `snomed_rf2::refset`) the readers produce, so
 //! a release can also go straight into a builder with no files at all:
 //!
 //! ```
-//! use snomed_random::{generate, RandomOptions};
+//! use snomed_fake::{generate, FakeOptions};
 //! use snomed_store::SnapshotStoreBuilder;
 //!
-//! let release = generate(&RandomOptions::default()).unwrap();
+//! let release = generate(&FakeOptions::default()).unwrap();
 //! let mut builder = SnapshotStoreBuilder::new();
 //! builder.add_concepts(release.concepts.iter().cloned());
 //! builder.add_descriptions(release.descriptions.iter().cloned());
@@ -79,18 +79,18 @@
 //!
 //! spec/15 is the normative statement; in short:
 //!
-//! - **Deterministic** (rule 1): the same [`RandomOptions`] give
+//! - **Deterministic** (rule 1): the same [`FakeOptions`] give
 //!   byte-identical files in every process and on every platform. The only
-//!   randomness is [`Rng`], seeded from [`RandomOptions::seed`].
+//!   randomness is [`Rng`], seeded from [`FakeOptions::seed`].
 //! - **Fictional** (rule 2): no term comes from a release; generated SCTIDs
-//!   start at [`RandomOptions::first_item`] (default [`DEFAULT_FIRST_ITEM`]).
+//!   start at [`FakeOptions::first_item`] (default [`DEFAULT_FIRST_ITEM`]).
 //!   Pick your own range if the release will sit beside real content.
 //! - **Valid** (rules 3-5): it loads with nothing skipped, validates clean,
 //!   classifies with nothing skipped, and its OWL text parses back to the
 //!   exact axioms the relationships were computed from.
 //! - **Typed errors, no panics** (rule 6): every option value either
-//!   generates or returns a [`RandomError`].
-//! - **No overwriting** (rule 7): [`RandomRelease::write_snapshot`] refuses
+//!   generates or returns a [`FakeError`].
+//! - **No overwriting** (rule 7): [`FakeRelease::write_snapshot`] refuses
 //!   to replace an existing file.
 //!
 //! # Trademarks
@@ -113,14 +113,16 @@
 // source of randomness; `error` is the one error type.
 mod error;
 mod generate;
+mod history;
 mod rf2;
 mod rng;
 mod terms;
 
-pub use error::RandomError;
+pub use error::FakeError;
 pub use generate::{
-    generate, RandomOptions, RandomRelease, DEFAULT_FIRST_ITEM, MAX_CONCEPTS, MAX_ITEM,
-    MAX_METADATA,
+    generate, FakeOptions, FakeRelease, DEFAULT_FIRST_ITEM, MAX_CONCEPTS, MAX_ITEM, MAX_METADATA,
+    MAX_RELEASES,
 };
+pub use history::Superseded;
 pub use rf2::ReleaseFile;
 pub use rng::Rng;

@@ -1316,7 +1316,7 @@ impl SnapshotStore {
 
     /// Every active OWLExpression refset member in the store, across
     /// every refset and component — the full stated-axiom content of a
-    /// loaded release, for callers (e.g. `snomed-cli classify`) that
+    /// loaded release, for callers (e.g. `snomed classify`) that
     /// want to feed all of it to `snomed-owl`/`snomed-classify` rather
     /// than look up one `(refsetId, componentId)` pair at a time.
     pub fn all_owl_expression_members(&self) -> impl Iterator<Item = &OwlExpressionRefsetMember> {

@@ -17,7 +17,7 @@ export const faqs: ReadonlyArray<FaqItem> = [
 	{
 		question: 'What runtime dependencies do the published Rust crates require?',
 		answer:
-			'None beyond the Rust standard library for the libraries. All ten published crates (snomed, snomed-core, snomed-rf2, snomed-store, snomed-ecl, snomed-fhir, snomed-owl, snomed-classify, snomed-random, and snomed-cli) forbid unsafe code (#![forbid(unsafe_code)]); the libraries have zero external dependencies, and snomed-cli, which installs the snomed binary, depends only on clap. Criterion benchmarks and libFuzzer targets live in separate packages outside the Cargo workspace.'
+			'None beyond the Rust standard library for the libraries. All ten published crates (snomed, snomed-core, snomed-rf2, snomed-store, snomed-ecl, snomed-fhir, snomed-owl, snomed-classify, snomed-fake, and snomed-cli) forbid unsafe code (#![forbid(unsafe_code)]); the libraries have zero external dependencies, and snomed-cli, which installs the snomed binary, depends only on clap. Criterion benchmarks and libFuzzer targets live in separate packages outside the Cargo workspace.'
 	},
 	{
 		question: 'Which SNOMED CT specifications and operations are implemented?',
@@ -50,7 +50,7 @@ export const schemaJsonLd = {
 			name: 'snomed-rust',
 			alternateName: 'snomed — SNOMED CT for Rust',
 			description:
-				'A local-first Rust workspace for SNOMED CT: RF2 release file parsing, SCTID validation, deterministic in-memory snapshot and history stores, ECL queries, FHIR terminology service building blocks, OWL 2 functional-syntax axiom parsing, and EL-profile subsumption classification with necessary normal form generation, plus seeded fictional random releases and the snomed command-line tool — the libraries with zero external dependencies.',
+				'A local-first Rust workspace for SNOMED CT: RF2 release file parsing, SCTID validation, deterministic in-memory snapshot and history stores, ECL queries, FHIR terminology service building blocks, OWL 2 functional-syntax axiom parsing, and EL-profile subsumption classification with necessary normal form generation, plus seeded fictional fake releases and the snomed command-line tool — the libraries with zero external dependencies.',
 			url: 'https://snomed-rust.github.io/',
 			codeRepository: workspace.repository,
 			programmingLanguage: 'Rust',

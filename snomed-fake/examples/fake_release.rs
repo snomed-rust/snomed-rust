@@ -1,7 +1,7 @@
-//! Generates a random release, writes it as an RF2 Snapshot directory, and
+//! Generates a fake release, writes it as an RF2 Snapshot directory, and
 //! reads it back the way any consumer would — then prints what it found.
 //!
-//! Run: `cargo run --example random_release -p snomed-random -- [dir] [concepts] [seed]`
+//! Run: `cargo run --example fake_release -p snomed-fake -- [dir] [concepts] [seed]`
 //!
 //! With no arguments it writes 2,000 concepts with seed 1 to a fresh
 //! directory under the system temp dir and leaves it there for you to
@@ -14,20 +14,20 @@ use std::error::Error;
 use std::path::PathBuf;
 
 use snomed_core::constants;
-use snomed_random::{generate, RandomOptions};
+use snomed_fake::{generate, FakeOptions};
 use snomed_rf2::release_type::ReleaseType;
 use snomed_store::SnapshotStoreBuilder;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut args = std::env::args().skip(1);
     let dir = args.next().map_or_else(
-        || std::env::temp_dir().join(format!("snomed-random-example-{}", std::process::id())),
+        || std::env::temp_dir().join(format!("snomed-fake-example-{}", std::process::id())),
         PathBuf::from,
     );
-    let options = RandomOptions {
+    let options = FakeOptions {
         concepts: args.next().map_or(Ok(2_000), |n| n.parse())?,
         seed: args.next().map_or(Ok(1), |n| n.parse())?,
-        ..RandomOptions::default()
+        ..FakeOptions::default()
     };
 
     // 1. Generate: pure, in memory, deterministic for these options.
