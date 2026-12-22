@@ -14,6 +14,12 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Packaging
+
+- Release tags publish prebuilt `snomed` binaries on GitHub (macOS and static
+  Linux, ARM and x86-64), and the Homebrew formula installs them instead of
+  building from source.
+
 ## [0.64.0] — 2026-12-22
 
 ### Facade features
