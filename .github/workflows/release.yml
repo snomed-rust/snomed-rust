@@ -1,0 +1,89 @@
+name: Release binaries
+
+# Builds the `snomed` command for a release tag and publishes the archives on
+# its GitHub release (spec/release-binaries).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag, such as v0.64.0
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    # Mirrors that also read this directory have no GitHub release to fill.
+    if: github.server_url == 'https://github.com'
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, runner: macos-15 }
+          - { target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
+          - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      # rust-toolchain.toml picks the toolchain.
+      - name: Add the target
+        run: rustup target add "${{ matrix.target }}"
+
+      - name: Build
+        run: cargo build --release --locked -p snomed-cli --target "${{ matrix.target }}"
+
+      - name: Smoke test and package
+        run: |
+          set -eu
+          version="${TAG#v}"
+          bin="target/${{ matrix.target }}/release/snomed"
+          test "$("$bin" --version)" = "snomed $version"
+          "$bin" fake "$RUNNER_TEMP/release" --concepts 200
+          "$bin" validate "$RUNNER_TEMP/release"
+          name="snomed-$version-${{ matrix.target }}"
+          mkdir -p "dist/$name"
+          cp "$bin" snomed-cli/README.md LICENSE.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish to the GitHub release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      # No --clobber: a published archive is never replaced.
+      - name: Create the release and upload
+        run: |
+          set -eu
+          cd dist
+          sha256sum -- *.tar.gz > SHA256SUMS
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "${TAG#v}" --notes "See CHANGELOG.md."
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.tar.gz SHA256SUMS
