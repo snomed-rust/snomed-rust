@@ -1,0 +1,24 @@
+[package]
+name = "snomed-fake"
+description = "SNOMED® fake synthetic release generation: seeded, deterministic, fictional RF2 snapshots (concepts, descriptions, OWL axioms, inferred relationships from necessary normal form, language and simple refsets) for demos, tests, and benchmarks without licensed content. SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International Health Terminology Standards Development Organisation (IHTSDO). Use of the trademarks does not constitute endorsement of this product by IHTSDO. This project is an independent work."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+snomed-classify.workspace = true
+snomed-core.workspace = true
+snomed-owl.workspace = true
+snomed-rf2.workspace = true
+
+[dev-dependencies]
+snomed-ecl.workspace = true
+snomed-store.workspace = true

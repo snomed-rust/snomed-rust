@@ -135,7 +135,7 @@ impl SnapshotStoreBuilder {
 /// [`ReleaseFileName`]. This is the file-selection half of
 /// [`SnapshotStoreBuilder::load_release_dir`] (spec/02) exposed standalone,
 /// for callers that want to route each file somewhere other than a
-/// `SnapshotStoreBuilder` — e.g. `snomed-cli export`'s whole-directory mode.
+/// `SnapshotStoreBuilder` — e.g. `snomed export`'s whole-directory mode.
 /// Files that aren't `.txt`, don't parse as an RF2 release name, or belong
 /// to a different release view are silently omitted — a deliberate
 /// divergence from `load_release_dir`, which records unparseable-name

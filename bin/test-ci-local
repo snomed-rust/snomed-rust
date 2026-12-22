@@ -46,10 +46,10 @@ assert_not_contains() {
 	fi
 }
 
-# 1. Leaf crate fan-out (snomed-cli)
+# 1. snomed-cli fan-out (itself, and the facade's `cli` feature)
 eval "$(printf 'snomed-cli/src/main.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "leaf-cli rust" "$rust" "true"
-assert_eq "leaf-cli crates" "$crates" "-p snomed-cli"
+assert_eq "leaf-cli crates" "$crates" "-p snomed -p snomed-cli"
 assert_eq "leaf-cli docs" "$docs" "false"
 
 # 2. Leaf facade crate (snomed)

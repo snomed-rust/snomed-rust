@@ -43,8 +43,8 @@ or analytics pipelines.
 | [`snomed-fhir`](snomed-fhir) | FHIR terminology service building blocks: `$subsumes`, `$lookup`, `$expand` |
 | [`snomed-owl`](snomed-owl) | Parser for the OWL 2 functional-syntax subset used in the OWL Expression reference set |
 | [`snomed-classify`](snomed-classify) | EL-profile subsumption classifier (completion algorithm) over OWL axioms, plus necessary normal form (RF2 relationship) generation |
-| [`snomed-random`](snomed-random) | Seeded, deterministic, fictional RF2 releases — concepts, descriptions, OWL axioms, inferred relationships from necessary normal form, language and simple refsets — for demos, tests, and benchmarks without licensed content (spec/15) |
-| [`snomed-cli`](snomed-cli) | the `snomed` binary: `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `random` subcommands (clap) |
+| [`snomed-fake`](snomed-fake) | Seeded, deterministic, fictional RF2 releases — concepts, descriptions, OWL axioms, inferred relationships from necessary normal form, language and simple refsets — for demos, tests, and benchmarks without licensed content (spec/15) |
+| [`snomed-cli`](snomed-cli) | the `snomed` binary: `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `fake` subcommands (clap) |
 
 The library crates have zero dependencies — dev-dependencies included. The
 one external dependency in the workspace is `snomed-cli`'s `clap` (builder
@@ -54,7 +54,7 @@ development-tool packages sit deliberately **outside** the workspace, so
 
 | Package | Purpose |
 |---|---|
-| [`fuzz/`](fuzz) | 13 libFuzzer targets — one per text input the workspace accepts, plus two that generate RF2 *rows* to check snapshot and history construction — each asserting its spec's properties, not just the absence of panics ([`spec/rust-fuzz.md`](spec/rust-fuzz.md)) |
+| [`fuzz/`](fuzz) | 14 libFuzzer targets — one per text input the workspace accepts, plus two that generate RF2 *rows* to check snapshot and history construction — each asserting its spec's properties, not just the absence of panics ([`spec/rust-fuzz.md`](spec/rust-fuzz.md)) |
 | [`benches/`](benches) | criterion benchmarks over a seeded synthetic release: SCTID/Verhoeff, RF2 parsing, store build and queries, multi-parent hierarchy traversal, ECL, classification, and FHIR operations ([`spec/rust-bench.md`](spec/rust-bench.md)) |
 
 Supporting documents:
@@ -166,9 +166,9 @@ Or from the terminal with the `snomed` binary (`cargo install snomed-cli`).
 No release yet? Generate a fictional one first (spec/15):
 
 ```sh
-snomed random ./random-release --concepts 5000 --seed 42
-snomed validate ./random-release
-snomed ecl ./random-release "<< 138875005"
+snomed fake ./fake-release --concepts 5000 --seed 42
+snomed validate ./fake-release
+snomed ecl ./fake-release "<< 138875005"
 ```
 
 With an unzipped RF2 release directory, from a checkout:

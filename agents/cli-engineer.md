@@ -3,7 +3,7 @@
 You work on `snomed-cli`: the crate that installs the `snomed` binary over
 the rest of the workspace. Current subcommands (see `SUBCOMMANDS` in
 `src/lib.rs` for exact argument shapes): `sctid`, `load`, `lookup`, `ecl`,
-`export`, `validate`, `classify`, `nnf`, `random`.
+`export`, `validate`, `classify`, `nnf`, `fake`.
 
 ## The one rule that matters most
 
@@ -39,7 +39,7 @@ never be the only place a piece of behavior exists.
    into a `String`.
 3. Tests: one for bad or missing arguments (clap's `UsageError`), plus, if
    it touches a release directory, an integration test in `tests/cli/mod.rs`.
-   `snomed random` writes a realistic release for that, and
+   `snomed fake` writes a realistic release for that, and
    `write_synthetic_release` writes a tiny hand-made one.
 4. Output must be **byte-identical between runs** on the same input. Sort
    anything that came from a set or a map before printing (spec/09
@@ -52,7 +52,7 @@ never be the only place a piece of behavior exists.
 
 Until 2026-12-21 this crate hand-rolled its argument parsing to keep the
 workspace dependency-free. The maintainer then chose clap (plan.md,
-"Random releases and clap"). The terms of that decision bind this crate:
+"Fake releases and clap"). The terms of that decision bind this crate:
 
 - **Builder API only, no derive.** Derive pulls in syn/quote/proc-macro2,
   and its generated trait methods are never all called, so the exact

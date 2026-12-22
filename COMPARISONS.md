@@ -107,8 +107,8 @@ Where the two genuinely differ: hermes builds a persistent on-disk database
 and brings Lucene-grade search, so it wins decisively on search, on
 memory footprint against a full International Edition, and on start-up cost
 after the first import. This workspace holds everything in memory with no
-persistence layer and no search index, and in exchange has no dependencies at
-all, and returns typed Rust structures to a caller in the same process.
+persistence layer and no search index, and in exchange its libraries have no
+dependencies at all, and returns typed Rust structures to a caller in the same process.
 
 **Choose hermes when** you want search, cross-maps, a ready microservice, or
 you are on the JVM. **Choose this workspace when** you are in Rust, when the
@@ -167,9 +167,9 @@ competing for the same job.
 
 ## What this workspace has that is genuinely uncommon
 
-- **Zero external dependencies, dev-dependencies included.** For a license,
-  supply-chain, or clinical-safety review, the bill of materials is these
-  crates and the Rust standard library. Nothing else in this list can say
+- **Zero external dependencies in the libraries, dev-dependencies included.**
+  For a license, supply-chain, or clinical-safety review, the bill of materials
+  is these crates and the Rust standard library (plus `clap` for the CLI). Nothing else in this list can say
   that, and it is the single most distinguishing property.
 - **Classification without a JVM.** EL-profile subsumption and necessary
   normal form generation in a library you can call, rather than a batch tool
@@ -180,8 +180,8 @@ competing for the same job.
   rule that does not exist. Auditors care about this more than developers
   expect.
 - **No `unsafe`, compiler-enforced.** `#![forbid(unsafe_code)]` at every crate
-  root — and since there are no dependencies, that holds transitively rather
-  than only for the top crate.
+  root — and since the libraries have no dependencies, that holds transitively
+  for them rather than only for the top crate.
 - **Determinism as a rule, not a habit.** Results are byte-identical across
   processes, not merely equal as sets.
 - **Property-asserting fuzz targets.** Thirteen of them, each asserting its

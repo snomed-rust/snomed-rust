@@ -1,6 +1,7 @@
 # snomed®
 
-The facade crate: one dependency that re-exports the whole workspace, plus
+The facade crate: one dependency that re-exports the workspace crates, each
+behind a Cargo feature (all on by default except `cli`), plus
 a `prelude` module with the commonly-needed names already imported.
 
 SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
@@ -24,6 +25,7 @@ pub use snomed_ecl as ecl;           // Expression Constraint Language
 pub use snomed_fhir as fhir;         // FHIR terminology building blocks: $lookup, $subsumes, $expand
 pub use snomed_owl as owl;           // OWL 2 functional-syntax parser (OWL Expression refset)
 pub use snomed_classify as classify; // EL subsumption classifier + necessary normal form
+pub use snomed_fake as fake;         // seeded, fictional releases
 ```
 
 Each sub-crate has its own README with full detail:
@@ -34,6 +36,7 @@ Each sub-crate has its own README with full detail:
 [`snomed-fhir`](../snomed-fhir/README.md),
 [`snomed-owl`](../snomed-owl/README.md),
 [`snomed-classify`](../snomed-classify/README.md),
+[`snomed-fake`](../snomed-fake/README.md),
 [`snomed-cli`](../snomed-cli/README.md) (the terminal binary built on this
 same API).
 
@@ -43,7 +46,7 @@ same API).
 use snomed::prelude::*;
 ```
 
-brings in every commonly-needed name from all seven sub-crates without
+brings in every commonly-needed name from all eight sub-crates without
 qualifying by sub-crate — core types (`SctId`, `Concept`, `Description`,
 `Relationship`, `EffectiveTime`, `constants`, …), RF2 parsing
 (`ReleaseFileName`, `Rf2Reader`, `read_all`, every refset member type,

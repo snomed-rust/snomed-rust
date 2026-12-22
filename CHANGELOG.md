@@ -8,11 +8,52 @@ API changes, not just additions.
 
 All crates in this workspace share one version number — they're released
 together, in dependency order (`snomed-core` → `snomed-rf2` → `snomed-owl`
-→ `snomed-store` → `snomed-classify` → `snomed-ecl` → `snomed-random` →
-`snomed-fhir` → `snomed-cli` → `snomed`; `snomed-random` follows `snomed-ecl`
+→ `snomed-store` → `snomed-classify` → `snomed-ecl` → `snomed-fake` →
+`snomed-fhir` → `snomed-cli` → `snomed`; `snomed-fake` follows `snomed-ecl`
 because its dev-dependency on it must already be on crates.io), not independently.
 
 ## [Unreleased]
+
+## [0.64.0] — 2026-12-22
+
+### Facade features
+
+- `snomed` has one feature per
+  wrapped crate. All library crates are on by
+  default, so existing users see no change; the new `cli` feature (off by
+  default) re-exports `snomed-cli` as `snomed::cli`, and `full` enables
+  everything.
+
+### Packaging
+
+- A Homebrew formula (`brew install snomed-rust/tap/snomed`) and a Debian
+  package build script (`packaging/`).
+
+### Changed
+
+- **Breaking:** the `snomed-random` crate is renamed `snomed-fake`, and
+  `snomed random` is renamed `snomed fake`. `RandomOptions`, `RandomRelease`,
+  and `RandomError` are now `FakeOptions`, `FakeRelease`, and `FakeError`;
+  `snomed::random` is now `snomed::fake`; and `spec/15-random.md` is now
+  `spec/15-fake.md`. No alias is kept. `snomed-random` 0.63.0 stays on
+  crates.io and receives no further releases.
+- `snomed` accepts a repeated flag again (the last one wins), as it did before
+  0.63.0. Unlike before 0.63.0, a path that starts with `-` needs `--` first.
+
+### Added
+
+- `snomed fake --releases N` and `FakeOptions::releases`: later release
+  versions that inactivate and change rows, written as Full, Snapshot, and
+  Delta views (`FakeRelease::files_of`, `write_view`, `superseded`; spec/15
+  rule 9). One release, the default, generates the same rows as before.
+- `fake_generate` fuzz target.
+
+### Fixed
+
+- A low `first_item` duplicated the root or a metadata concept in a generated
+  release; it is now `FakeError::ReservedId`.
+- A date built with `EffectiveTime::new_unchecked` produced a release that
+  could not be loaded; it is now `FakeError::InvalidDate`.
 
 ## [0.63.0] — 2026-12-21
 

@@ -7,11 +7,13 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use snomed_core::components::{Concept, Description, Relationship};
+use snomed_core::time::EffectiveTime;
 use snomed_rf2::record::Rf2Record;
 use snomed_rf2::refset::{LanguageRefsetMember, OwlExpressionRefsetMember, SimpleRefsetMember};
+use snomed_rf2::release_type::ReleaseType;
 
-use crate::error::RandomError;
-use crate::generate::RandomRelease;
+use crate::error::FakeError;
+use crate::generate::FakeRelease;
 
 /// One release file: its path relative to the release directory, and its
 /// complete contents.
@@ -37,14 +39,14 @@ fn active(flag: bool) -> u8 {
     u8::from(flag)
 }
 
-impl RandomRelease {
-    /// The release's files in a fixed order, each with its RF2 path in a
-    /// Snapshot release laid out as International Edition releases are.
+impl FakeRelease {
+    /// The Snapshot view's files in a fixed order, each with its RF2 path
+    /// laid out as International Edition releases are.
     ///
     /// ```
-    /// use snomed_random::{generate, RandomOptions};
+    /// use snomed_fake::{generate, FakeOptions};
     ///
-    /// let release = generate(&RandomOptions::default()).unwrap();
+    /// let release = generate(&FakeOptions::default()).unwrap();
     /// let files = release.files();
     /// assert_eq!(
     ///     files[0].path,
@@ -55,9 +57,30 @@ impl RandomRelease {
     ///     .starts_with("id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\r\n"));
     /// ```
     pub fn files(&self) -> Vec<ReleaseFile> {
+        self.files_of(ReleaseType::Snapshot)
+    }
+
+    /// The files of one release view (spec/02): the latest version of every
+    /// row (Snapshot), every version (Full), or the rows of the latest
+    /// release version alone (Delta).
+    ///
+    /// ```
+    /// use snomed_fake::{generate, FakeOptions};
+    /// use snomed_rf2::release_type::ReleaseType;
+    ///
+    /// let mut options = FakeOptions::default();
+    /// options.releases = 3;
+    /// let release = generate(&options).unwrap();
+    /// let full = release.files_of(ReleaseType::Full);
+    /// assert_eq!(full[0].path, "Full/Terminology/sct2_Concept_Full_INT_20270801.txt");
+    /// assert!(full[0].contents.len() > release.files()[0].contents.len());
+    /// ```
+    pub fn files_of(&self, view: ReleaseType) -> Vec<ReleaseFile> {
         let date = self.effective_time;
         let mut concepts = header::<Concept>();
-        for row in &self.concepts {
+        for row in self.rows(view, &self.superseded.concepts, &self.concepts, |r| {
+            r.effective_time
+        }) {
             let _ = write!(
                 concepts,
                 "{}\t{}\t{}\t{}\t{}\r\n",
@@ -69,7 +92,12 @@ impl RandomRelease {
             );
         }
         let mut descriptions = header::<Description>();
-        for row in &self.descriptions {
+        for row in self.rows(
+            view,
+            &self.superseded.descriptions,
+            &self.descriptions,
+            |r| r.effective_time,
+        ) {
             let _ = write!(
                 descriptions,
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\r\n",
@@ -85,7 +113,12 @@ impl RandomRelease {
             );
         }
         let mut relationships = header::<Relationship>();
-        for row in &self.relationships {
+        for row in self.rows(
+            view,
+            &self.superseded.relationships,
+            &self.relationships,
+            |r| r.effective_time,
+        ) {
             let _ = write!(
                 relationships,
                 "{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\r\n",
@@ -102,7 +135,9 @@ impl RandomRelease {
             );
         }
         let mut owl = header::<OwlExpressionRefsetMember>();
-        for row in &self.owl_members {
+        for row in self.rows(view, &self.superseded.owl_members, &self.owl_members, |r| {
+            r.core.effective_time
+        }) {
             let core = &row.core;
             let _ = write!(
                 owl,
@@ -117,7 +152,7 @@ impl RandomRelease {
             );
         }
         let mut language = header::<LanguageRefsetMember>();
-        for row in &self.language_members {
+        for row in self.rows(view, &[], &self.language_members, |r| r.core.effective_time) {
             let core = &row.core;
             let _ = write!(
                 language,
@@ -132,7 +167,12 @@ impl RandomRelease {
             );
         }
         let mut simple = header::<SimpleRefsetMember>();
-        for row in &self.simple_members {
+        for row in self.rows(
+            view,
+            &self.superseded.simple_members,
+            &self.simple_members,
+            |r| r.core.effective_time,
+        ) {
             let core = &row.core;
             let _ = write!(
                 simple,
@@ -145,56 +185,88 @@ impl RandomRelease {
                 core.referenced_component_id
             );
         }
+        let name = match view {
+            ReleaseType::Full => "Full",
+            ReleaseType::Snapshot => "Snapshot",
+            ReleaseType::Delta => "Delta",
+        };
         [
-            ("Terminology/sct2_Concept_Snapshot_INT", concepts),
-            ("Terminology/sct2_Description_Snapshot-en_INT", descriptions),
-            ("Terminology/sct2_Relationship_Snapshot_INT", relationships),
-            ("Terminology/sct2_sRefset_OWLExpressionSnapshot_INT", owl),
-            (
-                "Refset/Language/der2_cRefset_LanguageSnapshot-en_INT",
-                language,
-            ),
-            ("Refset/Content/der2_Refset_SimpleSnapshot_INT", simple),
+            ("Terminology/sct2_Concept_", "", concepts),
+            ("Terminology/sct2_Description_", "-en", descriptions),
+            ("Terminology/sct2_Relationship_", "", relationships),
+            ("Terminology/sct2_sRefset_OWLExpression", "", owl),
+            ("Refset/Language/der2_cRefset_Language", "-en", language),
+            ("Refset/Content/der2_Refset_Simple", "", simple),
         ]
         .into_iter()
-        .map(|(stem, contents)| ReleaseFile {
-            path: format!("Snapshot/{stem}_{date}.txt"),
+        .map(|(stem, language, contents)| ReleaseFile {
+            path: format!("{name}/{stem}{name}{language}_INT_{date}.txt"),
             contents,
         })
         .collect()
     }
 
-    /// Writes [`RandomRelease::files`] under `dir`, creating directories as
+    /// The rows of one view, from the current rows and the replaced ones.
+    fn rows<'a, T>(
+        &self,
+        view: ReleaseType,
+        superseded: &'a [T],
+        current: &'a [T],
+        effective_time: impl Fn(&T) -> EffectiveTime + 'a,
+    ) -> impl Iterator<Item = &'a T> + 'a {
+        let latest = self.effective_time;
+        let earlier = match view {
+            ReleaseType::Full => superseded,
+            _ => &[],
+        };
+        earlier.iter().chain(
+            current
+                .iter()
+                .filter(move |row| view != ReleaseType::Delta || effective_time(row) == latest),
+        )
+    }
+
+    /// Writes [`FakeRelease::files`], the Snapshot view, under `dir`, creating directories as
     /// needed, and returns the paths written.
     ///
     /// # Errors
     ///
-    /// [`RandomError::Io`] naming the first file that could not be written.
+    /// [`FakeError::Io`] naming the first file that could not be written.
     /// A file that already exists is never overwritten (spec/15 rule 7); the
     /// files written before the failure are left in place.
     ///
     /// ```
     /// use std::io::ErrorKind;
-    /// use snomed_random::{generate, RandomError, RandomOptions};
+    /// use snomed_fake::{generate, FakeError, FakeOptions};
     ///
-    /// let dir = std::env::temp_dir().join(format!("snomed-random-write-{}", std::process::id()));
+    /// let dir = std::env::temp_dir().join(format!("snomed-fake-write-{}", std::process::id()));
     /// # let _ = std::fs::remove_dir_all(&dir);
-    /// let release = generate(&RandomOptions::default()).unwrap();
+    /// let release = generate(&FakeOptions::default()).unwrap();
     /// let paths = release.write_snapshot(&dir).unwrap();
     /// assert!(paths.iter().all(|p| p.is_file()));
     ///
     /// // A second write into the same directory refuses to overwrite.
     /// match release.write_snapshot(&dir) {
-    ///     Err(RandomError::Io { source, .. }) => assert_eq!(source.kind(), ErrorKind::AlreadyExists),
+    ///     Err(FakeError::Io { source, .. }) => assert_eq!(source.kind(), ErrorKind::AlreadyExists),
     ///     other => panic!("{other:?}"),
     /// }
     /// # std::fs::remove_dir_all(&dir).unwrap();
     /// ```
-    pub fn write_snapshot(&self, dir: &Path) -> Result<Vec<PathBuf>, RandomError> {
+    pub fn write_snapshot(&self, dir: &Path) -> Result<Vec<PathBuf>, FakeError> {
+        self.write_view(dir, ReleaseType::Snapshot)
+    }
+
+    /// Writes one view's [`FakeRelease::files_of`] under `dir`, as
+    /// [`FakeRelease::write_snapshot`] does for the Snapshot view.
+    ///
+    /// # Errors
+    ///
+    /// [`FakeError::Io`], as for [`FakeRelease::write_snapshot`].
+    pub fn write_view(&self, dir: &Path, view: ReleaseType) -> Result<Vec<PathBuf>, FakeError> {
         let mut written = Vec::new();
-        for file in self.files() {
+        for file in self.files_of(view) {
             let path = dir.join(&file.path);
-            write_new(&path, &file.contents).map_err(|source| RandomError::Io {
+            write_new(&path, &file.contents).map_err(|source| FakeError::Io {
                 path: path.clone(),
                 source,
             })?;

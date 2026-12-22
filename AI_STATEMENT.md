@@ -33,8 +33,8 @@ the CI configuration, the documentation, and this document itself.
 It does not cover an AI system in the product, because there is none: **this
 software ships no AI.** No model is trained, embedded, downloaded, or called;
 there is no inference anywhere in any crate, and there could not be — the
-published crates have zero external dependencies and make no network calls of
-any kind. AI is used to *build* this software, in the same sense that a
+published library crates have zero external dependencies, the `snomed-cli` binary
+has one (`clap`, for argument parsing), and none make network calls of any kind. AI is used to *build* this software, in the same sense that a
 compiler and a linter are used to build it.
 
 ## 2. Which frameworks apply here, and which do not
@@ -170,8 +170,8 @@ is a wish.
 - **Determinism.** Query results are required to be byte-identical across
   processes, not merely equal as sets (`spec/09` rules 5–6), which removes a
   whole class of "it passed on my machine" behaviour.
-- **No dependency surface.** Zero external dependencies, dev-dependencies
-  included, means an AI-suggested crate cannot be silently absorbed: adding
+- **Minimal dependency surface.** Zero external dependencies in the library
+  crates, dev-dependencies included (`snomed-cli` depends on `clap`), means an AI-suggested crate cannot be silently absorbed: adding
   one requires an entry in `plan.md`, and CI would build it.
 
 What these controls do **not** prove is stated in §12. In particular, and

@@ -168,7 +168,8 @@ These are not style preferences. Each has a reason, and a pull request that
 breaks one will be sent back regardless of how good the code is.
 
 1. **No new external dependencies — dev-dependencies included.** The published
-   crates depend on the Rust standard library and nothing else, which is the
+   library crates depend on the Rust standard library and nothing else (the one
+   exception is `snomed-cli`'s use of `clap`), which is the
    single most distinguishing property this project has
    ([COMPARISONS.md](COMPARISONS.md)). Adding one is a design decision for
    `plan.md`, not a convenience. The two tools that genuinely need external

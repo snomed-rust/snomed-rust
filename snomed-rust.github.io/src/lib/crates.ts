@@ -15,7 +15,7 @@ const ORDER = [
 	'snomed-fhir',
 	'snomed-owl',
 	'snomed-classify',
-	'snomed-random',
+	'snomed-fake',
 	'snomed-cli'
 ];
 

@@ -1,0 +1,60 @@
+#!/bin/sh
+# Build a Debian package of the `snomed` command from this checkout.
+#
+# Usage: packaging/debian/build-deb [OUTPUT_DIR]    (default: target/debian)
+#
+# Run on Debian or a derivative, with cargo, dpkg-dev, and binutils installed.
+# The package targets the machine's own architecture. See README.md.
+set -eu
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+mkdir -p "${1:-$root/target/debian}"
+out=$(cd "${1:-$root/target/debian}" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+version=$(sed -n '/^\[workspace.package\]/,/^version/s/^version = "\(.*\)"/\1/p' "$root/Cargo.toml")
+maintainer=$(sed -n 's/^authors = \["\([^"]*\)".*/\1/p' "$root/Cargo.toml")
+# A checkout whose code differs from the release tag must not pass as it.
+if [ -e "$root/.git" ] && ! git -c safe.directory="$root" -C "$root" \
+    diff --quiet "v$version" -- '*.rs' '*Cargo.toml' Cargo.lock; then
+    version="$version+dev"
+fi
+
+target=${CARGO_TARGET_DIR:-$root/target}
+(cd "$root" && CARGO_TARGET_DIR="$target" cargo build --release --locked -p snomed-cli)
+
+pkg="$work/pkg"
+install -D -m 755 "$target/release/snomed" "$pkg/usr/bin/snomed"
+strip "$pkg/usr/bin/snomed"
+doc="$pkg/usr/share/doc/snomed"
+install -D -m 644 "$root/snomed-cli/README.md" "$doc/README.md"
+cat "$root/LICENSE.md" "$root/LICENSE-MIT" "$root/LICENSE-APACHE" >"$doc/copyright"
+
+# Let dpkg work out which shared libraries (and versions) the binary needs.
+mkdir "$work/debian"
+printf 'Source: snomed\n\nPackage: snomed\nArchitecture: any\n' >"$work/debian/control"
+depends=$(cd "$work" && dpkg-shlibdeps -O pkg/usr/bin/snomed | sed -n 's/^shlibs:Depends=//p')
+
+arch=$(dpkg --print-architecture)
+mkdir "$pkg/DEBIAN"
+cat >"$pkg/DEBIAN/control" <<EOF
+Package: snomed
+Version: $version
+Architecture: $arch
+Maintainer: $maintainer
+Depends: $depends
+Section: science
+Priority: optional
+Homepage: https://github.com/snomed-rust/snomed-rust
+Description: command-line toolkit for SNOMED CT release files
+ Validates identifiers, loads RF2 releases, evaluates the Expression
+ Constraint Language, classifies OWL axioms, and writes fictional releases.
+ Ships no SNOMED CT content.
+ .
+ SNOMED, SNOMED CT, and IHTSDO are registered trademarks of International
+ Health Terminology Standards Development Organisation (IHTSDO). Use of the
+ trademarks does not constitute endorsement of this product by IHTSDO.
+EOF
+
+dpkg-deb --root-owner-group --build "$pkg" "$out/snomed_${version}_$arch.deb"

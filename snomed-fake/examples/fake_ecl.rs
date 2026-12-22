@@ -1,7 +1,7 @@
 //! Builds a store straight from a generated release's rows — no files — and
 //! runs ECL queries and a classification over it.
 //!
-//! Run: `cargo run --example random_ecl -p snomed-random`
+//! Run: `cargo run --example fake_ecl -p snomed-fake`
 
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md: an example is a crate root.
@@ -10,18 +10,18 @@ use std::error::Error;
 
 use snomed_classify::classify;
 use snomed_core::constants;
-use snomed_random::{generate, RandomOptions};
+use snomed_fake::{generate, FakeOptions};
 use snomed_store::SnapshotStoreBuilder;
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let options = RandomOptions {
+    let options = FakeOptions {
         concepts: 1_000,
         defined_percent: 30,
-        ..RandomOptions::default()
+        ..FakeOptions::default()
     };
     let release = generate(&options)?;
 
-    // A RandomRelease holds the same typed rows the RF2 readers produce, so
+    // A FakeRelease holds the same typed rows the RF2 readers produce, so
     // it feeds a builder directly.
     let mut builder = SnapshotStoreBuilder::new();
     builder.add_concepts(release.concepts.iter().cloned());

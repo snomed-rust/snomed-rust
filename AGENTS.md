@@ -17,8 +17,8 @@ in-memory snapshot store with hierarchy queries (`snomed-store`), an
 Expression Constraint Language parser/evaluator (`snomed-ecl`), FHIR
 terminology service building blocks (`snomed-fhir`), an OWL axiom parser
 (`snomed-owl`), an EL-profile subsumption classifier plus necessary normal form
-generation (`snomed-classify`), random fictional release generation
-(`snomed-random`), the `snomed` command-line binary (`snomed-cli`), and a
+generation (`snomed-classify`), fake fictional release generation
+(`snomed-fake`), the `snomed` command-line binary (`snomed-cli`), and a
 facade crate (`snomed`). Two development-tool packages — `fuzz/`
 (libFuzzer targets) and `benches/` (criterion benchmarks) — sit outside
 the workspace so the library crates keep zero dependencies; `snomed-cli`'s
@@ -87,12 +87,12 @@ it keeps its uppercase name, which is the file-level convention:
 - `agents/classify-engineer.md` — extending the EL subsumption
   classifier.
 - `agents/cli-engineer.md` — extending the `snomed` binary (`snomed-cli`).
-- `agents/random-engineer.md` — `snomed-random`'s generator (spec/15).
+- `agents/fake-engineer.md` — `snomed-fake`'s generator (spec/15).
 - `agents/qa-reviewer.md` — review and verification checklist.
 
 `snomed-core` has no dedicated playbook: extending its component structs
 and constants is covered by `agents/rf2-engineer.md`. `snomed` (the
-facade) has no domain logic of its own — it only re-exports the other
+facade) has no domain logic of its own — it only re-exports, one feature per crate, the other
 crates and their `prelude` — so it needs none either.
 
 ## Quick commands

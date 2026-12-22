@@ -25,6 +25,7 @@ snomed-core = { path = "../snomed-core" }
 snomed-ecl = { path = "../snomed-ecl" }
 snomed-fhir = { path = "../snomed-fhir" }
 snomed-owl = { path = "../snomed-owl" }
+snomed-fake = { path = "../snomed-fake" }
 snomed-rf2 = { path = "../snomed-rf2" }
 snomed-store = { path = "../snomed-store" }
 
@@ -127,6 +128,13 @@ bench = false
 [[bin]]
 name = "classify_axioms"
 path = "fuzz_targets/classify_axioms.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fake_generate"
+path = "fuzz_targets/fake_generate.rs"
 test = false
 doc = false
 bench = false

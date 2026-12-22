@@ -40,9 +40,9 @@ workspace can make, each of which a professional can verify in minutes:
 
 | Claim | Evidence a skeptic can check |
 |---|---|
-| Zero external dependencies, dev-dependencies included | `Cargo.toml`; `cargo tree` |
+| Zero external dependencies in the libraries, dev-dependencies included | `Cargo.toml`; `cargo tree` |
 | Spec-cited behavior — every rule traceable to a document | `spec/`, and `snomed/tests/spec_citations/mod.rs` failing the build on a dangling citation |
-| No public API panics on input its own type allows | 13 libFuzzer targets in `fuzz/`, asserting spec properties rather than merely the absence of crashes |
+| No public API panics on input its own type allows | 14 libFuzzer targets in `fuzz/`, asserting spec properties rather than merely the absence of crashes |
 | Deterministic output across processes | spec/09 rules 5–6; byte-identical runs |
 | EL classification and necessary normal form from scratch | `snomed-classify`, ported against `snomed-owl-toolkit` semantics |
 | Local-first — no server, no JVM, no Elasticsearch | `cargo run -p snomed-cli` against a local RF2 directory |
@@ -50,7 +50,7 @@ workspace can make, each of which a professional can verify in minutes:
 The differentiator against the incumbent stack (Snowstorm, the OWL toolkit,
 and the Java tooling around them) is not speed and should not be pitched as
 speed until benchmarked head to head. It is **deployability and
-auditability**: a statically linked binary with no dependency tree, in a
+auditability**: libraries with no dependency tree (the binary adds only `clap`), in a
 memory-safe language, that a hospital security review or a regulator can read
 end to end. That framing lands with the professionals below; "fast Rust
 rewrite" does not.

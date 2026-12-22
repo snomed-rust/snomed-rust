@@ -1,6 +1,6 @@
 //! The `snomed` command line: SCTID validation, release loading, concept
 //! lookup, ECL queries, NDJSON export, release validation, OWL
-//! classification, necessary normal form, and random release generation.
+//! classification, necessary normal form, and fake release generation.
 //!
 //! Installing this crate (`cargo install snomed-cli`) installs one binary,
 //! **`snomed`**. Its subcommands:
@@ -15,7 +15,7 @@
 //! | `validate <RELEASE_DIR> [--full] [--module-version ID=DATE]...` | referential integrity, IS-A acyclicity, module dependencies | `snomed-store` (spec/07, spec/08) |
 //! | `classify <RELEASE_DIR> [CONCEPT_ID] [--full]` | EL classification of the OWL refset | `snomed-owl`, `snomed-classify` (spec/12, spec/13) |
 //! | `nnf <RELEASE_DIR> [CONCEPT_ID] [--full]` | necessary normal form | `snomed-classify` (spec/14) |
-//! | `random <OUTPUT_DIR> [OPTIONS]` | write a random, fictional RF2 release | `snomed-random` (spec/15) |
+//! | `fake <OUTPUT_DIR> [OPTIONS]` | write a fake, fictional RF2 release | `snomed-fake` (spec/15) |
 //!
 //! `snomed help <SUBCOMMAND>` (or `snomed <SUBCOMMAND> --help`) describes
 //! each one's arguments and defaults.
@@ -23,7 +23,7 @@
 //! # Try it without a licence
 //!
 //! ```sh
-//! snomed random ./release --concepts 2000 --seed 7   # fictional, deterministic
+//! snomed fake ./release --concepts 2000 --seed 7   # fictional, deterministic
 //! snomed validate ./release
 //! snomed ecl ./release "<< 138875005"
 //! snomed classify ./release
@@ -101,8 +101,8 @@ use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
 
 use clap::error::ErrorKind;
 use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
+use snomed_fake::{generate, FakeOptions};
 use snomed_owl::Axiom;
-use snomed_random::{generate, RandomOptions};
 
 /// One subcommand: its clap definition and the function that runs it.
 ///
@@ -272,9 +272,9 @@ const SUBCOMMANDS: [Subcommand; 9] = [
         },
     },
     Subcommand {
-        name: "random",
-        define: random_command,
-        run: cmd_random,
+        name: "fake",
+        define: fake_command,
+        run: cmd_fake,
     },
 ];
 
@@ -298,10 +298,10 @@ fn concept_id() -> Arg {
         .help("Show this concept instead of a summary")
 }
 
-/// `random`'s options, one per [`RandomOptions`] field, each defaulting to
-/// [`RandomOptions::default`]'s value.
-fn random_command() -> Command {
-    let defaults = RandomOptions::default();
+/// `fake`'s options, one per [`FakeOptions`] field, each defaulting to
+/// [`FakeOptions::default`]'s value.
+fn fake_command() -> Command {
+    let defaults = FakeOptions::default();
     let number = |id: &'static str, default: String, help: &'static str| {
         Arg::new(id)
             .long(id.replace('_', "-"))
@@ -316,8 +316,8 @@ fn random_command() -> Command {
             .default_value(default.to_string())
             .help(help)
     };
-    Command::new("random")
-        .about("Write a random, fictional RF2 Snapshot release (spec/15)")
+    Command::new("fake")
+        .about("Write a fake, fictional RF2 release (spec/15)")
         .arg(
             Arg::new("output_dir")
                 .value_name("OUTPUT_DIR")
@@ -370,14 +370,21 @@ fn random_command() -> Command {
                 .value_name("YYYYMMDD")
                 .value_parser(EffectiveTime::parse)
                 .default_value(defaults.effective_time.to_string())
-                .help("effectiveTime of every row"),
+                .help("effectiveTime of the first release version"),
         )
+        .arg(number(
+            "releases",
+            defaults.releases.to_string(),
+            "Release versions, a year apart; more than one also writes Full and Delta",
+        ))
 }
 
 /// The whole command line.
 fn command() -> Command {
     SUBCOMMANDS.iter().fold(
         Command::new("snomed")
+            // A repeated flag is accepted, the last one winning.
+            .args_override_self(true)
             .version(env!("CARGO_PKG_VERSION"))
             .about("snomed — local SNOMED CT RF2 toolkit")
             .after_help(
@@ -426,7 +433,7 @@ impl Error for UsageError {}
 /// A [`UsageError`] for a command line clap rejects; a
 /// [`ValidationFailed`] when `validate` finds issues (its report is in the
 /// error); otherwise the library crate's own error (a [`snomed_core::sctid::SctIdError`],
-/// `snomed_store::LoadError`, `snomed_ecl::EclError`, `snomed_random::RandomError`, …).
+/// `snomed_store::LoadError`, `snomed_ecl::EclError`, `snomed_fake::FakeError`, …).
 ///
 /// ```
 /// let dir = std::env::temp_dir().join(format!("snomed-cli-doc-{}", std::process::id()));
@@ -437,7 +444,7 @@ impl Error for UsageError {}
 ///     snomed_cli::run(&args)
 /// };
 ///
-/// let written = run(&["random", &dir, "--concepts", "50"]).unwrap();
+/// let written = run(&["fake", &dir, "--concepts", "50"]).unwrap();
 /// assert!(written.starts_with("wrote 6 file(s)"));
 /// let report = run(&["validate", &dir]).unwrap();
 /// assert!(report.contains("no issues found"));
@@ -861,12 +868,12 @@ fn concept_name(store: &SnapshotStore, id: SctId) -> &str {
     }
 }
 
-/// Generates a random release (spec/15) and writes it under `OUTPUT_DIR`.
-fn cmd_random(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
+/// Generates a fake release (spec/15) and writes it under `OUTPUT_DIR`.
+fn cmd_fake(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
     let number = |id: &str, default: u64| matches.get_one::<u64>(id).copied().unwrap_or(default);
     let percent = |id: &str, default: u8| matches.get_one::<u8>(id).copied().unwrap_or(default);
     let output_dir = text(matches, "output_dir");
-    let mut options = RandomOptions::default();
+    let mut options = FakeOptions::default();
     options.seed = number("seed", options.seed);
     options.concepts = number("concepts", options.concepts);
     options.top_level = number("top_level", options.top_level);
@@ -879,8 +886,17 @@ fn cmd_random(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
         .get_one::<EffectiveTime>("effective_time")
         .copied()
         .unwrap_or(options.effective_time);
+    options.releases = number("releases", options.releases);
     let release = generate(&options)?;
-    let written = release.write_snapshot(Path::new(output_dir))?;
+    let views: &[ReleaseType] = if options.releases == 1 {
+        &[ReleaseType::Snapshot]
+    } else {
+        &[ReleaseType::Full, ReleaseType::Snapshot, ReleaseType::Delta]
+    };
+    let mut written = Vec::new();
+    for &view in views {
+        written.extend(release.write_view(Path::new(output_dir), view)?);
+    }
 
     let is_a = release
         .relationships
@@ -1399,7 +1415,7 @@ mod tests {
 
     #[test]
     fn help_and_version_are_output_not_errors() {
-        for flags in [&["help"][..], &["--help"], &["-h"], &["help", "random"]] {
+        for flags in [&["help"][..], &["--help"], &["-h"], &["help", "fake"]] {
             let out = run(&args(flags)).unwrap();
             assert!(out.contains("Usage: snomed"), "{flags:?}: {out}");
         }

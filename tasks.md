@@ -89,9 +89,46 @@ Completed work from 2026-11-19 onward through release 0.56.0 is in
 `memberFieldFilter` column coverage map through 0.57.0 is in
 [`docs/tasks-archive-59.md`](docs/tasks-archive-59.md). Completed sections
 from 2026-11-25 through release 0.59.0 are in
-[`docs/tasks-archive-60.md`](docs/tasks-archive-60.md).
+[`docs/tasks-archive-60.md`](docs/tasks-archive-60.md). Some later completed
+sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
+
+### Facade features (2026-12-22)
+
+- [x] One feature per crate in `snomed`, plus `cli` and `full`; CI builds each
+- [ ] Decide whether to merge the logic crates into `snomed-core`
+
+### Debian package (2026-12-21)
+
+- [x] `packaging/debian/build-deb`; packages built for arm64 and amd64
+- [ ] Decide on publishing: attach to GitHub releases, or host a signed APT
+  repository (needed for a bare `apt install snomed`)
+
+### Homebrew formula (2026-12-21)
+
+- [x] `packaging/homebrew/snomed.rb` for 0.63.0; its build and test steps
+  run by hand (not through `brew`)
+- [x] Publish it to `snomed-rust/homebrew-tap`; add the command to INSTALL.md
+- [ ] Check `brew install snomed-rust/tap/snomed` on a machine where the
+  user can run Homebrew
+- [ ] Point it at the first release that has `snomed fake`
+
+### Rename to `snomed-fake` and review of 0.63.0 (2026-12-21)
+
+- [x] Renamed `snomed-random` to `snomed-fake` and `snomed random` to
+      `snomed fake`, with the types, facade path, spec/15, playbook, and fuzz
+      target. Entries below that predate this keep the old names.
+- [x] Fixed: reserved ids from a low `first_item`, invalid `effective_time`,
+      repeated CLI flags, and stale dependency, crate-count, and command text.
+- [ ] Enable the `indexing_slicing` and `string_slice` lints that
+      `spec/rust-checked-arithmetic` (RCA-ENF-1) requires. They are missing
+      from `Cargo.toml` (about 148 warnings, most in `snomed-rf2`), although
+      `docs/tasks-archive-60.md` records them as done.
+- [ ] `snomed` panics on a closed stdout pipe (`print!` in
+      `snomed-cli/src/main.rs`; also before 0.63.0).
+- [ ] Maintainer: publish `snomed-fake` with the next release, and decide
+      whether to yank `snomed-random`.
 
 ### Random releases and clap (2026-12-21)
 
@@ -118,12 +155,17 @@ from 2026-11-25 through release 0.59.0 are in
       `spec/rust-api-stability.md`, PHI.md, LICENSE.md,
       `docs/cryptography.md`, `docs/troubleshooting.md`, release-order and
       crate-count docs, skills, `llms.*`, CHANGELOG `[Unreleased]`.
-- [ ] Move `benches/src/lib.rs` and the synthetic-benchmark examples in
-      `snomed-store`/`snomed-classify` onto `snomed-random`.
-- [ ] `fuzz/` target for `snomed_random::generate` over arbitrary options
-      (no panic; determinism; validate clean).
-- [ ] `snomed-random`: Full/Delta views with history (inactivations,
-      several `effectiveTime`s) for `HistoryStore`.
+- [ ] Move `benches/src/lib.rs` onto `snomed-fake`. It needs care: the
+      benchmarks rely on a property chain, known attribute and refset ids,
+      and match assertions (`spec/rust-bench.md` rule 2) that generated
+      releases do not offer yet. The synthetic-benchmark examples in
+      `snomed-store`/`snomed-classify` cannot move as things stand:
+      `snomed-fake` depends on `snomed-classify` and dev-depends on
+      `snomed-store`, so the reverse dev-dependency would be a publish cycle.
+- [x] `fuzz/` target `fake_generate` over arbitrary options (45 s local run
+      before the rename, no findings).
+- [x] Full, Snapshot, and Delta views with history (`releases`, spec/15
+      rule 9).
 - [x] Website: crate table (generated, `snomed-random` ordered after
       `snomed-classify`), hero copy, crate count, JSON-LD, `llms.*`;
       `pnpm run check` 0 errors, `pnpm run build` clean.
@@ -144,76 +186,6 @@ from 2026-11-25 through release 0.59.0 are in
       stopped at `snomed-random` because its dev-dependency `snomed-ecl` was
       not yet published. The order is now `snomed-ecl` before
       `snomed-random`, corrected in CHANGELOG and the maintainer skill.
-
-### Release 0.62.1 and project update (2026-12-20)
-
-- [x] Assessed `spec/` (all 46 files), manifests, docs, skills, Dependabot
-      alerts (0 open), PRs (0 open), GitHub notifications for `snomed-rust/*`
-      (0), and private vulnerability reporting (`enabled: true` on both the
-      main and Pages repos). Confirmed `docs/audits/` does not exist,
-      `CC-BY-SA-4.0` is already in place, no Postgres/`mimalloc`/`chrono`/
-      `ring`/`cron`/`tarpaulin` are used, and `cargo-llvm-cov` and
-      single-binary integration tests are already configured.
-- [x] Refreshed local gitignored `benches/Cargo.lock` and `fuzz/Cargo.lock`
-      (syncing `fuzz/` crates to `0.62.1`); verified
-      `cargo +1.98 check --all-targets`,
-      `cargo +1.99 check --all-targets`, `cargo +1.100.1 check --all-targets`,
-      `cargo +1.98 clippy --all-targets -- -D warnings`, and
-      `make ci-minimum-supported-rust-version`.
-- [x] Updated `snomed-rust.github.io/`: upgraded `packageManager` to
-      `pnpm@12.30.1` and refreshed npm dependencies (keeping TypeScript at
-      `^6.0.3` because `svelte-check` 4.8.1 requires experimental content
-      mappers for TS 7.1), extended `scripts/gen-crates.js` to emit
-      `src/lib/generated/workspace.json`, added `SoftwareSourceCode` and
-      `FAQPage` Schema.org JSON-LD (`src/lib/schema.ts`) with a matching
-      visible FAQ section and header link, and verified `pnpm run check`
-      (0 errors, 0 warnings) and `pnpm run build`.
-- [x] Harmonized project-policy counts and local CI commands across
-      `README.md`, `index.md`, `CLAUDE.md`,
-      `skills/snomed-rust-maintainer-skill/SKILL.md`, and `plan.md`;
-      archived the 2026-09-03..2026-11-19 `memberFieldFilter` narrative
-      verbatim into [`docs/plan-archive-3.md`](docs/plan-archive-3.md) so
-      `plan.md` stays within the 40 KB budget.
-- [x] Ran `cargo sweep --recursive --installed` and `--time 14`; verified
-      formatting and Clippy across workspace, `benches/`, and `fuzz/`, all
-      725 workspace tests (719 unit/integration + 6 doctests, 1 ignored),
-      `make test-coverage` (99.20% lines), exact production coverage
-      (`8435/8435` regions, `842/842` functions, `7506/7506` lines, and
-      `986/986` branches — 100.00% each), all 13 libFuzzer target builds,
-      `bin/check-docs`, `bin/check-trademarks`, `bin/test-ci-local`,
-      `bin/ci-local --fast` (10 steps), and `make test-benchmarks` (all
-      seven Criterion benchmark files, exit 0; `BENCHMARKS.md` baseline
-      untouched per `spec/rust-bench.md` rule 9).
-- [x] Committed signed `Release 0.62.1` (`ec3cb46`), pushed `main` to
-      GitHub, GitLab, and Codefloe (Codeberg still returned
-      repository-not-found), and observed all seven
-      [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/50596988497)
-      green on `ec3cb46`.
-- [x] Pushed signed tag `v0.62.1` to GitHub, GitLab, and Codefloe (Codeberg
-      still returned repository-not-found),
-      [redeployed Pages](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/50608298654)
-      from signed subtree commit `774b45c` without rewriting its history,
-      and published all nine crates to crates.io in dependency order
-      (`snomed-core` through `snomed`; after `snomed-core`, the remaining
-      eight used maintainer-approved
-      `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` to clear the local
-      2-day `global-min-publish-age` setting).
-
-### Release 0.62.0 (2026-12-15)
-
-- [x] Bumped all nine crates and release documentation to 0.62.0 for
-      GCI-entailed normal-form attributes (`spec/14` rule 7), stricter ECL
-      dialect/acceptability-set parsing (`spec/10`), and OWL nesting-limit
-      error precedence (`spec/12` rule 5).
-- [x] All seven [CI jobs](https://github.com/snomed-rust/snomed-rust/actions/runs/49680982156)
-      passed on `9297030`. Pushed signed tag `v0.62.0` to GitHub, GitLab,
-      and Codefloe (Codeberg still returned repository-not-found).
-      [Redeployed Pages](https://github.com/snomed-rust/snomed-rust.github.io/actions/runs/49686991478)
-      from signed subtree commit `ceac52f` without rewriting its history.
-- [x] Published all nine crates to crates.io in dependency order (`snomed-core`
-      through `snomed`); after `snomed-core`, the remaining eight needed
-      maintainer-approved `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` to
-      clear the local 2-day `global-min-publish-age` setting.
 
 ### Post-0.61.0 review and GCI normal-form attributes, 15 December 2026
 
@@ -267,18 +239,6 @@ from 2026-11-25 through release 0.59.0 are in
 - [ ] Restore the Codeberg mirror when the configured repository is
       available again. Verify `main` and signed tag `v0.61.0` there.
 
-### Review and verification, 15 December 2026
-
-- [x] Reviewed the changes from `08227bf` through `be73f5d`. Extended the
-      ECL separator fix to quoted dates and concrete strings in sets.
-      Corrected the builder API names in the changelog, stale ECL history
-      guidance, and a duplicated normal-form paragraph.
-- [x] Workspace tests passed (717 plus the opt-in corpus run separately).
-      Checked formatting, Clippy, Rust 1.98, benchmark smoke tests, and the
-      exact production coverage gate (100% of regions, functions, lines,
-      and branches). Ten-second fuzz runs passed for `ecl_parse`,
-      `ecl_evaluate`, and `fhir_value_set_url`.
-
 ### FerroTERM comparison, 8 December 2026
 
 - [x] Reviewed a pinned FerroTERM revision and ran our parser over the
@@ -302,17 +262,6 @@ from 2026-11-25 through release 0.59.0 are in
       on 15 December using a seeded multi-parent hierarchy. Recorded build
       time, process peak RSS, query counts, and per-call intervals. Retain
       on-demand traversal pending a consumer workload.
-
-### Release 0.60.0 (2026-12-10)
-
-- [x] Bumped all nine crates to 0.60.0 (the 7 December audit fixes,
-      module-version validation, OWL refset constants); updated the site's
-      SvelteKit/Vite and the fuzz and bench lockfiles; checked on Rust 1.98,
-      1.99, and 1.100.1.
-- [x] Published all nine crates at 0.60.0 on 2026-12-10 from signed tag
-      `v0.60.0` (CI green on `9b5173e`). `snomed-core` went first; the
-      other eight needed `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
-      (maintainer-approved) to get past the 2-day `global-min-publish-age`.
 
 ### Test automation audit, 7 December 2026
 

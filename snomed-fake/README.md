@@ -1,6 +1,6 @@
-# snomed-random
+# snomed-fake
 
-SNOMED® random synthetic releases.
+SNOMED® fake synthetic releases.
 
 SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
 Health Terminology Standards Development Organisation (IHTSDO). Use of the
@@ -12,7 +12,7 @@ releases, written as RF2 Snapshot directories that the rest of this workspace
 loads, validates, classifies, and queries exactly like a real one. Use it for
 demos, tutorials, tests, and benchmarks, or just to try the toolkit, with no
 SNOMED CT licence and no licensed content. See
-[`spec/15-random.md`](../spec/15-random.md) for the normative rules.
+[`spec/15-fake.md`](../spec/15-fake.md) for the normative rules.
 
 Depends on `snomed-core`, `snomed-rf2`, `snomed-owl`, and `snomed-classify`
 only. It has no external dependencies.
@@ -20,31 +20,31 @@ only. It has no external dependencies.
 ## Quick example
 
 ```rust
-use snomed_random::{generate, RandomOptions};
+use snomed_fake::{generate, FakeOptions};
 
-let options = RandomOptions {
+let options = FakeOptions {
     concepts: 5_000,
     seed: 42,
-    ..RandomOptions::default()
+    ..FakeOptions::default()
 };
 let release = generate(&options)?;           // pure, in memory
-release.write_snapshot("./random-release".as_ref())?;   // six RF2 files
+release.write_snapshot("./fake-release".as_ref())?;   // six RF2 files
 ```
 
 Or from the terminal with the `snomed` binary (`cargo install snomed-cli`):
 
 ```sh
-snomed random ./random-release --concepts 5000 --seed 42
-snomed load ./random-release
-snomed validate ./random-release          # no issues found
-snomed ecl ./random-release "<< 138875005"
-snomed classify ./random-release
+snomed fake ./fake-release --concepts 5000 --seed 42
+snomed load ./fake-release
+snomed validate ./fake-release          # no issues found
+snomed ecl ./fake-release "<< 138875005"
+snomed classify ./fake-release
 ```
 
 ## What you get
 
 ```
-random-release/Snapshot/
+fake-release/Snapshot/
   Terminology/sct2_Concept_Snapshot_INT_20250801.txt
   Terminology/sct2_Description_Snapshot-en_INT_20250801.txt
   Terminology/sct2_Relationship_Snapshot_INT_20250801.txt
@@ -71,7 +71,7 @@ random-release/Snapshot/
 
 ## Options
 
-| `RandomOptions` field | CLI flag | Default | Meaning |
+| `FakeOptions` field | CLI flag | Default | Meaning |
 |---|---|---|---|
 | `seed` | `--seed` | 1 | same options, same bytes |
 | `concepts` | `--concepts` | 1000 | concepts below the top-level hierarchies (max 10,000,000) |
@@ -83,7 +83,7 @@ random-release/Snapshot/
 | `first_item` | `--first-item` | 10000000000 | first item identifier of generated SCTIDs |
 | `effective_time` | `--effective-time` | 20250801 | every row's `effectiveTime` and the file names' date |
 
-An out-of-range value is a typed `RandomError`, never a panic.
+An out-of-range value is a typed `FakeError`, never a panic.
 
 ## Guarantees
 
@@ -100,8 +100,8 @@ An out-of-range value is a typed `RandomError`, never a panic.
 ## Examples
 
 ```sh
-cargo run --example random_release -p snomed-random -- ./out 2000 7   # write, load, validate, summarize
-cargo run --example random_ecl -p snomed-random                       # in-memory store, ECL, classification
+cargo run --example fake_release -p snomed-fake -- ./out 2000 7   # write, load, validate, summarize
+cargo run --example fake_ecl -p snomed-fake                       # in-memory store, ECL, classification
 ```
 
 ## Trademarks

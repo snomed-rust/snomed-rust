@@ -57,6 +57,13 @@ jobs:
       - name: Test
         run: cargo test --all
 
+      # Each facade feature builds on its own (spec/01, "Facade features").
+      - name: Facade features
+        run: |
+          for f in "" rf2 store ecl owl classify fhir fake cli full; do
+            cargo test -p snomed --no-default-features --features "$f"
+          done
+
       # The library crates have zero external dependencies and snomed-cli has
       # only clap (CLAUDE.md rule 2), so target/ here is overwhelmingly our
       # own ten crates' build output —

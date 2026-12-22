@@ -67,7 +67,7 @@ change for consumers whatever this attribute says.
 | `EclError` | `snomed-ecl` | error |
 | `OwlError` | `snomed-owl` | error |
 | `FhirError` | `snomed-fhir` | error |
-| `RandomError` | `snomed-random` | error |
+| `FakeError` | `snomed-fake` | error |
 | `SkippedConstruct` | `snomed-classify` | report |
 | `LookupProperty` | `snomed-fhir` | result property |
 
@@ -82,8 +82,9 @@ Every other public enum is deliberately exhaustive.
 | `ClassificationReport` | `snomed-classify` | classification plus what it skipped |
 | `ValidationFailed` | `snomed-cli` | CLI validation failure wrapping formatted report |
 | `UsageError` | `snomed-cli` | CLI argument error wrapping clap's rendered message |
-| `RandomRelease` | `snomed-random` | generated rows; grows a field per new file |
-| `ReleaseFile` | `snomed-random` | one rendered file |
+| `FakeRelease` | `snomed-fake` | generated rows; grows a field per new file |
+| `ReleaseFile` | `snomed-fake` | one rendered file |
+| `Superseded` | `snomed-fake` | replaced row versions; grows with each row type |
 
 Every other public struct is deliberately constructible.
 
@@ -100,9 +101,10 @@ Every other public struct is deliberately constructible.
 4. A struct takes `#[non_exhaustive]` only when this workspace is its
    sole producer and a consumer never has a reason to build one:
    `ValidationReport`, `LoadReport`, `ClassificationReport`,
-   `ValidationFailed`, `UsageError`, `RandomRelease`, `ReleaseFile`.
-   `RandomOptions` is deliberately constructible: callers build it with
-   `..RandomOptions::default()`. Each grows a
+   `ValidationFailed`, `UsageError`, `FakeRelease`, `ReleaseFile`,
+   `Superseded`.
+   `FakeOptions` is deliberately constructible: callers build it with
+   `..FakeOptions::default()`. Each grows a
    field whenever a new check or category is added — `ValidationReport`
    gained `rootless_concepts` for spec/07 rule 2 — and that must not be a
    breaking change.

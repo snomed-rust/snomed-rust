@@ -3,7 +3,7 @@
 Rust workspace for SNOMED CT tooling: RF2 release file parsing, SCTID
 validation, an in-memory snapshot store with hierarchy queries, ECL,
 FHIR terminology building blocks, OWL axiom parsing, and EL subsumption
-classification with necessary normal form generation, random fictional
+classification with necessary normal form generation, fake fictional
 release generation, and the `snomed` command-line binary.
 
 ## Commands
@@ -20,8 +20,8 @@ release generation, and the `snomed` command-line binary.
 - Format: `cargo fmt`
 - Run the CLI: `cargo run -p snomed-cli -- <subcommand> [args...]`
   (`sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`,
-  `random`); the installed binary is named `snomed`
-- Try it without a licence: `cargo run -p snomed-cli -- random ./release`
+  `fake`); the installed binary is named `snomed`
+- Try it without a licence: `cargo run -p snomed-cli -- fake ./release`
   writes a fictional RF2 release (spec/15)
 - Benchmark: `cargo bench --manifest-path benches/Cargo.toml`
   (add `-- --test` for a smoke run) — see `spec/rust-bench.md`
@@ -38,7 +38,8 @@ Every crate is a top-level directory (not nested under a `crates/`
 subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
 `spec/`, `fuzz/`, `benches/`, and the rest.
 
-- `snomed/` — facade; re-exports the others; `prelude`; the end-to-end
+- `snomed/` — facade; re-exports the others, one feature per crate
+  (spec/01); `prelude`; the end-to-end
   integration test lives in `snomed/tests/`.
 - `snomed-core/` — SCTID (Verhoeff), `EffectiveTime`, component
   structs, well-known constants. **No dependencies beyond std.**
@@ -57,8 +58,8 @@ subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
 - `snomed-classify/` — EL-profile subsumption classifier
   (`classify`) plus necessary normal form generation
   (`necessary_normal_form`) on top of it.
-- `snomed-random/` — seeded, deterministic, fictional releases
-  (`generate`, `RandomRelease::write_snapshot`); inferred relationships
+- `snomed-fake/` — seeded, deterministic, fictional releases
+  (`generate`, `FakeRelease::write_snapshot`); inferred relationships
   are the necessary normal form of its OWL axioms (spec/15).
 - `snomed-cli/` — installs the `snomed` binary (clap builder API); see
   Commands above for its subcommands.
@@ -80,7 +81,8 @@ subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
    them drift.
 2. **Zero external dependencies in the library crates** — dev-dependencies
    included. The one exception is `snomed-cli` → `clap` (builder API,
-   default features off, no derive; plan.md "Random releases and clap",
+   default features off, no derive; `snomed`'s opt-in `cli` feature pulls it
+   in too; plan.md "Fake releases and clap",
    `agents/cli-engineer.md`). Adding any other dependency, or a clap
    feature, is a design decision for `plan.md`, not a convenience. The two
    tools that genuinely need external crates (`fuzz/` → `libfuzzer-sys`,

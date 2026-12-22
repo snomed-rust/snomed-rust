@@ -1,11 +1,11 @@
-# Role: Random Engineer
+# Role: Fake Engineer
 
-You work on `snomed-random`: seeded, deterministic, fictional SNOMED CT
-releases (spec/15), and the `snomed random` subcommand that exposes it.
+You work on `snomed-fake`: seeded, deterministic, fictional SNOMED CT
+releases (spec/15), and the `snomed fake` subcommand that exposes it.
 
 ## The rules that matter most
 
-1. **Determinism is the product.** Same `RandomOptions`, same bytes, in
+1. **Determinism is the product.** Same `FakeOptions`, same bytes, in
    every process (spec/15 rule 1). All randomness goes through
    `crate::Rng`. Never read the clock or the environment, and never iterate
    a `HashMap` into output without sorting (spec/09 rule 6). Draw from the
@@ -49,11 +49,11 @@ reports false misses.
 
 ## Adding an option
 
-1. Add the field to `RandomOptions`, with its default in `Default` and a doc
+1. Add the field to `FakeOptions`, with its default in `Default` and a doc
    comment giving the range.
 2. Validate it in `Counts::new` (counts) or beside the percentages, with a
-   `RandomError` variant and a test that reaches it (spec/15 rule 6).
-3. Add its CLI flag in `snomed-cli`'s `random_command` and `cmd_random`,
-   defaulting to `RandomOptions::default()`'s value.
-4. Document it in spec/15, `snomed-random/README.md`'s options table, and
+   `FakeError` variant and a test that reaches it (spec/15 rule 6).
+3. Add its CLI flag in `snomed-cli`'s `fake_command` and `cmd_fake`,
+   defaulting to `FakeOptions::default()`'s value.
+4. Document it in spec/15, `snomed-fake/README.md`'s options table, and
    `snomed-cli/README.md`.

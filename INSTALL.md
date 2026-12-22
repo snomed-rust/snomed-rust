@@ -28,7 +28,17 @@ Add the facade crate, which re-exports everything:
 cargo add snomed
 ```
 
-Or pick only the layers you need, which keeps compile times and API surface
+Each layer is a feature, so you can keep the one dependency and leave out
+what you do not use:
+
+```sh
+cargo add snomed --no-default-features --features ecl
+```
+
+The features are `rf2`, `store`, `ecl`, `owl`, `classify`, `fhir`, `fake`
+(all on by default), `cli` (off by default, adds clap), and `full`.
+
+Or depend on the crates directly, picking only the layers you need, which keeps compile times and API surface
 smaller:
 
 ```sh
@@ -39,6 +49,7 @@ cargo add snomed-ecl       # Expression Constraint Language
 cargo add snomed-fhir      # $lookup, $subsumes, $expand
 cargo add snomed-owl       # OWL Expression refset axiom parser
 cargo add snomed-classify  # EL classification and necessary normal form
+cargo add snomed-fake      # seeded, fictional releases
 ```
 
 Each crate depends only on the ones below it and on the Rust standard library.
@@ -54,6 +65,15 @@ use snomed::prelude::*;
 API documentation for every crate is on [docs.rs](https://docs.rs/snomed).
 
 ## Install the command-line tool
+
+With Homebrew (this builds 0.64.0 from source):
+
+```sh
+brew install snomed-rust/tap/snomed
+```
+
+On Debian or Ubuntu, you can build a `.deb` from a checkout and install it
+with `apt`; see [`packaging/debian/`](packaging/debian/README.md).
 
 From crates.io:
 
@@ -74,7 +94,7 @@ Verhoeff check digit — so it is the fastest way to confirm the install worked.
 To install a specific version, or to reinstall over an existing copy:
 
 ```sh
-cargo install snomed-cli --version 0.63.0 --force
+cargo install snomed-cli --version 0.64.0 --force
 ```
 
 ## Build from source
@@ -142,9 +162,9 @@ accident.
 No release yet? Write a fictional one (spec/15) and try every command on it:
 
 ```sh
-snomed random ./random-release --concepts 2000
-snomed validate ./random-release
-snomed ecl ./random-release "<< 138875005"
+snomed fake ./fake-release --concepts 2000
+snomed validate ./fake-release
+snomed ecl ./fake-release "<< 138875005"
 ```
 
 ## First run against real data
@@ -163,7 +183,7 @@ in your release do not match what the parser expects, it says so there rather
 than three commands later.
 
 The full subcommand list is `sctid`, `load`, `lookup`, `ecl`, `export`,
-`validate`, `classify`, and `nnf`. The [tutorial](docs/tutorial.md) walks
+`validate`, `classify`, `nnf`, and `fake`. The [tutorial](docs/tutorial.md) walks
 through them in six runnable steps:
 
 ```sh

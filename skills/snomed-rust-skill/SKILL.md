@@ -1,11 +1,11 @@
 ---
 name: snomed-rust-skill
-description: Help someone use snomed-rust, a Rust workspace (zero-dependency libraries) for SNOMED CT - parse RF2 release files, validate SCTIDs, build an in-memory snapshot store with hierarchy/subsumption queries, evaluate ECL, answer FHIR $lookup/$subsumes/$expand, parse OWL axioms and classify them, generate fictional random releases, via the `snomed` crates or the `snomed` binary (crate `snomed-cli`). Use when a task involves SNOMED CT data or identifiers in Rust, RF2 files, ECL expressions, or the snomed CLI commands. Not for changing this repository itself - see snomed-rust-maintainer-skill.
+description: Help someone use snomed-rust, a Rust workspace (zero-dependency libraries) for SNOMED CT - parse RF2 release files, validate SCTIDs, build an in-memory snapshot store with hierarchy/subsumption queries, evaluate ECL, answer FHIR $lookup/$subsumes/$expand, parse OWL axioms and classify them, generate fictional fake releases, via the `snomed` crates or the `snomed` binary (crate `snomed-cli`). Use when a task involves SNOMED CT data or identifiers in Rust, RF2 files, ECL expressions, or the snomed CLI commands. Not for changing this repository itself - see snomed-rust-maintainer-skill.
 ---
 
 # snomed-rust-skill - using the snomed crates and snomed-cli
 
-A local-first Rust workspace (version 0.63.x, MSRV 1.98, no external dependencies in the libraries, only clap in the CLI, no `unsafe`).
+A local-first Rust workspace (version 0.64.x, MSRV 1.98, no external dependencies in the libraries, only clap in the CLI, no `unsafe`).
 It ships **no SNOMED CT content**: RF2 release files are licensed material you obtain under your
 own affiliate license (national release centre, e.g. NLM in the US). Never commit release files.
 SNOMED(R) and SNOMED CT(R) are registered trademarks of IHTSDO / SNOMED International; this is an
@@ -23,7 +23,7 @@ independent work. Maintaining the repo itself is the sibling `snomed-rust-mainta
 | `snomed-fhir` | `$lookup`, `$subsumes`, `$expand` building blocks (no HTTP server here) |
 | `snomed-owl` | OWL 2 functional-syntax subset parser (OWL Expression refset) |
 | `snomed-classify` | EL subsumption classifier + necessary normal form |
-| `snomed-random` | seeded, fictional random releases (spec/15) |
+| `snomed-fake` | seeded, fictional fake releases (spec/15) |
 | `snomed-cli` | the `snomed` binary |
 
 ```sh
@@ -43,7 +43,7 @@ snomed export <release-dir> <out-dir> [--full]
 snomed validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  # referential integrity, acyclicity, rootless concepts, module dependencies
 snomed classify <release-dir> [concept-id] [--full]
 snomed nnf <release-dir> [concept-id] [--full]   # necessary normal form
-snomed random <out-dir> [--concepts N] [--seed N]  # write a fictional RF2 release to practise on (no licence needed)
+snomed fake <out-dir> [--concepts N] [--seed N]  # write a fictional RF2 release to practise on (no licence needed)
 ```
 
 `<release-dir>` is an unzipped RF2 release (the loader walks recursively). A full International

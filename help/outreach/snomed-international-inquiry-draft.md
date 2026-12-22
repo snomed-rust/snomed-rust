@@ -54,7 +54,8 @@ using product names containing "SNOMED" or confusingly similar to the marks.
 Does that restriction bind a code-only project of this kind, which
 distributes no SNOMED CT content? The workspace's organization name is
 `snomed-rust`, and its published crate names are `snomed`, `snomed-classify`,
-`snomed-cli`, `snomed-core`, `snomed-ecl`, `snomed-fhir`, `snomed-owl`,
+`snomed-cli`, `snomed-core`, `snomed-ecl`, `snomed-fake`, `snomed-fhir`,
+`snomed-owl`,
 `snomed-rf2`, and `snomed-store`. If SNOMED International considers these
 names a problem, the project will rename — I would only ask what naming you
 would consider acceptable, so the rename happens once.

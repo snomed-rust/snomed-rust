@@ -12,7 +12,7 @@ semantics; where a file disagrees with the spec, fix the file or change the spec
 ## Layout (every crate is a top-level directory; no `crates/`)
 
 `snomed/` (facade + end-to-end tests), `snomed-core`, `snomed-rf2`, `snomed-store`, `snomed-ecl`, `snomed-fhir`,
-`snomed-owl`, `snomed-classify`, `snomed-random`, `snomed-cli` (installs the `snomed` binary). Outside the workspace on purpose: `fuzz/` (libFuzzer, 13 targets,
+`snomed-owl`, `snomed-classify`, `snomed-fake`, `snomed-cli` (installs the `snomed` binary). Outside the workspace on purpose: `fuzz/` (libFuzzer, 14 targets,
 nightly) and `benches/` (criterion) so published crates keep zero dependencies. Also `spec/` (numbered RF2/ECL/FHIR/OWL
 specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, rust-checked-arithmetic, rust-coverage.md, ai-release-authority, trusted-publishing,
 docs-budget-and-links, professionalization, tests/optimizations), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
@@ -59,7 +59,7 @@ When a doc grows past the 40 KB budget, archive history into `docs/*-archive*.md
 ## Release (spec/ai-release-authority, GOVERNANCE.md, MAINTAINERS.md)
 
 All ten crates share one version and publish together in dependency order (`snomed-core` -> `snomed-rf2` -> `snomed-owl` ->
-`snomed-store` -> `snomed-classify` -> `snomed-ecl` -> `snomed-random` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
+`snomed-store` -> `snomed-classify` -> `snomed-ecl` -> `snomed-fake` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
 break. An agent may judge a release ready only if: CI green on the exact pushed commit; `CHANGELOG.md` `[Unreleased]` accurate against the
 diff with the version computed from it; no new dependency, no release content, no unrecorded `plan.md` open-decision resolved; scoped to the
 full ten. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Trusted

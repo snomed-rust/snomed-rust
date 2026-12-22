@@ -1700,12 +1700,12 @@ fn run(args: &[&str]) -> Result<String, Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn random_writes_a_release_every_other_command_accepts() {
+fn fake_writes_a_release_every_other_command_accepts() {
     // spec/15 rule 3, end to end through the command line.
-    let tmp = TempDir::new("random-release");
+    let tmp = TempDir::new("fake-release");
     let dir = tmp.path().join("release");
     let dir = dir.to_str().unwrap();
-    let out = run(&["random", dir, "--concepts", "300", "--seed", "9"]).unwrap();
+    let out = run(&["fake", dir, "--concepts", "300", "--seed", "9"]).unwrap();
     assert!(
         out.starts_with(&format!("wrote 6 file(s) to {dir}\n")),
         "{out}"
@@ -1733,7 +1733,7 @@ fn random_writes_a_release_every_other_command_accepts() {
 
     // spec/15 rule 7: a second run into the same directory fails and
     // names the file it refused to replace.
-    let again = run(&["random", dir]).unwrap_err().to_string();
+    let again = run(&["fake", dir]).unwrap_err().to_string();
     assert!(
         again.contains("sct2_Concept_Snapshot_INT_20250801.txt"),
         "{again}"
@@ -1741,12 +1741,28 @@ fn random_writes_a_release_every_other_command_accepts() {
 }
 
 #[test]
-fn random_options_reach_the_generator_and_bad_ones_fail() {
-    let tmp = TempDir::new("random-options");
+fn fake_with_several_releases_writes_all_three_views() {
+    let tmp = TempDir::new("fake-releases");
+    let dir = tmp.path().to_str().unwrap();
+    let out = run(&["fake", dir, "--concepts", "300", "--releases", "3"]).unwrap();
+    assert!(out.starts_with("wrote 18 file(s)"), "{out}");
+    for view in ["Full", "Snapshot", "Delta"] {
+        assert!(tmp.path().join(view).is_dir(), "{view}");
+    }
+    // A repeated flag is accepted.
+    let validated = run(&["validate", dir, "--full", "--full"]).unwrap();
+    assert!(validated.contains("no issues found"), "{validated}");
+    let none = run(&["fake", dir, "--releases", "0"]).unwrap_err();
+    assert!(none.to_string().contains("releases"), "{none}");
+}
+
+#[test]
+fn fake_options_reach_the_generator_and_bad_ones_fail() {
+    let tmp = TempDir::new("fake-options");
     let dir = tmp.path().join("release");
     let dir = dir.to_str().unwrap();
     let out = run(&[
-        "random",
+        "fake",
         dir,
         "--seed",
         "3",
@@ -1776,12 +1792,12 @@ fn random_options_reach_the_generator_and_bad_ones_fail() {
         .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20240131.txt")
         .is_file());
 
-    let percent = run(&["random", dir, "--defined-percent", "101"]).unwrap_err();
+    let percent = run(&["fake", dir, "--defined-percent", "101"]).unwrap_err();
     assert!(
         percent.to_string().contains("`defined_percent` is 101"),
         "{percent}"
     );
-    let date = run(&["random", dir, "--effective-time", "20241301"]).unwrap_err();
+    let date = run(&["fake", dir, "--effective-time", "20241301"]).unwrap_err();
     assert!(
         date.to_string().contains("invalid value '20241301'"),
         "{date}"
@@ -1789,16 +1805,16 @@ fn random_options_reach_the_generator_and_bad_ones_fail() {
 }
 
 #[test]
-fn random_is_byte_identical_across_processes() {
+fn fake_is_byte_identical_across_processes() {
     // spec/15 rule 1 and spec/09 rule 6: two separate processes, same
     // options, same bytes.
-    let tmp = TempDir::new("random-processes");
+    let tmp = TempDir::new("fake-processes");
     let binary = env!("CARGO_BIN_EXE_snomed");
     let mut contents = Vec::new();
     for name in ["a", "b"] {
         let dir = tmp.path().join(name);
         let status = Command::new(binary)
-            .args(["random", dir.to_str().unwrap(), "--concepts", "200"])
+            .args(["fake", dir.to_str().unwrap(), "--concepts", "200"])
             .output()
             .unwrap();
         assert!(status.status.success());

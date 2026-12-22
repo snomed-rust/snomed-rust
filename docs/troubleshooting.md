@@ -128,7 +128,7 @@ their output.
 
 A deliberate, standing design decision (`CLAUDE.md` rule 2,
 `AGENTS.md`), not an oversight — every parser, every JSON serializer,
-every PRNG (benchmarks' and `snomed-random`'s), is hand-rolled. The one
+every PRNG (benchmarks' and `snomed-fake`'s), is hand-rolled. The one
 exception, decided 2026-12-21, is `snomed-cli`'s argument parser: `clap`,
 builder API, default features off — four packages, all MIT OR Apache-2.0,
 none in any library crate. Adding a dependency is a

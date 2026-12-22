@@ -25,7 +25,7 @@ const HUNDRED: NonZeroU64 = match NonZeroU64::new(100) {
 ///
 /// ```
 /// use std::num::NonZeroU64;
-/// use snomed_random::Rng;
+/// use snomed_fake::Rng;
 ///
 /// let mut rng = Rng::new(42);
 /// let six = NonZeroU64::new(6).unwrap();
@@ -41,8 +41,9 @@ pub struct Rng {
 }
 
 impl Rng {
-    /// A generator seeded with `seed`. Every seed, zero included, is valid
-    /// and distinct seeds start distinct sequences.
+    /// A generator seeded with `seed`. Every seed, zero included, is valid;
+    /// distinct seeds start distinct sequences, except that zero shares one
+    /// with `0x9E37_79B9_7F4A_7C15`, which stands in for it.
     pub fn new(seed: u64) -> Self {
         let state = NonZeroU64::new(seed).map_or(ZERO_SEED_STATE, NonZeroU64::get);
         Rng { state }
@@ -78,7 +79,7 @@ impl Rng {
     /// A uniformly chosen element of `items`, or `None` when it is empty.
     ///
     /// ```
-    /// use snomed_random::Rng;
+    /// use snomed_fake::Rng;
     ///
     /// let mut rng = Rng::new(1);
     /// assert_eq!(rng.pick::<u8>(&[]), None);
@@ -99,7 +100,7 @@ impl Rng {
     ///
     /// ```
     /// use snomed_core::member_id::MemberId;
-    /// use snomed_random::Rng;
+    /// use snomed_fake::Rng;
     ///
     /// let id = MemberId::from_u128(Rng::new(9).uuid());
     /// let text = id.to_string();
