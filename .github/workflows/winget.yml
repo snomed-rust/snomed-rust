@@ -38,12 +38,20 @@ jobs:
           dir="$(packaging/winget/write-manifests "${TAG#v}" target/winget/SHA256SUMS target/winget)"
           echo "MANIFESTS=$dir" >> "$GITHUB_ENV"
 
+      # The runner's own winget is missing (ARM) or too old for the schema.
+      - name: Install the current winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force
+          Repair-WinGetPackageManager -Latest -Force -AllUsers
+          winget --version
+
       - name: Validate and install
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          winget --version
           winget validate --manifest $env:MANIFESTS --disable-interactivity
           winget settings --enable LocalManifestFiles
           winget install --manifest $env:MANIFESTS --accept-source-agreements --accept-package-agreements --disable-interactivity
