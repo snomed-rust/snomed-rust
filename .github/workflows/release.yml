@@ -47,6 +47,12 @@ jobs:
     needs: ci-passed
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Windows only: no dependency on the Visual C++ Redistributable.
+      RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
     strategy:
       matrix:
         include:
@@ -54,6 +60,8 @@ jobs:
           - { target: x86_64-apple-darwin, runner: macos-15-intel }
           - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
           - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -72,7 +80,9 @@ jobs:
         run: |
           set -eu
           version="${TAG#v}"
-          bin="target/${{ matrix.target }}/release/snomed"
+          exe=
+          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
+          bin="target/${{ matrix.target }}/release/snomed$exe"
           test "$("$bin" --version)" = "snomed $version"
           "$bin" fake "$RUNNER_TEMP/release" --concepts 200
           "$bin" validate "$RUNNER_TEMP/release"
@@ -81,12 +91,18 @@ jobs:
           cp "$bin" snomed-cli/README.md LICENSE.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
           cp -R LICENSES "dist/$name/"
           bin/third-party-licenses "dist/$name/THIRD-PARTY"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          if [ "$RUNNER_OS" = Windows ]; then
+            (cd dist && 7z a -bso0 "$name.zip" "$name")
+          else
+            tar -C dist -czf "dist/$name.tar.gz" "$name"
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   publish:
@@ -109,15 +125,17 @@ jobs:
       - name: Attest where and how the archives were built
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/*.tar.gz
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
 
       # No --clobber: a published archive is never replaced.
       - name: Create the release and upload
         run: |
           set -eu
           cd dist
-          sha256sum -- *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "${TAG#v}" --notes "See CHANGELOG.md."
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.tar.gz SHA256SUMS
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.tar.gz *.zip SHA256SUMS

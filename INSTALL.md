@@ -72,7 +72,7 @@ With Homebrew (this installs a prebuilt binary; no Rust needed):
 brew install snomed-rust/tap/snomed
 ```
 
-Or download an archive for macOS or Linux from the
+Or download an archive for macOS, Linux, or (after 0.64.1) Windows from the
 [releases page](https://github.com/snomed-rust/snomed-rust/releases), check it
 against `SHA256SUMS`, and put `snomed` on your `PATH`.
 

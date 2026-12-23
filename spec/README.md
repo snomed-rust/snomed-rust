@@ -75,7 +75,7 @@ binding on this workspace in the same way):
 | [rust-bench.md](rust-bench.md) | Criterion benchmarks: what is measured and how | `benches/` |
 | [rust-coverage.md](rust-coverage.md) | 100% exact production regions/functions/lines/branches coverage gate | `.github/workflows/ci.yml`, `bin/check-production-coverage` |
 | [rust-checked-arithmetic/](rust-checked-arithmetic/index.md) | Checked arithmetic, overflow policy, and input validation rules | `Cargo.toml`, `clippy.toml`, `snomed/tests/checked_arithmetic/`, every crate |
-| [release-binaries/](release-binaries/index.md) | Prebuilt `snomed` binaries on each GitHub release | `.github/workflows/release.yml`, `packaging/homebrew/` |
+| [release-binaries/](release-binaries/index.md) | Prebuilt `snomed` binaries on each GitHub release | `.github/workflows/release.yml`, `packaging/homebrew/`, `packaging/winget/` |
 | [rust-api-stability.md](rust-api-stability.md) | Which public enums are `#[non_exhaustive]`, and why the ASTs are not | every crate's public enums |
 | [rust-no-unsafe/](rust-no-unsafe/index.md) | No `unsafe` anywhere; `#![forbid(unsafe_code)]` at every crate root | every crate root, including `fuzz/` and `benches/`; `snomed/tests/crate_roots/` |
 | [licenses/](licenses/index.md) | Multi-license policy and verbatim texts | `Cargo.toml`, `LICENSE.md`, `LICENSES/` |

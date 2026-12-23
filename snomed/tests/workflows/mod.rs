@@ -1,7 +1,8 @@
 //! Repository rules the compiler cannot see: actions pinned by commit hash
 //! (`spec/dependabot/index.md` rule 3), a license in every published crate
-//! (`spec/licenses/index.md` rule 5), and seeds for every fuzz target
-//! (`spec/rust-fuzz.md` rule 1).
+//! (`spec/licenses/index.md` rule 5), seeds for every fuzz target
+//! (`spec/rust-fuzz.md` rule 1), and winget manifests that match the release
+//! archives (`spec/release-binaries/index.md` rule 8).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -83,4 +84,52 @@ fn every_fuzz_target_has_seeds() {
             seeds.display()
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn winget_manifests_name_the_release_archives() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let out = std::env::temp_dir().join(format!("snomed-winget-{}", std::process::id()));
+    fs::create_dir_all(&out).unwrap();
+    let sums = out.join("SHA256SUMS");
+    let write = |lines: &str| {
+        fs::write(&sums, lines).unwrap();
+        Command::new(root.join("packaging/winget/write-manifests"))
+            .arg("1.2.3")
+            .args([&sums, &out])
+            .output()
+            .unwrap()
+    };
+    let archives = [
+        ("x86_64-pc-windows-msvc", "a".repeat(64)),
+        ("aarch64-pc-windows-msvc", "b".repeat(64)),
+    ];
+    let line = |(target, sum): &(&str, String)| format!("{sum}  snomed-1.2.3-{target}.zip\n");
+    let manifests = out.join("manifests/s/SnomedRust/Snomed/1.2.3");
+
+    let missing = write(&line(&archives[0]));
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("aarch64-pc-windows-msvc.zip"));
+    assert!(!manifests.exists(), "wrote manifests without a checksum");
+
+    let written = write(&archives.iter().map(line).collect::<String>());
+    assert!(written.status.success(), "{written:?}");
+    let installer = fs::read_to_string(manifests.join("SnomedRust.Snomed.installer.yaml")).unwrap();
+    for (target, sum) in &archives {
+        assert!(workflow.contains(&format!("target: {target},")), "{target}");
+        let url = format!("/releases/download/v1.2.3/snomed-1.2.3-{target}.zip\n");
+        let checksum = format!("  InstallerSha256: {}\n", sum.to_uppercase());
+        assert!(
+            installer.contains(&format!("{url}{checksum}")),
+            "{installer}"
+        );
+        let binary = format!("RelativeFilePath: snomed-1.2.3-{target}/snomed.exe\n");
+        assert!(installer.contains(&binary), "{installer}");
+    }
+    assert_eq!(entries(&manifests).len(), 3);
+    fs::remove_dir_all(&out).unwrap();
 }
