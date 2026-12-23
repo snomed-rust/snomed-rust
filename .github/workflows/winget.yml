@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025, windows-11-arm]
+        runner: [windows-2022, windows-11-arm]
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
@@ -38,12 +38,21 @@ jobs:
           dir="$(packaging/winget/write-manifests "${TAG#v}" target/winget/SHA256SUMS target/winget)"
           echo "MANIFESTS=$dir" >> "$GITHUB_ENV"
 
+      # These images have no winget. windows-2025 has one too old for the schema,
+      # and it cannot be updated there.
+      - name: Install the current winget
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Install-Module Microsoft.WinGet.Client -Repository PSGallery -Force
+          Repair-WinGetPackageManager -Latest -AllUsers
+          winget --version
+
       - name: Validate and install
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          winget --version
           winget validate --manifest $env:MANIFESTS --disable-interactivity
           winget settings --enable LocalManifestFiles
           winget install --manifest $env:MANIFESTS --accept-source-agreements --accept-package-agreements --disable-interactivity
