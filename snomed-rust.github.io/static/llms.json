@@ -9,7 +9,7 @@
   "link_targets": "This is the website-appropriate copy of llms.json: this site is a single landing page, so links below resolve on GitHub rather than this domain, except the homepage itself. The source-of-truth version, with repo-relative links, lives at https://github.com/snomed-rust/snomed-rust/blob/main/llms.json (see spec/llms-json-and-llms-txt/index.md).",
   "install": [
     { "what": "snomed command", "platforms": ["macOS", "Linux"], "tool": "Homebrew", "command": "brew install snomed-rust/tap/snomed", "available": true },
-    { "what": "snomed command", "platforms": ["Windows"], "tool": "winget", "command": "winget install snomed", "identifier": "SnomedRust.Snomed", "available": false, "note": "Waiting for Microsoft to accept the package. Until then, download the Windows archive from https://github.com/snomed-rust/snomed-rust/releases." },
+    { "what": "snomed command", "platforms": ["Windows"], "tool": "winget", "command": "winget install snomed", "identifier": "snomed-rust.snomed", "available": false, "note": "Waiting for Microsoft to accept the package. Until then, download the Windows archive from https://github.com/snomed-rust/snomed-rust/releases." },
     { "what": "snomed command", "platforms": ["any with Rust"], "tool": "cargo", "command": "cargo install snomed-cli", "available": true },
     { "what": "Rust libraries", "platforms": ["any with Rust"], "tool": "cargo", "command": "cargo add snomed", "available": true }
   ],

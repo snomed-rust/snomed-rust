@@ -14,7 +14,7 @@ version=${1:?$usage}
 sums=${2:?$usage}
 out=${3:?$usage}
 
-id=SnomedRust.Snomed
+id=snomed-rust.snomed
 schema=1.28.0
 repo=https://github.com/snomed-rust/snomed-rust
 
@@ -34,7 +34,7 @@ arm64="snomed-$version-aarch64-pc-windows-msvc"
 x64_sum=$(sha256 "$x64.zip")
 arm64_sum=$(sha256 "$arm64.zip")
 
-dir="$out/manifests/s/SnomedRust/Snomed/$version"
+dir="$out/manifests/s/snomed-rust/snomed/$version"
 mkdir -p "$dir"
 
 cat >"$dir/$id.yaml" <<EOF
