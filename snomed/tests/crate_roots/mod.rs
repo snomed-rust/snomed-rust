@@ -76,7 +76,8 @@ fn every_crate_root_forbids_unsafe_code() {
         "benches/src/lib.rs",
     ] {
         assert!(
-            roots.iter().any(|path| shown(path) == expected),
+            // Compared as paths: Windows separates with a backslash.
+            roots.contains(&root.join(expected)),
             "crate root {expected} not found among {:?}",
             roots.iter().map(|p| shown(p)).collect::<Vec<_>>()
         );

@@ -103,9 +103,10 @@ jobs:
           persist-credentials: false
 
       - name: Test
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       - name: Build and try the release archive
+        if: ${{ !cancelled() }}
         shell: bash
         run: bin/release-archive "${{ matrix.target }}"
 
