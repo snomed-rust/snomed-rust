@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.65.0] — 2026-12-23
+
 ### Added
 
 - `ReleaseFileName::refset_kind` and `RefsetKind` name the reference set type
@@ -48,7 +50,6 @@ because its dev-dependency on it must already be on crates.io), not independentl
 - `snomed` prints elapsed time, and (except for `load`) the loaded and skipped
   files, on standard error, so standard output is the same on every run.
   `lookup` and `ecl` used to say nothing about skipped files.
-
 - **Speed:** three costs that grew with the square of the input are now linear:
   classifying many definitions under one parent (16,000: 4.3 s to 0.09 s),
   `!!>` and `!!<` over large sets (16,000: 27 s to 0.007 s), and removing repeated skipped constructs.
@@ -73,7 +74,6 @@ because its dev-dependency on it must already be on crates.io), not independentl
   the International rows, is one version (spec/09 history rule 6).
 - **CLI:** `validate` lists release files it did not read, `export` errors name
   the file, and a closed pipe (`snomed ecl … | head`) no longer panics.
-
 - **Loading and export:** reference set files whose summary carries an edition
   tag, such as `LanguageUKPC`, are recognized. They were skipped, so whole
   reference sets went missing.

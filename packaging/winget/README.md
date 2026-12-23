@@ -7,8 +7,7 @@ prebuilt Windows archives on the GitHub release
 ([spec/release-binaries](../../spec/release-binaries/index.md)), for x86-64 and
 ARM. The package identifier is `SnomedRust.Snomed`.
 
-**Not published yet:** the first release with Windows archives is the one after
-0.64.1. Until [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs)
+**Not published yet:** the first release with Windows archives is 0.65.0. Until [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs)
 accepts the package, `winget install` does not find it.
 
 ## Submit a release
