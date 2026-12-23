@@ -45,6 +45,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-
 
+      - name: Test the local CI helpers
+        run: bin/test-ci-local
+
       # The workspace only; `fuzz/` and `benches/` are separate packages
       # (spec/rust-fuzz.md, spec/rust-bench.md) and are checked in their
       # own jobs below, where their toolchains are already installed.

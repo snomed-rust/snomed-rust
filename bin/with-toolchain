@@ -1,0 +1,33 @@
+#!/bin/sh
+# Run a command with one rustup toolchain, whatever else is on PATH.
+#
+# Usage: bin/with-toolchain TOOLCHAIN COMMAND [ARG...]
+#        TOOLCHAIN is a rustup name such as 1.98 or nightly, or "active" for
+#        the one rust-toolchain.toml selects.
+#
+# `cargo +nightly` and RUSTUP_TOOLCHAIN only work when `cargo` is rustup's
+# proxy. With another Rust first on PATH (Homebrew's, or a caching shim) they
+# are an error or silently ignored. This puts the toolchain's own directory
+# first instead, and checks that it took effect.
+set -eu
+
+[ "$#" -ge 2 ] || { echo "usage: bin/with-toolchain TOOLCHAIN COMMAND [ARG...]" >&2; exit 2; }
+toolchain="$1"
+shift
+
+if [ "$toolchain" = "active" ]; then
+	active="$(rustup show active-toolchain)"
+	toolchain="${active%% *}"
+fi
+rustc="$(rustup which --toolchain "$toolchain" rustc)"
+PATH="$(dirname "$rustc"):$PATH"
+RUSTUP_TOOLCHAIN="$toolchain"
+export PATH RUSTUP_TOOLCHAIN
+
+wanted="$("$rustc" --version)"
+found="$(rustc --version)"
+if [ "$wanted" != "$found" ]; then
+	echo "with-toolchain: wanted '$wanted' but PATH gives '$found'" >&2
+	exit 1
+fi
+exec "$@"

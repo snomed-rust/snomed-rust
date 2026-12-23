@@ -77,9 +77,26 @@ fi
 
 STAMP_KEY="${MODE}|${HEAD_OID}|${REFS_KEY}|${TREE_SIG}"
 
+# What to compare with in `changed` mode: the remote's old commit, or for a new
+# branch the remote's main. A bare --changed would only look at uncommitted
+# files, not at the commits being pushed.
+CHANGED_BASE=""
+if [ "$MODE" = "changed" ]; then
+	for candidate in "$FIRST_REMOTE_OID" "refs/remotes/$REMOTE_NAME/main" refs/remotes/origin/main; do
+		if [ -n "$candidate" ] && git rev-parse -q --verify "$candidate^{commit}" >/dev/null 2>&1; then
+			CHANGED_BASE="$candidate"
+			break
+		fi
+	done
+	if [ -z "$CHANGED_BASE" ]; then
+		echo "pre-push: no known base to compare with; running the smoke checks" >&2
+		MODE_ARG="--smoke"
+	fi
+fi
+
 run_ci_local() {
-	if [ "$MODE" = "changed" ] && [ -n "$FIRST_REMOTE_OID" ]; then
-		"$ROOT/bin/ci-local" --changed "$FIRST_REMOTE_OID" "$@"
+	if [ -n "$CHANGED_BASE" ]; then
+		"$ROOT/bin/ci-local" --changed "$CHANGED_BASE" "$@"
 	else
 		"$ROOT/bin/ci-local" "$MODE_ARG" "$@"
 	fi

@@ -6,6 +6,12 @@
 # Override the floor: COVERAGE_FLOOR=90 bin/test-coverage
 set -eu
 cd "$(dirname "$0")/.."
-exec cargo llvm-cov --workspace --summary-only \
+# cargo-llvm-cov needs the llvm-tools of a rustup toolchain.
+if command -v rustup >/dev/null 2>&1; then
+  set -- bin/with-toolchain active cargo llvm-cov "$@"
+else
+  set -- cargo llvm-cov "$@"
+fi
+exec "$@" --workspace --summary-only \
   --ignore-filename-regex '(^|/)(tests|examples)/' \
-  --fail-under-lines "${COVERAGE_FLOOR:-95}" "$@"
+  --fail-under-lines "${COVERAGE_FLOOR:-95}"

@@ -4,7 +4,7 @@ This policy defines the local verification pipeline for `snomed-rust` so routine
 
 ## Goals and invariants
 
-1. **Zero relaxation of normative gates.** Compiler warnings remain errors (`-D warnings`), `[profile.release]` retains `overflow-checks = true`, `.config/nextest.toml` keeps `retries = 0` across every profile (`default`, `ci`, and `smoke`), and `bin/check-docs`, `bin/check-trademarks`, and `bin/check-production-coverage` remain unmodified in strictness.
+1. **Zero relaxation of normative gates.** Compiler warnings remain errors (`-D warnings`), `[profile.release]` retains `overflow-checks = true`, `.config/nextest.toml` keeps `retries = 0` across every profile (`default`, `ci`, and `smoke`), and `bin/check-docs`, `bin/check-trademarks`, and `bin/check-production-coverage` remain unmodified in strictness. If `bin/ci-changes` fails, `bin/ci-local --changed` MUST fail too, never report that nothing changed.
 2. **Cheap-first, fail-fast execution.** Documentation, trademark, and helper self-tests run before any Cargo invocation, and `bin/ci-local` stops at the first failure unless `--keep-going` is passed.
 3. **Zero Cargo invocations for docs-only and site-only edits.** When `bin/ci-changes` classifies every modified path as documentation or website content (`rust=false`), `bin/ci-local --changed` runs zero `cargo` commands (including `cargo metadata`).
 4. **Clean-room runner isolation by default.** Inherited `RUSTC_WRAPPER` and `CARGO_TARGET_*_RUNNER` variables (such as `kache test-runner`) are sanitized unless `CI_KEEP_CACHE=1` is set, preventing per-process test runner overhead under `cargo-nextest`.
@@ -13,8 +13,9 @@ This policy defines the local verification pipeline for `snomed-rust` so routine
 ## Components
 
 - [`.config/nextest.toml`](../../../.config/nextest.toml): adds `[profile.smoke]` with `fail-fast = true`, `retries = 0`, `slow-timeout = { period = "60s", terminate-after = 10 }`, `status-level = "fail"`, and `final-status-level = "fail"`.
-- [`bin/ci-changes`](../../../bin/ci-changes): POSIX `sh` classifier (`--stdin`, `--base REF`, or working tree plus untracked files; `--format=env|human`) using `cargo metadata --no-deps --format-version=1` when workspace crates are touched to compute the transitive reverse-dependent closure across the workspace crates, alongside `benches/`, `fuzz/`, `docs`, `site`, `scripts`, and `ci`.
+- [`bin/ci-changes`](../../../bin/ci-changes): POSIX `sh` classifier (`--stdin`, `--base REF`, or working tree plus untracked files; `--format=env|human`) using `cargo metadata --no-deps --format-version=1` when workspace crates are touched to compute the transitive reverse-dependent closure across the workspace crates, alongside `benches/` and `fuzz/` (also set when a crate they build on is in the closure), `docs`, `site`, `scripts`, and `ci`.
 - [`bin/ci-local`](../../../bin/ci-local): POSIX `sh` runner supporting `--smoke` (default), `--changed [BASE]`, `--fast`, `--full`, `--list`, `--keep-going`, `CARGO_NEXTEST=0`, and `CI_KEEP_CACHE=1`.
+- [`bin/with-toolchain`](../../../bin/with-toolchain): runs a command with one rustup toolchain even when another Rust is first on `PATH`, and fails if the version does not match. The MSRV, fuzz and coverage steps go through it.
 - [`bin/test-ci-local`](../../../bin/test-ci-local): POSIX `sh` test suite covering `bin/ci-changes` fan-out (leaf crates, mid-tier crates, `snomed-core`, docs, and site), `bin/ci-local --list`, docs-only zero-Cargo skipping, clean-room runner sanitization, and isolated four-mirror `.githooks/pre-push` stamp deduplication.
 - [`.githooks/pre-push`](../../../.githooks/pre-push) and [`bin/install-hooks`](../../../bin/install-hooks): hook installation (`core.hooksPath .githooks`) and stamp deduplication controlled by `CI_PRE_PUSH_MODE=smoke|changed|fast|full|off`, `CI_PRE_PUSH_NO_CACHE=1`, and `CI_PRE_PUSH_DRY_RUN=1`.
 - [`Makefile`](../../../Makefile): `.PHONY` targets `smoke`, `test-changed`, `ci-fast`, `test-ci-local`, and `install-hooks`.
@@ -43,7 +44,7 @@ Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heav
 | Check | `--smoke` | `--changed` | `--fast` | `--full` | GitHub Actions CI |
 | --- | --- | --- | --- | --- | --- |
 | `bin/check-docs` and `bin/check-trademarks` | Yes | When docs/site/scripts/CI/Rust touched | Yes | Yes | `docs`, `trademarks` jobs |
-| `bin/test-ci-local` | Yes | When scripts or CI touched | Yes | Yes | Local helper suite |
+| `bin/test-ci-local` | Yes | When scripts or CI touched | Yes | Yes | `test` job |
 | `cargo fmt --all -- --check` | Yes | When `rust=true` | Yes | Yes | `test` job |
 | `cargo clippy --all-targets -- -D warnings` | Workspace | Closure (`-p ...` or `--workspace`) | Closure / workspace | Closure / workspace | `test` job |
 | Unit tests (`--lib`) | `nextest --profile smoke` | Closure (`nextest --profile smoke`) | Covered by `--profile ci` | Covered by `--profile ci` | `test` job (`cargo test --all`) |

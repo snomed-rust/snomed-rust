@@ -140,6 +140,15 @@ def read_workspace_members_from_toml(repo_root):
     return re.findall(r'"([^"]+)"', m.group(1))
 
 
+def path_dependencies(repo_root, package):
+    """Directories of the workspace crates a standalone package builds on."""
+    manifest = os.path.join(repo_root, package, "Cargo.toml")
+    if not os.path.isfile(manifest):
+        return set()
+    with open(manifest, encoding="utf-8") as f:
+        return set(re.findall(r'path\s*=\s*"\.\./([^"]+)"', f.read()))
+
+
 def load_cargo_metadata(repo_root):
     env = os.environ.copy()
     for k in (
@@ -245,7 +254,7 @@ for p in paths:
     if p.startswith(".github/"):
         ci = True
         continue
-    if p == "Makefile" or p.startswith("bin/") or p.startswith(".githooks/"):
+    if p == "Makefile" or p.startswith(("bin/", ".githooks/", "packaging/")):
         scripts = True
         continue
     if p.endswith(".md") or p in doc_exact or p.startswith(doc_prefixes):
@@ -296,6 +305,11 @@ if rust and (all_crates or dirty_dirs):
             crates_arg = " ".join(f"-p {c}" for c in closure)
     if not closure:
         rust = False
+    # benches/ and fuzz/ are outside the workspace, so Cargo's metadata does
+    # not show that a crate change can break them.
+    closure_dirs = {members[name] for name in closure}
+    benches = benches or bool(closure_dirs & path_dependencies(root, "benches"))
+    fuzz = fuzz or bool(closure_dirs & path_dependencies(root, "fuzz"))
 
 b = lambda v: "true" if v else "false"
 crate_names = " ".join(closure)
