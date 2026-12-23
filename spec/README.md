@@ -92,7 +92,7 @@ binding on this workspace in the same way):
 | [llms-json-and-llms-txt/](llms-json-and-llms-txt/index.md) | AI guidance helper files at the repo root — `llms.json` and `llms.txt`, a curated map of the project's most important content, each under 40 KB | `llms.json`, `llms.txt`, `snomed-rust.github.io/static/` |
 | [node-current-version/](node-current-version/index.md) | The GitHub Pages site's Node.js version: current major (26), enforced at both CI and install time | `snomed-rust.github.io/.github/workflows/deploy.yml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc` |
 | [monorepo-github-pages/](monorepo-github-pages/index.md) | The GitHub Pages site publishes via `git subtree` to a read-only sibling repo (`snomed-rust/snomed-rust.github.io`), never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
-| [tests/optimizations/](tests/optimizations/index.md) | Local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and 4-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
+| [tests/optimizations/](tests/optimizations/index.md) | Local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and multi-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
 
 `spec/10` is six files because it outgrew the 40 KB per-document budget
 three times — first splitting the unimplemented-construct list out of

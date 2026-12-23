@@ -215,7 +215,7 @@ deliberately, for now.** This project's stated policy is to move to
 OIDC-based CI publishing (crates.io's Trusted Publishing) once it is
 production-ready everywhere the project publishes: currently that reaches
 GitHub Actions and GitLab.com, but not self-hosted GitLab and not
-Codeberg/Forgejo, which this project's own git remotes span. The
+Codefloe/Forgejo, which this project's own git remotes span. The
 criterion, and why it waits rather than adopting per-host, is
 [`spec/trusted-publishing/`](spec/trusted-publishing/index.md). "Manual"
 is about the absence of CI automation, not who or what is in the driver's

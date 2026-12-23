@@ -130,7 +130,7 @@ assert_contains "list-keep-cache" "$LIST_KEEP_CACHE" "cache=kept"
 # commit signing, hooks, or templates.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
-# 9. Isolated temp repo tests: docs-only zero-Cargo skip + 4-mirror pre-push stamp deduplication
+# 9. Isolated temp repo tests: docs-only zero-Cargo skip + multi-mirror pre-push stamp deduplication
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/test-ci-local.XXXXXX")"
 cleanup() {
 	rm -rf "$TMP_BASE"
@@ -203,7 +203,7 @@ assert_contains "clean-room unsets RUSTC_WRAPPER" "$(cat "$TMP_BASE/env-clean.lo
 assert_contains "clean-room unsets RUNNER" "$(cat "$TMP_BASE/env-clean.log")" "RUNNER=unset"
 assert_contains "clean-room unsets KACHE_*" "$(cat "$TMP_BASE/env-clean.log")" "KACHE=unset"
 
-# 9b. 4-mirror .githooks/pre-push stamp deduplication test
+# 9b. multi-mirror .githooks/pre-push stamp deduplication test
 for i in 1 2 3 4; do
 	git init -q --bare -b main "$TMP_BASE/mirror${i}.git"
 done
@@ -241,7 +241,7 @@ chmod +x "$WORK_REPO/bin/ci-local"
 )
 
 CALL_COUNT="$(wc -l <"$CALL_LOG" | tr -d ' ')"
-assert_eq "4-mirror push invokes ci-local once" "$CALL_COUNT" "1"
+assert_eq "multi-mirror push invokes ci-local once" "$CALL_COUNT" "1"
 
 HEAD_SHA="$(git -C "$WORK_REPO" rev-parse HEAD)"
 for i in 1 2 3 4; do

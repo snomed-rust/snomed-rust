@@ -105,7 +105,7 @@ of an external specification, and bind the same way:
 | [llms-json-and-llms-txt/](spec/llms-json-and-llms-txt/index.md) | AI guidance helper files — `llms.json`/`llms.txt`, a curated map of the project's most important content | `llms.json`, `llms.txt`, `snomed-rust.github.io/static/` |
 | [node-current-version/](spec/node-current-version/index.md) | the GitHub Pages site's Node.js version: current major (26), enforced at CI and install time | `snomed-rust.github.io/.github/workflows/deploy.yml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc` |
 | [monorepo-github-pages/](spec/monorepo-github-pages/index.md) | the GitHub Pages site publishes via `git subtree` to a read-only sibling repo, never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
-| [tests/optimizations/](spec/tests/optimizations/index.md) | local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and 4-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
+| [tests/optimizations/](spec/tests/optimizations/index.md) | local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and multi-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
 
 `snomed` (the facade) and `snomed-cli` (the terminal binary) both sit on
 top of every crate above rather than implementing a spec of their own —

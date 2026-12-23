@@ -25,7 +25,7 @@ them, are outside this repository.
 
 | Use | Algorithm and software | At risk | Other end | Owner |
 |---|---|---|---|---|
-| `git push` and fetch over SSH | OpenSSH 10.6, key exchange | Key exchange, now | Four forges | Maintainer, forges |
+| `git push` and fetch over SSH | OpenSSH 10.6, key exchange | Key exchange, now | Three forges | Maintainer, forges |
 | `cargo publish` and registry download | TLS from the system libcurl that `cargo` links | **Key exchange, now**: carries the crates.io token | crates.io | Maintainer |
 | `gh` and the GitHub website | TLS | **Key exchange, now**: carries a GitHub token | GitHub | GitHub |
 | The documentation site | TLS served by GitHub Pages | Key exchange, now (public pages) | Browsers | GitHub |
