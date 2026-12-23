@@ -126,7 +126,7 @@ Verhoeff check digit — so it is the fastest way to confirm the install worked.
 To install a specific version, or to reinstall over an existing copy:
 
 ```sh
-cargo install snomed-cli --version 0.65.0 --force
+cargo install snomed-cli --version 0.65.1 --force
 ```
 
 ## Build from source
@@ -232,7 +232,7 @@ winget upgrade snomed        # for the binary, if winget installed it
 ```
 
 `cargo update` alone stays within the minor version in your `Cargo.toml`: it
-moves 0.65.0 to 0.65.1, but not to 0.66.0.
+moves 0.65.1 to 0.65.2, but not to 0.66.0.
 
 All ten crates share one version number and are released together, so keep
 them in step: mixing, say, `snomed-store 0.14.0` with `snomed-ecl 0.13.0` is

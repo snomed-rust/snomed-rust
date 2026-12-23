@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.65.1] — 2026-12-23
+
 ### Changed
 
 - The library crates and the command line no longer index or slice in a way
