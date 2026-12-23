@@ -13,8 +13,8 @@ What each one computes is in the spec of the crate it calls.
    others on standard error.
 3. A command with no data to answer from MUST fail, never print an empty
    answer. No release file for the view: `load`. No concepts: `lookup`,
-   `ecl` and `validate`. No OWL axiom rows: `classify` and `nnf`. No
-   exportable file: directory `export`. `lookup` also fails for a concept that
+   `ecl` and `validate`. No OWL axiom that can be parsed: `classify` and
+   `nnf`. No exportable file: directory `export`. `lookup` also fails for a concept that
    is not in the release. A query that matches nothing in a loaded release is
    an answer.
 4. `validate` MUST list, in its report, each file that is named as a release

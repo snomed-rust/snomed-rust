@@ -446,7 +446,8 @@ fn writing_never_overwrites_and_reports_the_path() {
     // Another release beside the first is refused before anything is written.
     let mut later = options(62, 5);
     later.effective_time = EffectiveTime::new_unchecked(20270101);
-    match generate(&later).unwrap().write_snapshot(tmp.path()) {
+    let later_release = generate(&later).unwrap();
+    match later_release.write_snapshot(tmp.path()) {
         Err(FakeError::Io { path, source }) => {
             assert_eq!(path, concept_file);
             assert_eq!(source.kind(), io::ErrorKind::AlreadyExists);
@@ -455,6 +456,16 @@ fn writing_never_overwrites_and_reports_the_path() {
     }
     let files = fs::read_dir(concept_file.parent().unwrap()).unwrap();
     assert_eq!(files.count(), 4);
+
+    // So is one that holds only a reference set file, but not other files.
+    let refsets = tmp.path().join("refsets");
+    let member_file = refsets.join("Snapshot/Refset/der2_Refset_SimpleSnapshot_INT_20250801.txt");
+    fs::create_dir_all(member_file.parent().unwrap()).unwrap();
+    fs::write(member_file.with_file_name("notes.txt"), "").unwrap();
+    release.write_snapshot(&refsets).unwrap();
+    fs::remove_dir_all(refsets.join("Snapshot/Terminology")).unwrap();
+    let refused = later_release.write_snapshot(&refsets);
+    assert!(matches!(refused, Err(FakeError::Io { .. })), "{refused:?}");
 
     // A directory that cannot be created is an error too.
     let blocker = tmp.path().join("file");

@@ -12,6 +12,9 @@ if command -v rustup >/dev/null 2>&1; then
 else
   set -- cargo llvm-cov "$@"
 fi
+# Objects left by earlier builds, such as those of a renamed crate, would be
+# counted as uncovered.
+"$@" clean
 exec "$@" --workspace --summary-only \
   --ignore-filename-regex '(^|/)(tests|examples)/' \
   --fail-under-lines "${COVERAGE_FLOOR:-95}"

@@ -75,7 +75,7 @@ summary of loaded and skipped files go to standard error; add `2>/dev/null`
 to hide them.
 
 A command with nothing to answer from fails: no release files, no concepts, no
-OWL axioms, or an unknown concept for `lookup`. A query that matches nothing
+readable OWL axiom, or an unknown concept for `lookup`. A query that matches nothing
 in a loaded release succeeds with `0 match(es)`. The exit status is 0 on
 success and 1 on any error. The rules are in `spec/16-cli.md`.
 

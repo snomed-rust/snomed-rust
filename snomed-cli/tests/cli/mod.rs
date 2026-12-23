@@ -1201,6 +1201,17 @@ fn commands_fail_a_directory_with_nothing_to_answer_from() {
     write_synthetic_release(tmp.path());
     let (status, out, _) = run_binary(&["ecl", dir, "< 64572001"]);
     assert_eq!((status, out.as_str()), (0, "0 match(es)\n"));
+
+    // Axiom rows that all fail to parse leave nothing to answer from either.
+    write_owl_axioms(tmp.path(), &["SubClassOf(", "NotAnAxiom(:404684003)"]);
+    for command in ["classify", "nnf"] {
+        let (status, out, err) = run_binary(&[command, dir]);
+        assert_eq!((status, out.as_str()), (1, ""), "{command}");
+        assert!(
+            err.contains("error: none of the 2 OWL axiom(s) could be parsed; the first, on "),
+            "{command}: {err}"
+        );
+    }
 }
 
 #[test]

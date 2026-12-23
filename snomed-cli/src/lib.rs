@@ -878,7 +878,7 @@ fn cmd_classify(
 /// `load`/`validate`. Shared by `classify` and `nnf`, the two subcommands
 /// that both start from "every OWL axiom in this release".
 ///
-/// No axiom rows at all is an error: there is nothing to reason about
+/// No readable axiom at all is an error: there is nothing to reason about
 /// (spec/16 rule 3).
 fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Result<Vec<Axiom>, Box<dyn Error>> {
     let mut axioms = Vec::new();
@@ -895,8 +895,15 @@ fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Result<Vec<Axiom>
             Err(e) => parse_failures.push((member.core.referenced_component_id, e.to_string())),
         }
     }
-    if axioms.is_empty() && parse_failures.is_empty() {
-        return Err("no OWL axioms loaded: nothing to classify".into());
+    if axioms.is_empty() {
+        return Err(match parse_failures.first() {
+            Some((id, why)) => format!(
+                "none of the {} OWL axiom(s) could be parsed; the first, on {id}: {why}",
+                parse_failures.len()
+            ),
+            None => "no OWL axioms loaded: nothing to classify".to_string(),
+        }
+        .into());
     }
     let _ = writeln!(
         out,

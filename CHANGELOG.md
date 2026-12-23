@@ -36,7 +36,7 @@ because its dev-dependency on it must already be on crates.io), not independentl
   `normalForm` and `normalFormTerse` of such a concept. Two drugs that differ
   only in strength used to get the same expression.
 - **Breaking:** `snomed` commands with nothing to answer from now exit 1: no
-  release files, no concepts, no OWL axioms, or an unknown concept for
+  release files, no concepts, no readable OWL axiom, or an unknown concept for
   `lookup`. They used to print an empty answer and exit 0.
 - **Breaking:** `EclError::UnexpectedKeyword` has the new field `expected`, and
   its message says what fits at that position instead of always "AND, OR,
