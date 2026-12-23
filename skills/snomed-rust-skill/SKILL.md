@@ -28,7 +28,9 @@ independent work. Maintaining the repo itself is the sibling `snomed-rust-mainta
 
 ```sh
 cargo add snomed                 # or pick layers: snomed-core, snomed-rf2, snomed-store, ...
-cargo install snomed-cli
+brew install snomed-rust/tap/snomed   # the binary on macOS, Linux
+winget install snomed                 # the binary on Windows, once Microsoft accepts the package
+cargo install snomed-cli              # the binary on any system with Rust
 ```
 
 ## The CLI (verified `snomed --help`; `cargo install snomed-cli` installs `snomed`)

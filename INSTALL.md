@@ -66,11 +66,37 @@ API documentation for every crate is on [docs.rs](https://docs.rs/snomed).
 
 ## Install the command-line tool
 
-With Homebrew (this installs a prebuilt binary; no Rust needed):
+| System | Command | Needs Rust |
+|---|---|---|
+| macOS, Linux | `brew install snomed-rust/tap/snomed` | no |
+| Windows | `winget install snomed` | no |
+| any | `cargo install snomed-cli` | yes |
+
+### macOS and Linux: Homebrew
 
 ```sh
 brew install snomed-rust/tap/snomed
 ```
+
+This installs a prebuilt binary, for ARM or x86-64, from the project's own
+[tap](https://github.com/snomed-rust/homebrew-tap).
+
+### Windows: winget
+
+```powershell
+winget install snomed
+```
+
+This installs a prebuilt binary, for x86-64 or ARM. Open a new terminal
+afterwards, so that it finds `snomed`. The package's full identifier is
+`SnomedRust.Snomed`, for scripts and for when winget finds more than one match:
+`winget install --id SnomedRust.Snomed --exact`.
+
+**Not available yet:** the package is waiting for acceptance into
+[Microsoft's repository](https://github.com/microsoft/winget-pkgs). Until then
+winget does not find it; use the Windows archive below or `cargo`.
+
+### Archives and Debian packages
 
 Or download an archive for macOS, Linux, or Windows from the
 [releases page](https://github.com/snomed-rust/snomed-rust/releases), check it
@@ -79,14 +105,16 @@ against `SHA256SUMS`, and put `snomed` on your `PATH`.
 On Debian or Ubuntu, you can build a `.deb` from a checkout and install it
 with `apt`; see [`packaging/debian/`](packaging/debian/README.md).
 
-From crates.io:
+### Any system: cargo
 
 ```sh
 cargo install snomed-cli
 ```
 
 This builds and places a `snomed` binary (from the `snomed-cli` crate) in `~/.cargo/bin`, which
-`rustup` already puts on your `PATH`. Verify it:
+`rustup` already puts on your `PATH`.
+
+### Check the installation
 
 ```sh
 snomed sctid 22298006
@@ -200,6 +228,7 @@ cargo run --example tutorial -p snomed
 cargo add snomed@0.65        # for a project: name the new minor version
 cargo install snomed-cli     # for the binary, if cargo installed it
 brew upgrade snomed          # for the binary, if Homebrew installed it
+winget upgrade snomed        # for the binary, if winget installed it
 ```
 
 `cargo update` alone stays within the minor version in your `Cargo.toml`: it
@@ -213,11 +242,13 @@ bump — before 1.0, a minor bump may include breaking API changes.
 ## Uninstall
 
 ```sh
-cargo uninstall snomed-cli   # the binary
+cargo uninstall snomed-cli   # the binary, if cargo installed it
+brew uninstall snomed        # the binary, if Homebrew installed it
+winget uninstall snomed      # the binary, if winget installed it
 cargo remove snomed          # the library, from a project
 ```
 
-Nothing is written outside `~/.cargo`; there is no configuration file, no
+Nothing is written outside the installer's own directories; there is no configuration file, no
 cache directory, and no daemon.
 
 ## If something goes wrong

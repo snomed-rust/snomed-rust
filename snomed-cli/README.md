@@ -23,9 +23,15 @@ All of it works from the terminal, without writing Rust.
 ## Install / run
 
 ```sh
-cargo install snomed-cli          # installs the `snomed` binary
+brew install snomed-rust/tap/snomed   # macOS, Linux: prebuilt binary
+winget install snomed                 # Windows: prebuilt binary
+cargo install snomed-cli              # any system with Rust
 snomed --help
 ```
+
+If winget does not find it, Microsoft has not accepted the package yet:
+download the Windows archive from the
+[releases page](https://github.com/snomed-rust/snomed-rust/releases) instead.
 
 From the workspace root, during development:
 

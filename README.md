@@ -162,7 +162,15 @@ let entailed = report
     .is_subsumed_by(SctId::parse("404684003")?, constants::ROOT_CONCEPT);
 ```
 
-Or from the terminal with the `snomed` binary (`cargo install snomed-cli`).
+Or from the terminal with the `snomed` binary:
+
+```sh
+brew install snomed-rust/tap/snomed   # macOS, Linux
+winget install snomed                 # Windows, once Microsoft accepts the package
+cargo install snomed-cli              # any system with Rust
+```
+
+[INSTALL.md](INSTALL.md#install-the-command-line-tool) has the details.
 No release yet? Generate a fictional one first (spec/15):
 
 ```sh
