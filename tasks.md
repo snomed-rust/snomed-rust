@@ -94,21 +94,6 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
-### Release 0.64.1: audit fixes (2026-12-23)
-
-- [x] ECL depth limit covers the evaluated tree, across parentheses (spec/10
-      rule 19); `evaluate` split per operator to use less stack.
-- [x] Identical nested expressions share one fresh name in classification
-      (spec/13 rule 2), with a `classify_shared_value` benchmark.
-- [x] Normal-form group inheritance walks the hierarchy without recursion
-      (spec/14 rule 3).
-- [x] Release 0.64.1: CI green on `0d16a9e`; signed tag `v0.64.1`; ten crates
-      on crates.io (with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
-      before); four archives on the GitHub release, after requeues for lack of a
-      macOS ARM runner. Codeberg still returns repository-not-found.
-- [x] Homebrew formula in `packaging/homebrew/` at 0.64.1
-- [x] Copy the formula to `snomed-rust/homebrew-tap`
-
 ### Audit findings (from 2026-12-23)
 
 From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
@@ -142,12 +127,6 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       secret-scanning push protection and immutable releases
 - [x] A19: licenses, fuzz seeds, and documentation corrected; rules that could
       drift again are tested in `snomed/tests/workflows`
-
-### Release 0.65.0 (2026-12-23)
-
-- [x] CI green on `9f1800f`, macOS and Windows included; signed tag `v0.65.0`;
-      ten crates on crates.io (publish-age override as before); six attested
-      archives on the GitHub release; Homebrew formula and tap at 0.65.0
 
 ### winget package (2026-12-23)
 

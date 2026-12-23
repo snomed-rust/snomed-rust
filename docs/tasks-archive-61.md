@@ -96,3 +96,23 @@ links adjusted).
       other eight needed `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
       (maintainer-approved) to get past the 2-day `global-min-publish-age`.
 
+### Release 0.64.1: audit fixes (2026-12-23)
+
+- [x] ECL depth limit covers the evaluated tree, across parentheses (spec/10
+      rule 19); `evaluate` split per operator to use less stack.
+- [x] Identical nested expressions share one fresh name in classification
+      (spec/13 rule 2), with a `classify_shared_value` benchmark.
+- [x] Normal-form group inheritance walks the hierarchy without recursion
+      (spec/14 rule 3).
+- [x] Release 0.64.1: CI green on `0d16a9e`; signed tag `v0.64.1`; ten crates
+      on crates.io (with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
+      before); four archives on the GitHub release, after requeues for lack of a
+      macOS ARM runner. Codeberg still returns repository-not-found.
+- [x] Homebrew formula in `packaging/homebrew/` at 0.64.1
+- [x] Copy the formula to `snomed-rust/homebrew-tap`
+
+### Release 0.65.0 (2026-12-23)
+
+- [x] CI green on `9f1800f`, macOS and Windows included; signed tag `v0.65.0`;
+      ten crates on crates.io (publish-age override as before); six attested
+      archives on the GitHub release; Homebrew formula and tap at 0.65.0
