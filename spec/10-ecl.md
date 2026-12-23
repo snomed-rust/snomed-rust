@@ -668,7 +668,10 @@ still governs it: nothing on that list may be silently accepted.
 19. Parsing MUST reject `subExpressionConstraint`/`subRefinement`/
     `subAttributeSet` nesting beyond 100 levels with
     `EclError::MaxNestingDepthExceeded`, never recurse until the call
-    stack overflows — a real crash the `ecl_parse` fuzz target found.
+    stack overflows. The limit covers the tree, which evaluation recurses
+    over: each dotted or `{{ }}` chain link puts its operands one level
+    deeper, and closing a parenthesis does not give that back. A hand-built
+    tree has no limit; its caller MUST bound it.
 20. `!!>` and `!!<` MUST evaluate their operand exactly once, then return
     respectively the members with no transitive ancestor or no transitive
     descendant inside that evaluated set. They MUST walk

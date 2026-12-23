@@ -150,7 +150,7 @@ impl fmt::Display for EclError {
             EclError::MaxNestingDepthExceeded { pos } => {
                 write!(
                     f,
-                    "expression nesting too deep at position {pos} (limit: 100 levels of `(`/refinement/attribute-set nesting)"
+                    "expression nesting too deep at position {pos} (limit: 100 levels, counting each `(`, refinement, attribute set, and `.` or `{{ }}` chain link)"
                 )
             }
             EclError::InvalidCardinality { pos, min, max } => {

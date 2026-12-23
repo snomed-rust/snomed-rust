@@ -14,6 +14,20 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Security
+
+- **ECL:** a query of a few KB could overflow the stack and abort the process,
+  because parentheses reset the depth of dotted and `{{ }}` chains. Such a
+  query is now `EclError::MaxNestingDepthExceeded`. The 100-level limit counts
+  every chain link, across parentheses (spec/10 rule 19). Evaluation also uses
+  much less stack per level.
+- **Classification:** time and memory were quadratic in the number of concepts
+  stating the same attribute value. Identical nested expressions now share one
+  internal name (spec/13 rule 2). Results are unchanged.
+- **Necessary normal form:** an IS-A chain thousands of levels deep could
+  overflow the stack. Group inheritance no longer uses the call stack for depth
+  (spec/14 rule 3).
+
 ### Packaging
 
 - Release tags publish prebuilt `snomed` binaries on GitHub (macOS and static

@@ -4,6 +4,7 @@
 mod official_examples;
 
 use snomed::core::MemberId;
+use snomed::ecl::{evaluate, parse};
 use snomed::prelude::*;
 use snomed::rf2::refset::RefsetMemberCore;
 
@@ -302,4 +303,45 @@ fn id_filter_reference_sets_match_explicit_disjunctions() {
     assert!(parse_ecl("* {{ C moduleId = (404684003 |finding| @) }}").is_err());
     assert!(parse_ecl("* {{ C moduleId = (true) }}").is_err());
     assert!(parse_ecl("^ 404684003 {{ M correlationId = (404684003 64572001) }}").is_err());
+}
+
+/// The deepest queries `parse` accepts must evaluate on a spawned thread's
+/// default 2 MiB stack, in a debug build too (spec/10 rule 19).
+#[test]
+fn the_deepest_accepted_queries_evaluate_on_a_default_thread_stack() {
+    // Each step wraps `@`, the query so far.
+    let steps = [
+        "(@)",
+        "(@ . *)",
+        "(@ . * . * . * . * . * . * . * . * . *)",
+        "(@ {{ C active = true }})",
+        "(@ {{ D active = true }} {{ + HISTORY }})",
+        "(* {{ + HISTORY @ }})",
+        "(* {{ C moduleId = @ }})",
+        "(!!> ^ @)",
+        "(< ^ @ : * = *)",
+        "(< ^ (@ AND *) : * = *)",
+        "(!!> ^R (@ MINUS *) {{ C active = true }} : * = *)",
+        "(* : * = @)",
+        "(* : (* = @))",
+        "(* : { (* = @) })",
+        "(* . @)",
+        "(@ AND *)",
+    ];
+    for step in steps {
+        let mut deepest = None;
+        let mut query = "(*)".to_string();
+        while let Ok(parsed) = parse(&query) {
+            deepest = Some(parsed);
+            query = step.replace('@', &query);
+        }
+        let expr = deepest.unwrap_or_else(|| panic!("`{step}` never parsed"));
+        assert!(query.len() < 10_000, "`{step}` stops at the limit");
+        std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || evaluate(&expr, &small_store()).len())
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

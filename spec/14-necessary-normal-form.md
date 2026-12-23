@@ -261,7 +261,9 @@ normalization) and classify each:
    groups plus the groups of every member's strict proximal parents,
    giving every member the same groups deterministically (spec/09
    rules 5-6). Because every parent followed is strictly more general and
-   strict subsumption is acyclic, recursion terminates cleanly.
+   strict subsumption is acyclic, the walk terminates cleanly. It MUST NOT
+   use the call stack for hierarchy depth: a long IS-A chain is valid input
+   and must not overflow it (spec/13 rule 1).
 4. Every stated-axiom shape this module recognizes but can't turn into a
    `(type, value)` attribute pair MUST be reported via
    `SkippedConstruct`, never silently dropped — spec/13's "skip and

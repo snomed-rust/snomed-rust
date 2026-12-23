@@ -237,6 +237,23 @@ three points: they establish that the growth is superlinear, not the exact
 curve. Normal form generation costs about the same as classification because
 it runs classification first and then a second pass over the result.
 
+The table predates 0.64.1, which names each distinct nested expression once
+(spec/13 rule 2). On 23 December 2026 the same axiom sets ran through both
+versions on the same loaded machine, one run each, so only the ratios mean
+anything:
+
+| Concepts | `classify` before | after | Peak memory before | after |
+|---|---:|---:|---:|---:|
+| 2,000 | 0.17 s | 0.05 s | 36 MB | 22 MB |
+| 8,000 | 1.55 s | 0.46 s | 226 MB | 107 MB |
+| 32,000 | 11.75 s | 3.35 s | 1,054 MB | 517 MB |
+
+These are user CPU seconds, not wall-clock times. Growth is still superlinear,
+at about n^1.5. The gain is far larger when many concepts state the same
+attribute value: for 4,000 such concepts, `snomed classify` went from 3.09 s
+and 1.89 GB to 0.01 s and 20 MB. The `classify_shared_value` benchmark covers
+that shape.
+
 ## Repeated descendant queries
 
 On 15 December 2026 the [hierarchy benchmark](benches/benches/hierarchy.rs)

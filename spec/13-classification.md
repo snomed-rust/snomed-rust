@@ -117,8 +117,8 @@ names introduced during normalization are internal — never exposed in
 ## Rules (normative for `snomed-classify`)
 
 The completion rules CR1-CR5 above are steps of the algorithm, not
-requirements on this crate; these are the requirements. There is one so
-far, numbered from 1 like every other spec file's rules list.
+requirements on this crate; these are the requirements, numbered from 1
+like every other spec file's rules list.
 
 1. `classify`/`necessary_normal_form` MUST NOT panic on any value of
    `snomed_owl::Axiom`. `Axiom` is public, so callers can build shapes
@@ -129,6 +129,13 @@ far, numbered from 1 like every other spec file's rules list.
    `SkippedConstruct::EmptyRoleChain`. This mirrors `spec/04-sctid.md`
    rule 5: a type whose invariants the constructor doesn't enforce must
    not be able to crash a consumer.
+2. Normalization MUST give identical nested expressions one shared fresh
+   name: one per `(attribute, filler)` existential, and one per set of
+   intersection conjuncts, ignoring order and repeats. With one name per
+   occurrence, each of `N` concepts stating the same attribute value is
+   subsumed by all `N` equivalent copies, so `S(X)` holds `N²` facts.
+   Sharing changes no entailment, because both names have the same
+   definition.
 
 ## Scope
 

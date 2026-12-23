@@ -9,7 +9,7 @@
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
-use snomed_benches::synthetic_axioms;
+use snomed_benches::{shared_value_axioms, synthetic_axioms};
 use snomed_classify::{classify, necessary_normal_form};
 
 fn bench_classify(c: &mut Criterion) {
@@ -41,5 +41,31 @@ fn bench_classify(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_classify);
+/// Many concepts stating one attribute value, the shape that is quadratic
+/// if normalization names each occurrence separately (spec/13 rule 2).
+fn bench_shared_value(c: &mut Criterion) {
+    let mut group = c.benchmark_group("classify_shared_value");
+    group.sample_size(10);
+    for concepts in [2_000u64, 8_000] {
+        let axioms = shared_value_axioms(concepts);
+        group.throughput(Throughput::Elements(axioms.len() as u64));
+        group.bench_with_input(
+            BenchmarkId::new("classify", concepts),
+            &axioms,
+            |b, axioms| {
+                b.iter(|| {
+                    black_box(
+                        classify(black_box(axioms))
+                            .classification
+                            .concepts()
+                            .count(),
+                    )
+                })
+            },
+        );
+    }
+    group.finish();
+}
+
+criterion_group!(benches, bench_classify, bench_shared_value);
 criterion_main!(benches);

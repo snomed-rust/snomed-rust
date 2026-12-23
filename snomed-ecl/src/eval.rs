@@ -26,59 +26,19 @@ use crate::ast::{
 ///
 /// Per spec/10 rule 2, a focus concept id absent from `store` never panics
 /// — it matches nothing, with or without a hierarchy operator.
+///
+/// Evaluation recurses over `expr`. [`crate::parse`] limits how deep that
+/// can go; a caller that builds an [`ExpressionConstraint`] by hand must
+/// keep it to a similar depth (spec/10 rule 19).
 pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<SctId> {
+    // One function per operator: this one recurses, and in a debug build a
+    // shared frame would hold the locals of every arm at every level.
     match expr {
         ExpressionConstraint::Simple(s) => evaluate_simple(s, store),
-        // `^ refsets` (spec/10 rule 16): the union of the referenced
-        // components of every refset the target names. A literal id is
-        // used as a key, never resolved as a concept — see
-        // [`RefsetOperand`] for why that distinction is observable.
-        ExpressionConstraint::MemberOf { refsets } => match refsets {
-            RefsetOperand::Id { id, .. } => store.refset_members(*id).collect(),
-            // `refset_ids()` is every refset with active content, which
-            // is what "any reference set in the substrate" means — and
-            // avoids a membership lookup per concept in the store.
-            RefsetOperand::Wildcard => {
-                let mut out = HashSet::new();
-                for refset_id in store.refset_ids() {
-                    out.extend(store.refset_members(refset_id));
-                }
-                out
-            }
-            RefsetOperand::Expression(inner) => {
-                let mut out = HashSet::new();
-                // Evaluated once, not once per member (spec/10 rule 0).
-                for refset_id in evaluate(inner, store) {
-                    out.extend(store.refset_members(refset_id));
-                }
-                out
-            }
-        },
-        // `^R concepts` (spec/10 rule 17) — the exact inverse of
-        // `MemberOf`, over the concept-only reverse index the operator is
-        // defined against.
-        ExpressionConstraint::RefsetContaining { concepts } => match concepts {
-            RefsetOperand::Id { id, .. } => store.refsets_containing(*id).collect(),
-            // "at least one of the given concepts" with `*` for the
-            // concepts: every refset that has any concept member. Read
-            // off the forward index rather than unioning the reverse one
-            // over every concept in the store.
-            RefsetOperand::Wildcard => store
-                .refset_ids()
-                .filter(|&refset_id| {
-                    store
-                        .refset_members(refset_id)
-                        .any(|c| c.component_type() == Some(ComponentType::Concept))
-                })
-                .collect(),
-            RefsetOperand::Expression(inner) => {
-                let mut out = HashSet::new();
-                for concept_id in evaluate(inner, store) {
-                    out.extend(store.refsets_containing(concept_id));
-                }
-                out
-            }
-        },
+        ExpressionConstraint::MemberOf { refsets } => evaluate_member_of(refsets, store),
+        ExpressionConstraint::RefsetContaining { concepts } => {
+            evaluate_refset_containing(concepts, store)
+        }
         // `constraintOperator inner` where `inner` isn't a plain focus
         // concept: the operator applies to each member of the result set
         // and the results union (spec/10 rule 16). Transitive operators
@@ -89,123 +49,29 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
         ExpressionConstraint::Operated { op, inner } => {
             apply_operator(*op, evaluate(inner, store), store)
         }
-        // ECL 2.2 top/bottom operators filter an already-evaluated set,
-        // rather than expanding each member like a hierarchy operator.
-        // Evaluate `inner` once (spec/10 rule 0), then stop each BFS on the
-        // first reachable concept in `set` instead of materializing the full
-        // ancestor/descendant closure for every element (rules 4 and 20).
         ExpressionConstraint::Top(inner) => {
-            let set = evaluate(inner, store);
-            set.iter()
-                .copied()
-                .filter(|&id| !has_reachable_in(id, &set, |n| store.parents(n)))
-                .collect()
+            members_reaching_no_other(evaluate(inner, store), |n| store.parents(n))
         }
         ExpressionConstraint::Bottom(inner) => {
-            let set = evaluate(inner, store);
-            set.iter()
-                .copied()
-                .filter(|&id| !has_reachable_in(id, &set, |n| store.children(n)))
-                .collect()
+            members_reaching_no_other(evaluate(inner, store), |n| store.children(n))
         }
         ExpressionConstraint::History { inner, supplement } => {
             evaluate_history(inner, supplement, store)
         }
-        ExpressionConstraint::And(items) => {
-            let mut sets = items.iter().map(|e| evaluate(e, store));
-            let Some(mut acc) = sets.next() else {
-                return HashSet::new();
-            };
-            for s in sets {
-                acc = acc.intersection(&s).copied().collect();
-            }
-            acc
-        }
-        ExpressionConstraint::Or(items) => {
-            let mut acc = HashSet::new();
-            for e in items {
-                acc.extend(evaluate(e, store));
-            }
-            acc
-        }
-        ExpressionConstraint::Minus(left, right) => {
-            let l = evaluate(left, store);
-            let r = evaluate(right, store);
-            l.difference(&r).copied().collect()
-        }
+        ExpressionConstraint::And(items) => evaluate_and(items, store),
+        ExpressionConstraint::Or(items) => evaluate_or(items, store),
+        ExpressionConstraint::Minus(left, right) => evaluate_minus(left, right, store),
         ExpressionConstraint::Refined { focus, refinement } => {
-            // Prepared once, before the per-concept loop — see
-            // `PreparedRefinement` for why that is load-bearing.
-            let prepared = prepare_refinement(refinement, store);
-            evaluate(focus, store)
-                .into_iter()
-                .filter(|&c| evaluate_refinement(&prepared, c, store, None))
-                .collect()
+            evaluate_refined(focus, refinement, store)
         }
-        // `focus . attribute` (spec/10 rule 15) — the only form whose
-        // result isn't a subset of its input: it hands back the
-        // *destinations* of the matching relationships. Defined as sugar
-        // for `* : R attribute = focus`, and implemented from the same
-        // rows the reverse-flag refinement reads, so the two can't drift.
-        // Both operand sets are evaluated once, not per relationship
-        // (spec/10 rule 0).
         ExpressionConstraint::Dotted { focus, attribute } => {
-            let sources = evaluate(focus, store);
-            let types = evaluate(attribute, store);
-            let mut out = HashSet::new();
-            for source in &sources {
-                for r in store.relationships_of(*source) {
-                    if r.active
-                        && r.is_inferred()
-                        && types.contains(&r.type_id)
-                        && store.concept(r.destination_id).is_some()
-                    {
-                        out.insert(r.destination_id);
-                    }
-                }
-            }
-            out
+            evaluate_dotted(focus, attribute, store)
         }
         ExpressionConstraint::ConceptFilter { inner, filters } => {
-            // Same reason as the refinement and description-filter arms:
-            // `moduleId`/`definitionStatusId` take expressions, and those
-            // don't depend on the concept being tested (spec/10 rule 0).
-            let prepared: Vec<PreparedConceptFilter> = filters
-                .iter()
-                .map(|f| prepare_concept_filter(f, store))
-                .collect();
-            evaluate(inner, store)
-                .into_iter()
-                .filter(|&c| {
-                    store.concept(c).is_some_and(|concept| {
-                        filters
-                            .iter()
-                            .zip(&prepared)
-                            .all(|(f, p)| concept_filter_matches(f, p, concept))
-                    })
-                })
-                .collect()
+            evaluate_concept_filter(inner, filters, store)
         }
-        // A description filter keeps a concept when **one** of its
-        // descriptions satisfies every filter in the block — not when the
-        // filters are satisfied piecemeal across different descriptions
-        // (spec/10).
         ExpressionConstraint::DescriptionFilter { inner, filters } => {
-            // The search terms are the same for every description, so
-            // tokenizing and lowercasing them once here — rather than per
-            // description, per concept — is the difference between work
-            // proportional to the query and work proportional to the
-            // release. Measured in `benches/benches/ecl.rs`.
-            let prepared: Vec<PreparedDescriptionFilter> =
-                filters.iter().map(|f| prepare_filter(f, store)).collect();
-            evaluate(inner, store)
-                .into_iter()
-                .filter(|&c| {
-                    store
-                        .descriptions_of(c)
-                        .any(|d| description_matches(filters, &prepared, d, store))
-                })
-                .collect()
+            evaluate_description_filter(inner, filters, store)
         }
         // `^ refsets {{ M ... }}` (spec/10 rule 18).
         ExpressionConstraint::MemberFilter { refsets, filters } => {
@@ -217,6 +83,187 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
             evaluate_refset_containing_filter(concepts, filters, store)
         }
     }
+}
+
+/// `^ refsets` (spec/10 rule 16): the union of the referenced components of
+/// every refset the target names. A literal id is used as a key, never
+/// resolved as a concept — see [`RefsetOperand`] for why that distinction
+/// is observable.
+fn evaluate_member_of(refsets: &RefsetOperand, store: &SnapshotStore) -> HashSet<SctId> {
+    match refsets {
+        RefsetOperand::Id { id, .. } => store.refset_members(*id).collect(),
+        // `refset_ids()` is every refset with active content, which is what
+        // "any reference set in the substrate" means — and avoids a
+        // membership lookup per concept in the store.
+        RefsetOperand::Wildcard => store
+            .refset_ids()
+            .flat_map(|refset_id| store.refset_members(refset_id))
+            .collect(),
+        // Evaluated once, not once per member (spec/10 rule 0).
+        RefsetOperand::Expression(inner) => evaluate(inner, store)
+            .into_iter()
+            .flat_map(|refset_id| store.refset_members(refset_id))
+            .collect(),
+    }
+}
+
+/// `^R concepts` (spec/10 rule 17) — the exact inverse of `MemberOf`, over
+/// the concept-only reverse index the operator is defined against.
+fn evaluate_refset_containing(concepts: &RefsetOperand, store: &SnapshotStore) -> HashSet<SctId> {
+    match concepts {
+        RefsetOperand::Id { id, .. } => store.refsets_containing(*id).collect(),
+        // "at least one of the given concepts" with `*` for the concepts:
+        // every refset that has any concept member. Read off the forward
+        // index rather than unioning the reverse one over every concept in
+        // the store.
+        RefsetOperand::Wildcard => store
+            .refset_ids()
+            .filter(|&refset_id| {
+                store
+                    .refset_members(refset_id)
+                    .any(|c| c.component_type() == Some(ComponentType::Concept))
+            })
+            .collect(),
+        RefsetOperand::Expression(inner) => evaluate(inner, store)
+            .into_iter()
+            .flat_map(|concept_id| store.refsets_containing(concept_id))
+            .collect(),
+    }
+}
+
+/// The ECL 2.2 top/bottom operators filter an already-evaluated set, rather
+/// than expanding each member like a hierarchy operator. The operand is
+/// evaluated once (spec/10 rule 0), then each BFS stops on the first
+/// reachable concept in `set` instead of materializing the full
+/// ancestor/descendant closure for every element (rules 4 and 20).
+fn members_reaching_no_other<'a>(
+    set: HashSet<SctId>,
+    neighbors: impl Fn(SctId) -> &'a [SctId],
+) -> HashSet<SctId> {
+    set.iter()
+        .copied()
+        .filter(|&id| !has_reachable_in(id, &set, &neighbors))
+        .collect()
+}
+
+fn evaluate_and(items: &[ExpressionConstraint], store: &SnapshotStore) -> HashSet<SctId> {
+    let mut sets = items.iter().map(|e| evaluate(e, store));
+    let Some(mut acc) = sets.next() else {
+        return HashSet::new();
+    };
+    for s in sets {
+        acc = acc.intersection(&s).copied().collect();
+    }
+    acc
+}
+
+fn evaluate_or(items: &[ExpressionConstraint], store: &SnapshotStore) -> HashSet<SctId> {
+    let mut acc = HashSet::new();
+    for e in items {
+        acc.extend(evaluate(e, store));
+    }
+    acc
+}
+
+fn evaluate_minus(
+    left: &ExpressionConstraint,
+    right: &ExpressionConstraint,
+    store: &SnapshotStore,
+) -> HashSet<SctId> {
+    let l = evaluate(left, store);
+    let r = evaluate(right, store);
+    l.difference(&r).copied().collect()
+}
+
+fn evaluate_refined(
+    focus: &ExpressionConstraint,
+    refinement: &RefinementConstraint,
+    store: &SnapshotStore,
+) -> HashSet<SctId> {
+    // Prepared once, before the per-concept loop — see
+    // `PreparedRefinement` for why that is load-bearing.
+    let prepared = prepare_refinement(refinement, store);
+    evaluate(focus, store)
+        .into_iter()
+        .filter(|&c| evaluate_refinement(&prepared, c, store, None))
+        .collect()
+}
+
+/// `focus . attribute` (spec/10 rule 15) — the only form whose result isn't
+/// a subset of its input: it hands back the *destinations* of the matching
+/// relationships. Defined as sugar for `* : R attribute = focus`, and
+/// implemented from the same rows the reverse-flag refinement reads, so the
+/// two can't drift. Both operand sets are evaluated once, not per
+/// relationship (spec/10 rule 0).
+fn evaluate_dotted(
+    focus: &ExpressionConstraint,
+    attribute: &ExpressionConstraint,
+    store: &SnapshotStore,
+) -> HashSet<SctId> {
+    let sources = evaluate(focus, store);
+    let types = evaluate(attribute, store);
+    let mut out = HashSet::new();
+    for source in &sources {
+        for r in store.relationships_of(*source) {
+            if r.active
+                && r.is_inferred()
+                && types.contains(&r.type_id)
+                && store.concept(r.destination_id).is_some()
+            {
+                out.insert(r.destination_id);
+            }
+        }
+    }
+    out
+}
+
+fn evaluate_concept_filter(
+    inner: &ExpressionConstraint,
+    filters: &[ConceptFilterKind],
+    store: &SnapshotStore,
+) -> HashSet<SctId> {
+    // Same reason as the refinement and description-filter functions:
+    // `moduleId`/`definitionStatusId` take expressions, and those don't
+    // depend on the concept being tested (spec/10 rule 0).
+    let prepared: Vec<PreparedConceptFilter> = filters
+        .iter()
+        .map(|f| prepare_concept_filter(f, store))
+        .collect();
+    evaluate(inner, store)
+        .into_iter()
+        .filter(|&c| {
+            store.concept(c).is_some_and(|concept| {
+                filters
+                    .iter()
+                    .zip(&prepared)
+                    .all(|(f, p)| concept_filter_matches(f, p, concept))
+            })
+        })
+        .collect()
+}
+
+/// A description filter keeps a concept when **one** of its descriptions
+/// satisfies every filter in the block — not when the filters are satisfied
+/// piecemeal across different descriptions (spec/10).
+fn evaluate_description_filter(
+    inner: &ExpressionConstraint,
+    filters: &[DescriptionFilterKind],
+    store: &SnapshotStore,
+) -> HashSet<SctId> {
+    // The search terms are the same for every description, so tokenizing
+    // and lowercasing them once here — rather than per description, per
+    // concept — is the difference between work proportional to the query and
+    // work proportional to the release. Measured in `benches/benches/ecl.rs`.
+    let prepared: Vec<PreparedDescriptionFilter> =
+        filters.iter().map(|f| prepare_filter(f, store)).collect();
+    evaluate(inner, store)
+        .into_iter()
+        .filter(|&c| {
+            store
+                .descriptions_of(c)
+                .any(|d| description_matches(filters, &prepared, d, store))
+        })
+        .collect()
 }
 
 /// Returns `true` if any concept strictly reachable from `start` via
