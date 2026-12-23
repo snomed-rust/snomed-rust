@@ -31,4 +31,5 @@ macOS and Windows.
    up to 0.64.1 have none.
 8. The winget manifests MUST be written by `packaging/winget/write-manifests`
    from the release's `SHA256SUMS`, and it MUST fail when a Windows archive has
-   no checksum there.
+   no checksum there. Before they are submitted, `.github/workflows/winget.yml`
+   MUST validate and install them on Windows, on x86-64 and ARM.

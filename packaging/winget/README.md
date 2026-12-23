@@ -13,25 +13,24 @@ package, `winget install` does not find it.
 
 ## Submit a release
 
-Pushing the tag runs the release binaries workflow. When it has finished:
+Pushing the tag runs the release binaries workflow. When it has finished, test
+the package on Windows; the workflow validates the manifests, installs from
+them, and runs `snomed`:
+
+```sh
+gh workflow run winget.yml -f tag=vX.Y.Z
+```
+
+Write the same manifests locally:
 
 ```sh
 gh release download vX.Y.Z --pattern SHA256SUMS --dir target/winget
 packaging/winget/write-manifests X.Y.Z target/winget/SHA256SUMS target/winget
 ```
 
-The script prints the directory it wrote. On Windows, check the manifests and
-try the package (installing from a local manifest first needs
-`winget settings --enable LocalManifestFiles` as administrator):
-
-```powershell
-winget validate --manifest <directory>
-winget install --manifest <directory>
-snomed sctid 138875005
-```
-
-Then copy `target/winget/manifests/` into a fork of `microsoft/winget-pkgs` and
-open a pull request there, one version per pull request, titled
+The script prints the directory it wrote. Copy `target/winget/manifests/` into
+a fork of `microsoft/winget-pkgs` and open a pull request there, one version per
+pull request, titled
 `New package: SnomedRust.Snomed version X.Y.Z` the first time and
 `Update: SnomedRust.Snomed to X.Y.Z` after that. The first one needs Microsoft's
 Contributor License Agreement, which the maintainer signs. Microsoft tests the
