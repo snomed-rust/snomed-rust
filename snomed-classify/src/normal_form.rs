@@ -190,14 +190,9 @@ fn record_form(
     }
 }
 
-fn dedup_unordered<T: PartialEq + Copy>(items: &mut Vec<T>) {
-    let mut unique = Vec::with_capacity(items.len());
-    for item in items.drain(..) {
-        if !unique.contains(&item) {
-            unique.push(item);
-        }
-    }
-    *items = unique;
+fn dedup_unordered<T: std::hash::Hash + Eq + Copy>(items: &mut Vec<T>) {
+    let mut seen = HashSet::with_capacity(items.len());
+    items.retain(|&item| seen.insert(item));
 }
 
 /// `p` survives as a proximal parent of `c` when `p` is strictly more

@@ -133,17 +133,28 @@ fn evaluate_refset_containing(concepts: &RefsetOperand, store: &SnapshotStore) -
 
 /// The ECL 2.2 top/bottom operators filter an already-evaluated set, rather
 /// than expanding each member like a hierarchy operator. The operand is
-/// evaluated once (spec/10 rule 0), then each BFS stops on the first
-/// reachable concept in `set` instead of materializing the full
-/// ancestor/descendant closure for every element (rules 4 and 20).
+/// evaluated once (spec/10 rule 0). One walk from the whole set collects the
+/// edges it follows, reversed; a member reached along those from another
+/// member is one that reaches it. So the cost is linear in the part of the
+/// hierarchy walked, however large the set is (rule 20).
 fn members_reaching_no_other<'a>(
-    set: HashSet<SctId>,
+    mut set: HashSet<SctId>,
     neighbors: impl Fn(SctId) -> &'a [SctId],
 ) -> HashSet<SctId> {
-    set.iter()
-        .copied()
-        .filter(|&id| !has_reachable_in(id, &set, &neighbors))
-        .collect()
+    let mut reversed: HashMap<SctId, Vec<SctId>> = HashMap::new();
+    let mut seen = set.clone();
+    let mut pending: Vec<SctId> = set.iter().copied().collect();
+    while let Some(node) = pending.pop() {
+        for &next in neighbors(node) {
+            reversed.entry(next).or_default().push(node);
+            if seen.insert(next) {
+                pending.push(next);
+            }
+        }
+    }
+    let reaching = multi_closure(&set, |n| reversed.get(&n).map_or(&[][..], Vec::as_slice));
+    set.retain(|id| !reaching.contains(id));
+    set
 }
 
 fn evaluate_and(items: &[ExpressionConstraint], store: &SnapshotStore) -> HashSet<SctId> {
@@ -264,28 +275,6 @@ fn evaluate_description_filter(
                 .any(|d| description_matches(filters, &prepared, d, store))
         })
         .collect()
-}
-
-/// Returns `true` if any concept strictly reachable from `start` via
-/// `neighbors` is present in `set`, stopping as soon as one is found.
-fn has_reachable_in<'a>(
-    start: SctId,
-    set: &HashSet<SctId>,
-    neighbors: impl Fn(SctId) -> &'a [SctId],
-) -> bool {
-    let mut seen = HashSet::from([start]);
-    let mut stack = vec![start];
-    while let Some(node) = stack.pop() {
-        for &next in neighbors(node) {
-            if seen.insert(next) {
-                if set.contains(&next) {
-                    return true;
-                }
-                stack.push(next);
-            }
-        }
-    }
-    false
 }
 
 /// Expands a result set through the selected historical association
@@ -2339,6 +2328,52 @@ mod tests {
 
     fn eval(input: &str, store: &SnapshotStore) -> HashSet<SctId> {
         evaluate(&parse(input).unwrap(), store)
+    }
+
+    /// spec/10 rule 20, against its definition, on small random graphs with
+    /// cycles, repeated edges, and parents that have no concept row.
+    #[test]
+    fn top_and_bottom_match_their_definition_on_random_graphs() {
+        let id = |i: u64| {
+            SctId::compose(
+                2000_u64.checked_add(i).unwrap(),
+                ComponentType::Concept,
+                None,
+            )
+            .unwrap()
+        };
+        let mut state = 1_u64;
+        let mut below = |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.checked_rem(bound).unwrap()
+        };
+        for _ in 0..300 {
+            let size = below(8).saturating_add(2);
+            let mut b = SnapshotStore::builder();
+            b.add_concepts((0..size.saturating_sub(1)).map(|i| concept(id(i))));
+            for edge in 0..below(14) {
+                b.add_relationship(is_a(edge, id(below(size)), id(below(size))));
+            }
+            let store = b.build();
+            let set: HashSet<SctId> = (0..size).filter(|_| below(2) == 0).map(id).collect();
+            let expected = |reached: fn(&SnapshotStore, SctId) -> HashSet<SctId>| {
+                let keeps = |c: &SctId| {
+                    let found = reached(&store, *c);
+                    !set.iter().any(|other| other != c && found.contains(other))
+                };
+                set.iter().copied().filter(keeps).collect::<HashSet<_>>()
+            };
+            assert_eq!(
+                members_reaching_no_other(set.clone(), |c| store.parents(c)),
+                expected(SnapshotStore::ancestors)
+            );
+            assert_eq!(
+                members_reaching_no_other(set.clone(), |c| store.children(c)),
+                expected(SnapshotStore::descendants)
+            );
+        }
     }
 
     #[test]

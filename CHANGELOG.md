@@ -39,6 +39,9 @@ because its dev-dependency on it must already be on crates.io), not independentl
   files, on standard error, so standard output is the same on every run.
   `lookup` and `ecl` used to say nothing about skipped files.
 
+- **Speed:** three costs that grew with the square of the input are now linear:
+  classifying many definitions under one parent (16,000: 4.3 s to 0.09 s),
+  `!!>` and `!!<` over large sets (16,000: 27 s to 0.007 s), and removing repeated skipped constructs.
 - **Store:** member rows are kept without spare capacity. Peak memory for 3
   million simple refset members fell from 1,350 to 914 MB in a snapshot, and
   from 994 to 558 MB in a history.

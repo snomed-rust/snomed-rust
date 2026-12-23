@@ -678,7 +678,8 @@ still governs it: nothing on that list may be silently accepted.
 20. `!!>` and `!!<` MUST evaluate their operand exactly once, then return
     respectively the members with no transitive ancestor or no transitive
     descendant inside that evaluated set. They MUST walk
-    only `SnapshotStore::parents`/`children`, and MUST preserve isolated members (including a singleton).
+    only `SnapshotStore::parents`/`children`, each edge a bounded number of
+    times however large the set is, and MUST preserve isolated members (including a singleton).
 21. A history supplement MUST preserve its operand's evaluated set and add
     the sources returned by `SnapshotStore::association_sources` for every
     selected refset/target pair. `HISTORY-MIN` MUST select SAME AS;

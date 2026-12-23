@@ -9,10 +9,15 @@ use crate::types::{ConceptId, RoleId};
 /// Precomputed lookup indices over a [`NormalizedTBox`], so each worklist
 /// event only touches the rules it could possibly trigger.
 struct Indices {
-    /// NF1 rules, referenced by index from `by_conjunct`.
+    /// NF1 rules, referenced by index from `nf1_by_pair`.
     nf1_rules: Vec<(Vec<ConceptId>, ConceptId)>,
-    /// concept -> indices of NF1 rules where it's one of the conjuncts.
-    nf1_by_conjunct: HashMap<ConceptId, Vec<usize>>,
+    /// `A -> [B]` for NF1 rules with the one conjunct `A`.
+    nf1_by_only: HashMap<ConceptId, Vec<ConceptId>>,
+    /// conjunct -> partner -> indices of the NF1 rules with both, where the
+    /// partner is the rule's rarest other conjunct. Definitions under one
+    /// parent all have that parent as a conjunct, so looking them up by the
+    /// parent alone would try every definition on every concept below it.
+    nf1_by_pair: HashMap<ConceptId, HashMap<ConceptId, Vec<usize>>>,
     /// `A -> [(r, B)]` for NF2 rules `A ⊑ ∃r.B`.
     nf2_by_source: HashMap<ConceptId, Vec<(RoleId, ConceptId)>>,
     /// `(r, A) -> [B]` for NF3 rules `∃r.A ⊑ B`.
@@ -25,10 +30,25 @@ struct Indices {
 
 impl Indices {
     fn build(tbox: &NormalizedTBox) -> Self {
-        let mut nf1_by_conjunct: HashMap<ConceptId, Vec<usize>> = HashMap::new();
-        for (i, (conjuncts, _)) in tbox.nf1.iter().enumerate() {
-            for &c in conjuncts {
-                nf1_by_conjunct.entry(c).or_default().push(i);
+        let mut rules_with: HashMap<ConceptId, u64> = HashMap::new();
+        for &c in tbox.nf1.iter().flat_map(|(conjuncts, _)| conjuncts) {
+            let count = rules_with.entry(c).or_default();
+            *count = count.saturating_add(1);
+        }
+        let mut nf1_by_only: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
+        let mut nf1_by_pair: HashMap<ConceptId, HashMap<ConceptId, Vec<usize>>> = HashMap::new();
+        for (rule, (conjuncts, b)) in tbox.nf1.iter().enumerate() {
+            for (i, &c) in conjuncts.iter().enumerate() {
+                let others = conjuncts.iter().enumerate().filter(|&(j, _)| j != i);
+                match others.map(|(_, &other)| (rules_with[&other], other)).min() {
+                    Some((_, partner)) => nf1_by_pair
+                        .entry(c)
+                        .or_default()
+                        .entry(partner)
+                        .or_default()
+                        .push(rule),
+                    None => nf1_by_only.entry(c).or_default().push(*b),
+                }
             }
         }
         let mut nf2_by_source: HashMap<ConceptId, Vec<(RoleId, ConceptId)>> = HashMap::new();
@@ -52,7 +72,8 @@ impl Indices {
         }
         Indices {
             nf1_rules: tbox.nf1.clone(),
-            nf1_by_conjunct,
+            nf1_by_only,
+            nf1_by_pair,
             nf2_by_source,
             nf3_by_role_filler,
             role_hierarchy,
@@ -110,10 +131,21 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
         match event {
             Event::Subsumer(x, a) => {
                 // CR1
-                if let Some(rule_idxs) = indices.nf1_by_conjunct.get(&a) {
+                for &b in indices.nf1_by_only.get(&a).into_iter().flatten() {
+                    add_subsumer(&mut state, &mut queue, x, b);
+                }
+                if let Some(partners) = indices.nf1_by_pair.get(&a) {
                     let sx = &state.subsumers[&x];
-                    let newly_entailed: Vec<ConceptId> = rule_idxs
-                        .iter()
+                    // Whichever side is smaller drives the lookup.
+                    let candidates: Vec<&Vec<usize>> = if sx.len() < partners.len() {
+                        sx.iter().filter_map(|c| partners.get(c)).collect()
+                    } else {
+                        let present = partners.iter().filter(|(c, _)| sx.contains(c));
+                        present.map(|(_, rules)| rules).collect()
+                    };
+                    let newly_entailed: Vec<ConceptId> = candidates
+                        .into_iter()
+                        .flatten()
                         .filter_map(|&ri| {
                             let (conjuncts, b) = &indices.nf1_rules[ri];
                             conjuncts.iter().all(|c| sx.contains(c)).then_some(*b)
