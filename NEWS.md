@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.64.1**, released 2026-12-23 |
+| Version | **0.65.0**, released 2026-12-23 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -19,11 +19,13 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.64.1 is a security release, and every user should upgrade. A short ECL query
-could abort the process, a very deep hierarchy could do the same to normal form
-generation, and classification could use a disproportionate amount of memory
-when many concepts state the same attribute value. Results are unchanged. See
-the [changelog](CHANGELOG.md) for details.
+0.65.0 fixes the findings of an [audit](docs/audits/2026-12-22.md). Release
+files that were skipped or refused now load, and normal forms are correct for
+cyclic attributes and say when they are incomplete. `snomed` commands with
+nothing to answer from now fail instead of printing an empty answer. Prebuilt
+binaries now cover Windows. It has breaking API changes; see the
+[changelog](CHANGELOG.md). Users of 0.64.0 or earlier should upgrade in any
+case: 0.64.1 fixed three ways that input could exhaust the stack or memory.
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
 adoption:** a minor version bump may include breaking API changes. The
@@ -93,6 +95,7 @@ project is young and says so.
 | 2026-12-21 | 0.63.0 — `snomed-random` fictional releases, `snomed random`, clap-based CLI installed as `snomed` |
 | 2026-12-22 | 0.64.0 — `snomed-random` renamed `snomed-fake`, facade features, Homebrew formula |
 | 2026-12-23 | 0.64.1 — security release: bounded ECL depth, classification memory, and deep hierarchies |
+| 2026-12-23 | 0.65.0 — audit fixes: release loading, normal forms, command-line failures; Windows binaries |
 
 ## Following updates
 
@@ -178,7 +181,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.64.1, first published in August 2026, one
+- **Maturity.** Version 0.65.0, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.
