@@ -14,6 +14,76 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Added
+
+- `ReleaseFileName::refset_kind` and `RefsetKind` name the reference set type
+  a file holds (spec/08). `Rf2Record::HEADER_VARIANTS` lists other headers a
+  record type accepts.
+- `NecessaryNormalFormReport::incomplete` names the concepts whose form omits a
+  concrete value or an unmodeled attribute (spec/14 rule 8). `snomed nnf` marks
+  them.
+- Every crate carries its MIT and Apache license files. Release archives carry
+  every license text, the licenses of the external crates in the binary, and a
+  signed build provenance attestation (`spec/release-binaries`).
+- Prebuilt `snomed` binaries for Windows, on x86-64 and ARM, and a script that
+  writes their winget manifests (`packaging/winget/`).
+- `snomed_cli::run_with_notes` and `run_binary`; the command line's promises are
+  in `spec/16-cli.md`.
+
+### Changed
+
+- **Breaking:** `NecessaryNormalFormReport` has the new public field
+  `incomplete`, so code that builds one must set it.
+- **Breaking:** `$lookup` returns `FhirError::IncompleteNormalForm` for
+  `normalForm` and `normalFormTerse` of such a concept. Two drugs that differ
+  only in strength used to get the same expression.
+- **Breaking:** `snomed` commands with nothing to answer from now exit 1: no
+  release files, no concepts, no readable OWL axiom, or an unknown concept for
+  `lookup`. They used to print an empty answer and exit 0.
+- **Breaking:** `EclError::UnexpectedKeyword` has the new field `expected`, and
+  its message says what fits at that position instead of always "AND, OR,
+  MINUS, or R".
+- **Breaking:** `snomed fake` and `FakeRelease::write_view` refuse a directory
+  that already holds another release's files (spec/15 rule 7).
+- `snomed` prints elapsed time, and (except for `load`) the loaded and skipped
+  files, on standard error, so standard output is the same on every run.
+  `lookup` and `ecl` used to say nothing about skipped files.
+
+- **Speed:** three costs that grew with the square of the input are now linear:
+  classifying many definitions under one parent (16,000: 4.3 s to 0.09 s),
+  `!!>` and `!!<` over large sets (16,000: 27 s to 0.007 s), and removing repeated skipped constructs.
+- **Store:** member rows are kept without spare capacity. Peak memory for 3
+  million simple refset members fell from 1,350 to 914 MB in a snapshot, and
+  from 994 to 558 MB in a history.
+
+### Fixed
+
+- **Reader:** after a read failure, such as a lost network drive, `Rf2Reader`
+  returns one error and ends. A caller that skipped errors never finished.
+- **Reader:** integer columns no longer accept a leading `+`.
+- **ECL:** cardinality bounds with a leading zero (`[01..2]`) are rejected, and
+  long-form operators such as `descendantOf` are reported as not implemented.
+- **FHIR:** an empty `$expand` filter means no filter.
+- **Fake releases:** with few concepts and many versions, some relationships
+  differed from the normal form of the axioms (spec/15 rule 4).
+- **Necessary normal form:** attribute concepts get IS-A parents from
+  `SubObjectPropertyOf` and `SubDataPropertyOf`, as in the official
+  specification (spec/14 rule 9). They were missing.
+- **History:** a row given twice, for example by two packages that both carry
+  the International rows, is one version (spec/09 history rule 6).
+- **CLI:** `validate` lists release files it did not read, `export` errors name
+  the file, and a closed pipe (`snomed ecl … | head`) no longer panics.
+
+- **Loading and export:** reference set files whose summary carries an edition
+  tag, such as `LanguageUKPC`, are recognized. They were skipped, so whole
+  reference sets went missing.
+- **Loading and export:** the Identifier column order of older releases, and
+  `languageCode` for `languageDialectCode` in annotation files, are accepted.
+  Either one aborted the load.
+- **Necessary normal form:** attributes that form a cycle, such as two
+  structures that are each part of the other, no longer remove each other
+  through a property chain (spec/14 rule 6).
+
 ## [0.64.1] — 2026-12-23
 
 ### Security
@@ -540,158 +610,13 @@ existing.
 - No public API removed or changed signature; existing code compiles
   unmodified against this release.
 
-## [0.50.0] — 2026-09-11
-
-**New ECL capability, additive.** `{{ M ... }}`'s `memberFieldFilter`
-gains its thirty-fourth and final `MrcmAttributeRangeRefsetMember`
-column, `attributeRule` — `MrcmAttributeRangeRefsetMember`'s second
-and last column (after `rangeConstraint`), after both `^` and `^R`.
-Still the string-search shape, reusing `TermFilter`/`term_matches`
-verbatim; needed a genuinely new `MemberFilterKind` variant (no
-implemented column shares this RF2 field name) but no new row-set
-check, reusing the type's existing row set. Completes
-`MrcmAttributeRangeRefsetMember`'s column coverage — the sixth
-refset type outside the two map types (after
-`RefsetDescriptorRefsetMember`, `DescriptionTypeRefsetMember`,
-`MrcmDomainRefsetMember`, `MrcmAttributeDomainRefsetMember`, and
-`ModuleDependencyRefsetMember`) to reach it. A minor bump: new
-public API, no removals or signature changes to anything existing.
-
-### Added
-
-- `snomed-ecl`: `{{ M attributeRule = "116680003 = 404684003" }}`
-  restricts to `MrcmAttributeRange` member rows whose own
-  `attributeRule` column matches — the same
-  `match:`/`wild:`/`exact:` search-term grammar
-  `mapTarget`/`rangeConstraint` use (reusing `TermFilter`'s exact
-  shape and `term_matches`). Works after both `^` and `^R`, and
-  conjoins with `ruleStrengthId`/`contentTypeId`/`rangeConstraint`
-  and any other filter in the same block on the same
-  `MrcmAttributeRange` row — all five columns implemented so far on
-  that type live on the same row. Only `MrcmAttributeRangeRefsetMember`
-  rows carry an `attributeRule` column; every other row source never
-  matches. `memberFieldFilter`'s thirty-fourth column, and
-  `MrcmAttributeRangeRefsetMember`'s second and last. Needed a
-  genuinely new `MemberFilterKind` variant but no new row-set change,
-  reusing the already-present
-  `SnapshotStore::mrcm_attribute_range_member_rows`.
-
-### Changed
-
-- `spec/10` split a second time: the `{{ M ... }}` member filter
-  section outgrew `spec/10-ecl-filters.md`'s own 40 KB budget as
-  `memberFieldFilter` columns accumulated, so it moved to a new
-  `spec/10-ecl-member-filters.md` — the same reason
-  `spec/10-ecl-unimplemented.md` was split out of `10-ecl.md`
-  earlier. Five files now, still one normative whole; rule numbers
-  are unaffected, since they all live in `10-ecl.md`. No code change.
-
-## [0.49.0] — 2026-09-10
-
-**New ECL capability, additive.** `{{ M ... }}`'s `memberFieldFilter`
-gains its thirty-third column, `rangeConstraint` —
-`MrcmAttributeRangeRefsetMember`'s first column of its own (after
-`ruleStrengthId`/`contentTypeId` extended to that type), after both
-`^` and `^R`. Back on the string-search shape, reusing
-`TermFilter`/`term_matches` verbatim — the same grammar
-`mapTarget`/`domainConstraint`/`attributeCardinality` already have.
-Needed a genuinely new `MemberFilterKind` variant (no implemented
-column shares this RF2 field name) but no new row-set check, reusing
-the type's existing row set. A minor bump: new public API, no
-removals or signature changes to anything existing.
-
-### Added
-
-- `snomed-ecl`: `{{ M rangeConstraint = "<< 27113001" }}` restricts to
-  `MrcmAttributeRange` member rows whose own `rangeConstraint` column
-  matches — the same `match:`/`wild:`/`exact:` search-term grammar
-  `mapTarget`/`domainConstraint`/`attributeCardinality` use (reusing
-  `TermFilter`'s exact shape and `term_matches`). Works after both `^`
-  and `^R`, and conjoins with `ruleStrengthId`/`contentTypeId` and the
-  other shared-column kinds on the same `MrcmAttributeRange` row —
-  all four columns implemented so far on that type live on the same
-  row. Only `MrcmAttributeRangeRefsetMember` rows carry a
-  `rangeConstraint` column; every other row source never matches.
-  `memberFieldFilter`'s thirty-third column, and
-  `MrcmAttributeRangeRefsetMember`'s first column of its own. Needed a
-  genuinely new `MemberFilterKind` variant but no new row-set change,
-  reusing the already-present
-  `SnapshotStore::mrcm_attribute_range_member_rows`.
-
-## [0.48.0] — 2026-09-10
-
-**New ECL capability, additive.** `{{ M ... }}`'s `memberFieldFilter`'s
-`ruleStrengthId`/`contentTypeId` filters now also match
-`MrcmAttributeRangeRefsetMember`'s own pair of those columns, after
-both `^` and `^R`. A distinct row from `MrcmAttributeDomainRefsetMember`'s
-— sharing only the RF2 field *names*, not the row — so no new
-`MemberFilterKind` variant is needed: the existing
-`MemberFilterKind::RuleStrengthId`/`ContentTypeId` variants dispatch
-correctly once `MrcmAttributeRangeRefsetMember`'s own row is tested
-too. Needed a genuinely new row-set check
-(`SnapshotStore::mrcm_attribute_range_member_rows`, already present in
-the store) since it's that type's first filterable column — a twelfth
-refset type outside the two map types. A minor bump: new behavior on
-existing public API, no removals or signature changes.
-
-### Changed
-
-- `snomed-ecl`: `{{ M ruleStrengthId = 723561005 }}`/
-  `{{ M contentTypeId = 723596005 }}` now also restrict to
-  `MrcmAttributeRange` member rows whose own `ruleStrengthId`/
-  `contentTypeId` columns match — the same concept-reference grammar
-  already implemented for `MrcmAttributeDomainRefsetMember`'s pair
-  (reusing `ModuleFilter`'s exact shape and the existing
-  `MemberFilterKind` variants verbatim, no new variant added). Works
-  after both `^` and `^R`, and conjoins with the shared-column kinds
-  on the same `MrcmAttributeRange` row — both columns that type has
-  live on the same row. `MrcmAttributeRangeRefsetMember`'s first
-  filterable column, tested against a new
-  `SnapshotStore::mrcm_attribute_range_member_rows` row-set check
-  (already present in the store).
-
-## [0.47.0] — 2026-09-10
-
-**New ECL capability, additive.** `{{ M ... }}`'s `memberFieldFilter`
-gains its thirty-second and final `ModuleDependencyRefsetMember`
-column, `targetEffectiveTime` — `ModuleDependencyRefsetMember`'s
-second and last column (after `sourceEffectiveTime`), after both `^`
-and `^R`. Still the time shape, reusing `EffectiveTimeFilter`/
-`time_comparison_matches` verbatim; needed a genuinely new
-`MemberFilterKind` variant (no implemented column shares this RF2
-field name) but no new row-set check, reusing the type's existing row
-set. Completes `ModuleDependencyRefsetMember`'s column coverage — the
-fifth refset type outside the two map types (after
-`RefsetDescriptorRefsetMember`, `DescriptionTypeRefsetMember`,
-`MrcmDomainRefsetMember`, and `MrcmAttributeDomainRefsetMember`) to
-reach it. A minor bump: new public API, no removals or signature
-changes to anything existing.
-
-### Added
-
-- `snomed-ecl`: `{{ M targetEffectiveTime >= "20240101" }}` restricts
-  to `ModuleDependency` member rows whose own `targetEffectiveTime`
-  column satisfies the comparison — the same
-  `timeComparisonOperator`/`timeValue`/`timeValueSet` grammar
-  `{{ M effectiveTime }}`/`sourceEffectiveTime` use (reusing
-  `EffectiveTimeFilter`'s exact shape and `time_comparison_matches`).
-  Works after both `^` and `^R`, and conjoins with
-  `moduleId`/`effectiveTime`/`active`/`sourceEffectiveTime` and any
-  other filter in the same block on the same member row — both
-  `ModuleDependencyRefsetMember` columns implemented so far live on
-  the same row. Only `ModuleDependencyRefsetMember` rows carry a
-  `targetEffectiveTime` column; every other row source never matches.
-  `memberFieldFilter`'s thirty-second column, and
-  `ModuleDependencyRefsetMember`'s second and last. Needed a
-  genuinely new `MemberFilterKind` variant but no new `snomed-store`
-  change, reusing the already-present
-  `SnapshotStore::module_dependency_member_rows`.
-
-Entries for 0.46.0 and earlier live in
+Entries for 0.50.0 and earlier live in
+[`docs/changelog-archive-5.md`](docs/changelog-archive-5.md) (0.47.0–0.50.0),
 [`docs/changelog-archive-4.md`](docs/changelog-archive-4.md) (0.39.0–0.46.0),
-[`docs/changelog-archive-3.md`](docs/changelog-archive-3.md) (0.36.0–0.38.0)
-and [`docs/changelog-archive.md`](docs/changelog-archive.md) — moved there
-verbatim to keep this file inside the repository's 40 KB per-document
+[`docs/changelog-archive-3.md`](docs/changelog-archive-3.md) (0.36.0–0.38.0),
+[`docs/changelog-archive.md`](docs/changelog-archive.md) (0.11.1–0.35.0) and
+[`docs/changelog-archive-2.md`](docs/changelog-archive-2.md) (0.11.0 and
+earlier) — moved there verbatim to keep this file inside the repository's 40 KB per-document
 budget (rule 1 of `spec/docs-budget-and-links/index.md`).
 
 ## Trademarks

@@ -125,6 +125,10 @@ property is implemented, but *this call* didn't supply the
 caller to tell "retry with `nnf_report: Some(...)` and it'll work" from
 "this will never work, don't bother."
 
+**`IncompleteNormalForm`.** The report has the concept's form, but the form
+omits part of the definition (spec/14 rule 8), so it is refused rather than
+returned as if it were whole.
+
 **A concept missing from `nnf_report.forms` is not an error.**
 `necessary_normal_form`'s `forms` map has one entry per concept the
 classified axioms *named* — a concept genuinely outside that axiom set

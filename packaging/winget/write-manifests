@@ -1,0 +1,113 @@
+#!/bin/sh
+# Write the winget manifests of a release from its checksums
+# (spec/release-binaries rule 8). See README.md.
+#
+# Usage: packaging/winget/write-manifests VERSION SHA256SUMS OUTPUT_DIR
+#
+# SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+# Health Terminology Standards Development Organisation (IHTSDO). Use of the
+# trademarks does not constitute endorsement of this product by IHTSDO.
+set -eu
+
+usage='usage: packaging/winget/write-manifests VERSION SHA256SUMS OUTPUT_DIR'
+version=${1:?$usage}
+sums=${2:?$usage}
+out=${3:?$usage}
+
+id=SnomedRust.Snomed
+schema=1.28.0
+repo=https://github.com/snomed-rust/snomed-rust
+
+# The checksum of one archive, in the upper case winget-pkgs uses.
+sha256() {
+    sum=$(awk -v name="$1" '$2 == name || $2 == "*" name { print toupper($1) }' "$sums")
+    if [ "${#sum}" -ne 64 ]; then
+        echo "error: no single SHA-256 checksum for $1 in $sums" >&2
+        exit 1
+    fi
+    echo "$sum"
+}
+
+# Both checksums are read before anything is written.
+x64="snomed-$version-x86_64-pc-windows-msvc"
+arm64="snomed-$version-aarch64-pc-windows-msvc"
+x64_sum=$(sha256 "$x64.zip")
+arm64_sum=$(sha256 "$arm64.zip")
+
+dir="$out/manifests/s/SnomedRust/Snomed/$version"
+mkdir -p "$dir"
+
+cat >"$dir/$id.yaml" <<EOF
+# yaml-language-server: \$schema=https://aka.ms/winget-manifest.version.$schema.schema.json
+
+PackageIdentifier: $id
+PackageVersion: $version
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: $schema
+EOF
+
+cat >"$dir/$id.installer.yaml" <<EOF
+# yaml-language-server: \$schema=https://aka.ms/winget-manifest.installer.$schema.schema.json
+
+PackageIdentifier: $id
+PackageVersion: $version
+InstallerType: zip
+NestedInstallerType: portable
+Commands:
+- snomed
+Installers:
+- Architecture: x64
+  NestedInstallerFiles:
+  - RelativeFilePath: $x64/snomed.exe
+    PortableCommandAlias: snomed
+  InstallerUrl: $repo/releases/download/v$version/$x64.zip
+  InstallerSha256: $x64_sum
+- Architecture: arm64
+  NestedInstallerFiles:
+  - RelativeFilePath: $arm64/snomed.exe
+    PortableCommandAlias: snomed
+  InstallerUrl: $repo/releases/download/v$version/$arm64.zip
+  InstallerSha256: $arm64_sum
+ManifestType: installer
+ManifestVersion: $schema
+EOF
+
+cat >"$dir/$id.locale.en-US.yaml" <<EOF
+# yaml-language-server: \$schema=https://aka.ms/winget-manifest.defaultLocale.$schema.schema.json
+
+PackageIdentifier: $id
+PackageVersion: $version
+PackageLocale: en-US
+Publisher: snomed-rust
+PublisherUrl: https://github.com/snomed-rust
+PublisherSupportUrl: $repo/issues
+PackageName: snomed
+PackageUrl: $repo
+License: MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0
+LicenseUrl: $repo/blob/v$version/LICENSE.md
+ShortDescription: Command-line toolkit for SNOMED CT release files
+Description: |-
+  Validates identifiers, loads RF2 releases, evaluates the Expression
+  Constraint Language, classifies OWL axioms, and writes fictional releases.
+  Ships no SNOMED CT content.
+
+  SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+  Health Terminology Standards Development Organisation (IHTSDO). Use of the
+  trademarks does not constitute endorsement of this product by IHTSDO.
+Moniker: snomed
+Tags:
+- cli
+- ecl
+- healthcare
+- owl
+- rf2
+- rust
+- snomed-ct
+- terminology
+ReleaseNotesUrl: $repo/releases/tag/v$version
+ManifestType: defaultLocale
+ManifestVersion: $schema
+EOF
+
+echo "$dir"

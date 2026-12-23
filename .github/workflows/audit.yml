@@ -1,0 +1,37 @@
+name: Dependency audit
+
+# Known vulnerabilities (RustSec) in the few external crates: clap in the
+# command line, libfuzzer-sys in fuzz/, criterion in benches/. Lock files are
+# not committed, so this checks what a build would resolve to today.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  audit:
+    # The mirrors would only repeat the same answer.
+    if: github.server_url == 'https://github.com'
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.22.2 --locked
+
+      - name: Audit each package
+        run: |
+          set -eu
+          for dir in . fuzz benches; do
+            (cd "$dir" && cargo generate-lockfile && cargo audit)
+          done

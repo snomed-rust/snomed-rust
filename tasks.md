@@ -107,8 +107,50 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       before); four archives on the GitHub release, after requeues for lack of a
       macOS ARM runner. Codeberg still returns repository-not-found.
 - [x] Homebrew formula in `packaging/homebrew/` at 0.64.1
-- [ ] Copy the formula to `snomed-rust/homebrew-tap`
-- [ ] Work through [the 2026-12-22 audit](docs/audits/2026-12-22.md).
+- [x] Copy the formula to `snomed-rust/homebrew-tap`
+
+### Audit findings (from 2026-12-23)
+
+From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
+
+- [x] A1-A3: edition-tagged file names, the older Identifier column order and
+      the US annotation header load (spec/01, spec/07-identifier-file, spec/08)
+- [x] A12-A14: `ci-local --changed` fails when its classifier does; gates pick
+      their toolchain with `bin/with-toolchain`; `bin/test-ci-local` needs no
+      signing key and runs in CI
+- [x] Restore `docs/changelog-archive.md` (0.11.1-0.35.0), emptied by
+      `043e3c0`; `bin/check-docs` rejects empty documents
+- [x] A4 and A17: a chain never removes an attribute whose witness leads back
+      to its subject (spec/14 rule 6); `snomed-classify/tests/oracle` checks
+      classification and normal forms against a slow independent reasoner
+- [x] A5, A6: incomplete normal forms are marked and `$lookup` refuses them
+      (spec/14 rule 8, spec/11); the command line's promises (spec/16)
+- [x] A9, A10: member rows without spare capacity; repeated history rows are
+      one version (spec/09)
+- [x] A7: chained `{{ M }}` blocks filter the same rows (spec/10 rule 18), as
+      the code already did; now specified and tested
+- [x] A8: attribute concepts get IS-A parents from the attribute hierarchy
+      (spec/14 rule 9)
+- [x] A11: linear conjunction lookup, `!!>`/`!!<`, and duplicate removal
+- [x] A18: the smaller defects, each with a test or a sentence of
+      documentation
+- [x] A15: CI tests macOS and Windows as well as Linux; `INSTALL.md` claims no
+      more than that. Not run yet: neither job exists until this is pushed
+- [x] A16, in the repository: actions pinned by commit hash, a release only from
+      a commit that passed CI, build provenance, a weekly `cargo audit`
+- [ ] A16, on GitHub (maintainer): protect `main` and `v*` tags, turn on
+      secret-scanning push protection and immutable releases
+- [x] A19: licenses, fuzz seeds, and documentation corrected; rules that could
+      drift again are tested in `snomed/tests/workflows`
+
+### winget package (2026-12-23)
+
+- [x] Windows archives in the release workflow (spec/release-binaries rules 2
+      and 4); `packaging/winget/write-manifests` (rule 8). CI builds the
+      Windows archive on every push; the release jobs start with the next tag
+- [ ] After the next release: submit `SnomedRust.Snomed` to
+      `microsoft/winget-pkgs` (the maintainer signs Microsoft's CLA), then add
+      the command to `INSTALL.md`
 
 ### Release 0.64.0 (2026-12-22)
 

@@ -40,6 +40,30 @@ Versioning semantics are identical to components, keyed by the member UUID.
 | Component Annotation (String Value) | `scsRefset` | `languageDialectCode`, `typeId`, `value` — a free-text annotation on any SNOMED CT component (`referencedComponentId`). The non-deprecated successor to the old "Annotation Reference Set" pattern |
 | Member Annotation (String Value) | `sscsRefset` | `referencedMemberId` (UUID), `languageDialectCode`, `typeId`, `value` — a free-text annotation on a *member* of another refset, not a core component; `referencedComponentId` is the component that member itself refers to, `referencedMemberId` is that member's own UUID |
 
+The two annotation files MUST also be accepted with `languageCode` in place of
+`languageDialectCode`: a public copy of the US Edition of 2024-03-01 names the
+column that way. Only that one copy has been seen, so the name is accepted, not
+written.
+
+### Recognizing a refset file by name
+
+The pattern letters alone are ambiguous (`cRefset` is four types), so the
+summary decides (`ReleaseFileName::refset_kind`):
+
+- `Refset` is always Simple and `iisssccRefset` always Extended map.
+- Association and Attribute value match a `cRefset` summary that contains
+  `Association` or `AttributeValue`.
+- Every other type matches a summary that **starts with** its name:
+  `Language`, `MRCMModuleScope`, `SimpleMap`, `OWLExpression`,
+  `ModuleDependency`, `RefsetDescriptor`, `DescriptionType`, `MRCMDomain`,
+  `MRCMAttributeDomain`, `MRCMAttributeRange`, `OrderedComponent`,
+  `OrderedAssociation`, `ComponentAnnotationStringValue`,
+  `MemberAnnotationStringValue`. Editions append a tag, as the UK does in
+  `der2_cRefset_LanguageUKPCSnapshot-en_1000230_20251211.txt`.
+
+The header is still checked when the file is read (rule 2), so a name that
+matches by accident is an error, never misread rows.
+
 This closes out RF2's refset patterns this workspace tracks — no further
 gaps are currently known (ordered/annotation variants, previously listed
 here as not yet implemented, are the ones above).

@@ -20,11 +20,36 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
-  build:
+  # A tag can be pushed on any commit; only one that passed CI is released.
+  ci-passed:
     # Mirrors that also read this directory have no GitHub release to fill.
     if: github.server_url == 'https://github.com'
+    name: CI passed on the tagged commit
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Find a successful CI run
+        run: |
+          set -eu
+          commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
+          runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
+            --commit "$commit" --status success --json databaseId --jq length)"
+          if [ "$runs" -eq 0 ]; then
+            echo "::error::no successful CI run for $TAG ($commit)"
+            exit 1
+          fi
+
+  build:
+    needs: ci-passed
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     strategy:
       matrix:
         include:
@@ -32,36 +57,23 @@ jobs:
           - { target: x86_64-apple-darwin, runner: macos-15-intel }
           - { target: aarch64-unknown-linux-musl, runner: ubuntu-24.04-arm }
           - { target: x86_64-unknown-linux-musl, runner: ubuntu-24.04 }
+          - { target: aarch64-pc-windows-msvc, runner: windows-11-arm }
+          - { target: x86_64-pc-windows-msvc, runner: windows-2025 }
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
 
-      # rust-toolchain.toml picks the toolchain. No --locked: the repository
-      # does not commit Cargo.lock.
-      - name: Add the target
-        run: rustup target add "${{ matrix.target }}"
+      - name: Build, smoke test, and package
+        run: bin/release-archive "${{ matrix.target }}"
 
-      - name: Build
-        run: cargo build --release -p snomed-cli --target "${{ matrix.target }}"
-
-      - name: Smoke test and package
-        run: |
-          set -eu
-          version="${TAG#v}"
-          bin="target/${{ matrix.target }}/release/snomed"
-          test "$("$bin" --version)" = "snomed $version"
-          "$bin" fake "$RUNNER_TEMP/release" --concepts 200
-          "$bin" validate "$RUNNER_TEMP/release"
-          name="snomed-$version-${{ matrix.target }}"
-          mkdir -p "dist/$name"
-          cp "$bin" snomed-cli/README.md LICENSE.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
-          tar -C dist -czf "dist/$name.tar.gz" "$name"
-
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.target }}
-          path: dist/*.tar.gz
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
           if-no-files-found: error
 
   publish:
@@ -70,21 +82,31 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true
+
+      # Verify with: gh attestation verify FILE --repo snomed-rust/snomed-rust
+      - name: Attest where and how the archives were built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.zip
 
       # No --clobber: a published archive is never replaced.
       - name: Create the release and upload
         run: |
           set -eu
           cd dist
-          sha256sum -- *.tar.gz > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "${TAG#v}" --notes "See CHANGELOG.md."
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.tar.gz SHA256SUMS
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.tar.gz *.zip SHA256SUMS

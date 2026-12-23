@@ -57,7 +57,7 @@ snomed classify <RELEASE_DIR> [CONCEPT_ID] [--full]
 snomed nnf <RELEASE_DIR> [CONCEPT_ID] [--full]
 snomed fake <OUTPUT_DIR> [--seed N] [--concepts N] [--top-level N] [--attribute-types N]
               [--refsets N] [--attribute-percent P] [--defined-percent P]
-              [--first-item N] [--effective-time YYYYMMDD]
+              [--first-item N] [--effective-time YYYYMMDD] [--releases N]
 snomed help [SUBCOMMAND]
 ```
 
@@ -66,6 +66,18 @@ containing `Terminology/` and `Refset/`, or the top of a release with
 `Snapshot/`/`Full`/`Delta` subfolders — the loader walks recursively, so
 either works). `load`/`lookup`/`ecl` read the **Snapshot** view by default;
 `load --full` reads the **Full** view instead.
+
+### Output, errors and exit status
+
+Standard output carries only the answer, and the same command on the same
+input always prints the same bytes. Elapsed time and, except for `load`, the
+summary of loaded and skipped files go to standard error; add `2>/dev/null`
+to hide them.
+
+A command with nothing to answer from fails: no release files, no concepts, no
+readable OWL axiom, or an unknown concept for `lookup`. A query that matches nothing
+in a loaded release succeeds with `0 match(es)`. The exit status is 0 on
+success and 1 on any error. The rules are in `spec/16-cli.md`.
 
 ### `sctid`
 
@@ -85,13 +97,14 @@ No release directory needed — pure SCTID structural validation.
 
 ```sh
 $ snomed load ./SnomedCT_InternationalRF2_PRODUCTION_20250801T120000Z/Snapshot
-loaded <N> file(s), skipped <M> in <elapsed>
+loaded <N> file(s), skipped <M>
   skipped <path>: Readme.txt: not an RF2 release file name
   ...
 concepts: <count> (<active count> active)
 ```
 
-(Illustrative shape — actual counts depend on the release loaded; see
+(The skipped files are part of `load`'s answer; elapsed time goes to standard
+error.) (Illustrative shape — actual counts depend on the release loaded; see
 `snomed-store/examples/benchmark_synthetic_release.rs` and `plan.md`
 Phase 4 for real timing numbers at International-Edition scale.)
 
@@ -202,7 +215,6 @@ the directory-walking and release-view-filtering logic itself lives in
 
 ```sh
 $ snomed validate ./Snapshot
-loaded <N> file(s), skipped <M> in <elapsed>
 no issues found (<count> concepts checked)
 ```
 
@@ -210,7 +222,6 @@ Or, when it finds something:
 
 ```sh
 $ snomed validate ./Snapshot
-loaded 2 file(s), skipped 0 in 422.88µs
 1 issue(s) found:
   dangling relationship source references (1):
     2002021
@@ -218,8 +229,8 @@ loaded 2 file(s), skipped 0 in 422.88µs
 
 (Both blocks above are real output, verified against tiny hand-written
 Concept/Relationship files — one clean, one with a relationship whose
-`sourceId` doesn't resolve to a loaded concept; only the file count/elapsed
-time in the first block are illustrative.) Checks referential integrity
+`sourceId` doesn't resolve to a loaded concept; only the count in the first
+block is illustrative.) Checks referential integrity
 (every description's `conceptId`, every relationship's `sourceId`/
 `destinationId`, resolve to a loaded concept), IS-A acyclicity (no
 concept sits on a cycle in the active inferred `116680003 |is a|` graph —
@@ -229,7 +240,8 @@ rule 5, distinguishing unsatisfied dependencies from unverified ones when
 no authoritative version is declared via `--module-version
 <id>=<YYYYMMDD>`). Findings are grouped by category, each listing the ids
 of the offending components. Concrete-value relationships contribute a
-source reference. A release with missing concept rows still reports the
+source reference. Skipped files that are named as release files are listed as
+"not checked", which does not by itself make `validate` fail. A release with missing concept rows still reports the
 offending relationship and description ids. Refset `referencedComponentId` dangling checks
 are out of scope for now — see `snomed-store/README.md`.
 
@@ -237,7 +249,6 @@ are out of scope for now — see `snomed-store/README.md`.
 
 ```sh
 $ snomed classify ./Snapshot 22298006
-loaded 3 file(s), skipped 0 in 1.90ms
 OWL axioms: 2 parsed, 0 failed to parse
 22298006 is entailed to be subsumed by 2 concept(s):
   64572001  Disease (disorder)
@@ -249,13 +260,12 @@ axioms — `SubClassOf(:22298006 :64572001)` and
 `SubClassOf(:64572001 :404684003)` — where `404684003` is *not* stated
 directly on `22298006`; it only shows up because `snomed-classify`
 actually ran the completion algorithm, not because it echoed a stated
-axiom. Only the file count/elapsed time are illustrative.)
+axiom.)
 
 Without a `concept-id`, prints a summary instead:
 
 ```sh
 $ snomed classify ./Snapshot
-loaded 3 file(s), skipped 0 in 1.41ms
 OWL axioms: 2 parsed, 0 failed to parse
 3 concept(s) classified, 3 entailed subsumption pair(s) total
 ```
@@ -276,7 +286,6 @@ counted and reported, never silently dropped. Both failure lists cap at
 
 ```sh
 $ snomed nnf ./Snapshot 22298006
-loaded 3 file(s), skipped 0 in 1.01ms
 OWL axioms: 2 parsed, 0 failed to parse
 22298006 necessary normal form:
   is-a (1):
@@ -291,14 +300,12 @@ subsumed by B" for every B; `nnf 22298006` shows only `64572001` as an
 `is-a` line, since `404684003` is transitively redundant — implied by
 `64572001` already, so keeping it as a direct parent would be redundant.
 That's necessary normal form's whole point: the minimal set RF2 would
-actually ship, not everything entailed. Only the file count/elapsed time
-are illustrative.)
+actually ship, not everything entailed.)
 
 Without a `concept-id`, prints a summary instead:
 
 ```sh
 $ snomed nnf ./Snapshot
-loaded 3 file(s), skipped 0 in 0.70ms
 OWL axioms: 2 parsed, 0 failed to parse
 3 concept(s), 2 proximal parent(s), 0 attribute(s) total
 ```
@@ -309,7 +316,9 @@ parents, plus role-grouped, redundancy-reduced attributes. Attribute
 lines show `group <N>: <type> (<name>) = <destination> (<name>)`, with
 `group 0` for ungrouped attributes. Parse failures and unmodeled
 constructs (now also including a stated attribute whose filler isn't a
-plain concept) are reported the same way `classify` reports them.
+plain concept) are reported the same way `classify` reports them. A form that
+omits a concrete value or an unmodeled attribute is marked `incomplete`, and
+the summary counts such forms.
 
 ### `fake`
 
@@ -318,10 +327,10 @@ $ snomed fake ./release --concepts 300 --seed 9
 wrote 6 file(s) to ./release
   concepts:               328
   descriptions:           656
-  inferred relationships: 1519 (328 IS-A)
+  inferred relationships: 1239 (329 IS-A)
   OWL axioms:             327
   language members:       656
-  simple refset members:  145
+  simple refset members:  132
 ```
 
 (The counts above are real output for these options. The same options
@@ -333,9 +342,9 @@ hierarchy below them, attribute types, simple refsets, FSNs and synonyms, one
 OWL axiom per concept, and the inferred relationships. Those are the necessary
 normal form of the axioms, which is why there are more of them than stated
 attributes: inherited attributes are included. The release loads, validates
-and classifies cleanly. An existing file is never overwritten: a second run
-into the same directory fails and names the file. `snomed help fake` lists
-each option's default.
+and classifies cleanly. A second run into the same directory fails and names a
+file already there. `--releases N` writes N yearly versions, as Full, Snapshot,
+and Delta views. `snomed help fake` lists each option's default.
 
 ## Design
 

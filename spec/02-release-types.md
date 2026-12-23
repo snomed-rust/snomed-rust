@@ -93,7 +93,9 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
    all four MRCM types and the current Ordered/Annotation variants
    (spec/05..08). No refset pattern this workspace tracks is
    recognized-but-not-loaded; a genuinely unrecognized (content type,
-   summary) combination still skip-and-reports per rule 3.
+   summary) combination still skip-and-reports per rule 3. Edition tags in a
+   summary do not make it unrecognized (spec/08, "Recognizing a refset file
+   by name").
 
 5. Both loaders stream rows into the supplied builder. Successfully parsed
    rows remain applied if a later row or file fails. For a refresh, use a

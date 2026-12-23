@@ -1,8 +1,8 @@
 //! Planning and building a fake release (spec/15).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
-use snomed_classify::necessary_normal_form;
+use snomed_classify::{necessary_normal_form, NecessaryNormalFormReport};
 use snomed_core::components::{Concept, Description, Relationship};
 use snomed_core::constants;
 use snomed_core::member_id::MemberId;
@@ -502,9 +502,38 @@ pub fn generate(options: &FakeOptions) -> Result<FakeRelease, FakeError> {
             .map(|p| p.id)
             .filter(|id| !referenced.contains(id))
             .collect();
-        history::evolve(&mut release, options.seed, &candidates, &later);
+        let twins = twins(&planned, &report);
+        history::evolve(&mut release, options.seed, &candidates, &twins, &later);
         release
     })
+}
+
+/// Fully defined concepts whose normal form another one shares. Equivalent
+/// concepts always do, and each one's form draws on the definitions of all of
+/// them, so none may leave without changing the others' (spec/15 rule 4).
+fn twins(planned: &[Planned], report: &NecessaryNormalFormReport) -> HashSet<SctId> {
+    let mut by_form: HashMap<_, Vec<SctId>> = HashMap::new();
+    for concept in planned {
+        let defined = concept.definition.as_ref().is_some_and(|d| d.defined);
+        if let Some(form) = report.forms.get(&concept.id).filter(|_| defined) {
+            let mut parents = form.is_a.clone();
+            parents.sort_unstable();
+            let attributes: Vec<_> = form
+                .attributes
+                .iter()
+                .map(|a| (a.group, a.type_id, a.destination_id))
+                .collect();
+            by_form
+                .entry((parents, attributes))
+                .or_default()
+                .push(concept.id);
+        }
+    }
+    by_form
+        .into_values()
+        .filter(|ids| ids.len() > 1)
+        .flatten()
+        .collect()
 }
 
 /// Every concept: the root, the metadata, then the generated ids in order —

@@ -17,7 +17,9 @@ spec behind it is drift, so this file states them and CI enforces them.
    already does — **split it** by topic with the rule numbers kept in one
    file (`spec/10-ecl.md` and its three siblings), or **archive the older
    entries verbatim** to `docs/<name>-archive*.md` (`tasks.md`,
-   `plan.md`). Never meet the budget by deleting the record.
+   `plan.md`). Never meet the budget by deleting the record; an
+   empty document is an error (`docs/changelog-archive.md` was emptied that
+   way on 2026-11-25 and restored on 2026-12-23).
 2. **Every relative link in a tracked markdown document resolves** to a
    file or directory that exists in the repository. External URLs
    (`http:`, `https:`, `mailto:`) are out of scope — availability of other

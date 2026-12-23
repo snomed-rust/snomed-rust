@@ -426,6 +426,42 @@ fn snapshot_concept_upsert_tie_breaks_equal_effective_time_deterministically() {
     assert!(reverse.build().concept(id).unwrap().active);
 }
 
+/// Names and headers that published editions use and the International
+/// Edition does not (spec/07-identifier-file.md, spec/08). Header rows only:
+/// they contain no release content.
+#[test]
+fn editions_with_their_own_names_and_headers_load_completely() {
+    let common = "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId";
+    let files = [
+        ("sct2_Identifier_{view}_1000230_20251211.txt", "identifierSchemeId\talternateIdentifier\teffectiveTime\tactive\tmoduleId\treferencedComponentId".to_string()),
+        ("der2_cRefset_LanguageUKPC{view}-en_1000230_20251211.txt", format!("{common}\tacceptabilityId")),
+        ("sct2_sRefset_OWLExpressionUKPC{view}_1000230_20251211.txt", format!("{common}\towlExpression")),
+        ("der2_ssRefset_ModuleDependencyUKPC{view}_1000230_20251211.txt", format!("{common}\tsourceEffectiveTime\ttargetEffectiveTime")),
+        ("der2_sRefset_SimpleMapUKPC{view}_1000230_20251211.txt", format!("{common}\tmapTarget")),
+        ("der2_cRefset_MRCMModuleScopeUKPC{view}_1000230_20251211.txt", format!("{common}\tmrcmRuleRefsetId")),
+        ("der2_scsRefset_ComponentAnnotationStringValue{view}_US1000124_20240301.txt", format!("{common}\tlanguageCode\ttypeId\tvalue")),
+        ("der2_sscsRefset_MemberAnnotationStringValue{view}_US1000124_20240301.txt", format!("{common}\treferencedMemberId\tlanguageCode\ttypeId\tvalue")),
+    ];
+    let release = TempDir::new();
+    for (template, header) in &files {
+        for view in ["Full", "Snapshot"] {
+            let name = template.replace("{view}", view);
+            write(&release.path().join(name), &format!("{header}\r\n"));
+        }
+    }
+
+    let snapshot = SnapshotStore::builder()
+        .load_release_dir(release.path(), ReleaseType::Snapshot)
+        .unwrap();
+    let history = HistoryStore::builder()
+        .load_release_dir(release.path())
+        .unwrap();
+    for report in [snapshot, history] {
+        assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        assert_eq!(report.loaded.len(), files.len());
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_ineligible_alias_does_not_hide_a_release_file() {

@@ -133,17 +133,28 @@ fn evaluate_refset_containing(concepts: &RefsetOperand, store: &SnapshotStore) -
 
 /// The ECL 2.2 top/bottom operators filter an already-evaluated set, rather
 /// than expanding each member like a hierarchy operator. The operand is
-/// evaluated once (spec/10 rule 0), then each BFS stops on the first
-/// reachable concept in `set` instead of materializing the full
-/// ancestor/descendant closure for every element (rules 4 and 20).
+/// evaluated once (spec/10 rule 0). One walk from the whole set collects the
+/// edges it follows, reversed; a member reached along those from another
+/// member is one that reaches it. So the cost is linear in the part of the
+/// hierarchy walked, however large the set is (rule 20).
 fn members_reaching_no_other<'a>(
-    set: HashSet<SctId>,
+    mut set: HashSet<SctId>,
     neighbors: impl Fn(SctId) -> &'a [SctId],
 ) -> HashSet<SctId> {
-    set.iter()
-        .copied()
-        .filter(|&id| !has_reachable_in(id, &set, &neighbors))
-        .collect()
+    let mut reversed: HashMap<SctId, Vec<SctId>> = HashMap::new();
+    let mut seen = set.clone();
+    let mut pending: Vec<SctId> = set.iter().copied().collect();
+    while let Some(node) = pending.pop() {
+        for &next in neighbors(node) {
+            reversed.entry(next).or_default().push(node);
+            if seen.insert(next) {
+                pending.push(next);
+            }
+        }
+    }
+    let reaching = multi_closure(&set, |n| reversed.get(&n).map_or(&[][..], Vec::as_slice));
+    set.retain(|id| !reaching.contains(id));
+    set
 }
 
 fn evaluate_and(items: &[ExpressionConstraint], store: &SnapshotStore) -> HashSet<SctId> {
@@ -264,28 +275,6 @@ fn evaluate_description_filter(
                 .any(|d| description_matches(filters, &prepared, d, store))
         })
         .collect()
-}
-
-/// Returns `true` if any concept strictly reachable from `start` via
-/// `neighbors` is present in `set`, stopping as soon as one is found.
-fn has_reachable_in<'a>(
-    start: SctId,
-    set: &HashSet<SctId>,
-    neighbors: impl Fn(SctId) -> &'a [SctId],
-) -> bool {
-    let mut seen = HashSet::from([start]);
-    let mut stack = vec![start];
-    while let Some(node) = stack.pop() {
-        for &next in neighbors(node) {
-            if seen.insert(next) {
-                if set.contains(&next) {
-                    return true;
-                }
-                stack.push(next);
-            }
-        }
-    }
-    false
 }
 
 /// Expands a result set through the selected historical association
@@ -1078,7 +1067,9 @@ fn prepare_member_filter(filter: &MemberFilterKind, store: &SnapshotStore) -> Pr
                 .iter()
                 .map(|search| match search.search_type {
                     SearchType::Match => PreparedSearch::Match(words(&search.text)),
-                    SearchType::Wild => PreparedSearch::Wild(search.text.to_lowercase()),
+                    SearchType::Wild => {
+                        PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase()))
+                    }
                     SearchType::Exact => PreparedSearch::Exact,
                 })
                 .collect(),
@@ -1456,8 +1447,8 @@ impl PreparedDescriptionFilter {
 enum PreparedSearch {
     /// `match:` — the search term's words, lowercased.
     Match(Vec<String>),
-    /// `wild:` — the pattern, lowercased.
-    Wild(String),
+    /// `wild:` — the lowercased pattern, read by [`wild_pattern`].
+    Wild(Vec<Option<char>>),
     /// `exact:` — compared verbatim, so nothing to prepare.
     Exact,
 }
@@ -1475,7 +1466,9 @@ fn prepare_filter(
                 .iter()
                 .map(|search| match search.search_type {
                     SearchType::Match => PreparedSearch::Match(words(&search.text)),
-                    SearchType::Wild => PreparedSearch::Wild(search.text.to_lowercase()),
+                    SearchType::Wild => {
+                        PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase()))
+                    }
                     SearchType::Exact => PreparedSearch::Exact,
                 })
                 .collect(),
@@ -1584,18 +1577,8 @@ fn term_matches(term: &str, search: &SearchTerm, prepared: &PreparedSearch) -> b
 /// Two pointers with a backtrack mark rather than recursion: a pattern of
 /// alternating `*`s is otherwise exponential, and the pattern is caller
 /// input.
-fn wild_matches(term: &str, pattern: &str) -> bool {
+fn wild_matches(term: &str, pattern: &[Option<char>]) -> bool {
     let term: Vec<char> = term.chars().collect();
-    // `None` is a wildcard; `Some` is a literal character.
-    let mut source = pattern.chars();
-    let mut pattern: Vec<Option<char>> = Vec::new();
-    while let Some(c) = source.next() {
-        pattern.push(match c {
-            '*' => None,
-            '\\' => Some(source.next().unwrap_or('\\')),
-            literal => Some(literal),
-        });
-    }
     let (mut t, mut p) = (0, 0);
     let (mut star, mut resume) = (None, 0);
     #[expect(
@@ -1621,6 +1604,22 @@ fn wild_matches(term: &str, pattern: &str) -> bool {
         }
     }
     pattern[p..].iter().all(Option::is_none)
+}
+
+/// Reads a `wild:` pattern: `None` is a `*`, `Some` a literal character,
+/// which a backslash can escape. Once per query, not per description
+/// (spec/10 rule 0).
+fn wild_pattern(text: &str) -> Vec<Option<char>> {
+    let mut source = text.chars();
+    let mut pattern = Vec::new();
+    while let Some(c) = source.next() {
+        pattern.push(match c {
+            '*' => None,
+            '\\' => Some(source.next().unwrap_or('\\')),
+            literal => Some(literal),
+        });
+    }
+    pattern
 }
 
 /// The grammar's default `match:` search type: every word of the search
@@ -2341,6 +2340,52 @@ mod tests {
         evaluate(&parse(input).unwrap(), store)
     }
 
+    /// spec/10 rule 20, against its definition, on small random graphs with
+    /// cycles, repeated edges, and parents that have no concept row.
+    #[test]
+    fn top_and_bottom_match_their_definition_on_random_graphs() {
+        let id = |i: u64| {
+            SctId::compose(
+                2000_u64.checked_add(i).unwrap(),
+                ComponentType::Concept,
+                None,
+            )
+            .unwrap()
+        };
+        let mut state = 1_u64;
+        let mut below = |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.checked_rem(bound).unwrap()
+        };
+        for _ in 0..300 {
+            let size = below(8).saturating_add(2);
+            let mut b = SnapshotStore::builder();
+            b.add_concepts((0..size.saturating_sub(1)).map(|i| concept(id(i))));
+            for edge in 0..below(14) {
+                b.add_relationship(is_a(edge, id(below(size)), id(below(size))));
+            }
+            let store = b.build();
+            let set: HashSet<SctId> = (0..size).filter(|_| below(2) == 0).map(id).collect();
+            let expected = |reached: fn(&SnapshotStore, SctId) -> HashSet<SctId>| {
+                let keeps = |c: &SctId| {
+                    let found = reached(&store, *c);
+                    !set.iter().any(|other| other != c && found.contains(other))
+                };
+                set.iter().copied().filter(keeps).collect::<HashSet<_>>()
+            };
+            assert_eq!(
+                members_reaching_no_other(set.clone(), |c| store.parents(c)),
+                expected(SnapshotStore::ancestors)
+            );
+            assert_eq!(
+                members_reaching_no_other(set.clone(), |c| store.children(c)),
+                expected(SnapshotStore::descendants)
+            );
+        }
+    }
+
     #[test]
     fn degenerate_intersection_and_computed_refset_operands_are_total() {
         let store = hierarchy_store();
@@ -2780,12 +2825,57 @@ mod tests {
             "^ {ICD10_MAP} {{{{ M moduleId = {module_b}, effectiveTime >= \"20200101\" }}}}"
         );
         assert_eq!(eval(&matched, &store), HashSet::from([MI]));
+
+        // Chained blocks narrow the same rows, after `^` and after `^R`.
+        for (start, found) in [
+            (format!("^ {ICD10_MAP}"), MI),
+            (format!("^R {MI}"), ICD10_MAP),
+        ] {
+            for (module, expected) in [
+                (module_a, HashSet::new()),
+                (module_b, HashSet::from([found])),
+            ] {
+                let chained = format!(
+                    "{start} {{{{ M moduleId = {module} }}}} \
+                     {{{{ M effectiveTime >= \"20200101\" }}}}"
+                );
+                assert_eq!(eval(&chained, &store), expected, "{chained}");
+            }
+        }
     }
 
     /// A constraint operator before `^` applies *after* the member filter
     /// (rule 16, extended by rule 18): filtering happens on the raw
     /// members first, then the hierarchy operator unions over the
     /// filtered result — never the other way around.
+    #[test]
+    fn a_member_without_a_concept_row_is_still_a_node() {
+        // spec/10-ecl-set-operators.md, "Ids without a concept row".
+        let absent = SctId::compose(4300, ComponentType::Concept, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concepts([concept(ROOT), concept(MI)]);
+        b.add_relationship(is_a(1, MI, absent));
+        b.add_relationship(is_a(2, absent, ROOT));
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9002),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: ICD10_MAP,
+                referenced_component_id: absent,
+            },
+        });
+        let store = b.build();
+        let members = format!("^ {ICD10_MAP}");
+        assert_eq!(eval(&members, &store), HashSet::from([absent]));
+        for op in ["<", "<<", "<!", "<<!"] {
+            let through_set = eval(&format!("{op} {members}"), &store);
+            assert_eq!(through_set, HashSet::from([MI]), "{op}");
+            assert!(eval(&format!("{op} {absent}"), &store).is_empty(), "{op}");
+        }
+    }
+
     #[test]
     fn hierarchy_prefix_applies_after_the_member_filter() {
         let mut b = SnapshotStore::builder();
@@ -10326,9 +10416,12 @@ mod tests {
 
     #[test]
     fn wild_matches_backtracks_when_term_contains_literal_asterisk() {
-        assert!(wild_matches("*hello", "*lo"));
-        assert!(wild_matches("* : 363698007 = 123", "*363698007*"));
-        assert!(!wild_matches("*hello", "*world"));
+        assert!(wild_matches("*hello", &wild_pattern("*lo")));
+        assert!(wild_matches(
+            "* : 363698007 = 123",
+            &wild_pattern("*363698007*")
+        ));
+        assert!(!wild_matches("*hello", &wild_pattern("*world")));
     }
 
     #[test]
@@ -10559,7 +10652,7 @@ mod tests {
     }
     #[test]
     fn an_escaped_asterisk_is_a_literal_asterisk() {
-        let matches = |pattern: &str, term: &str| wild_matches(term, pattern);
+        let matches = |pattern: &str, term: &str| wild_matches(term, &wild_pattern(pattern));
         assert!(matches(r"a\*b", "a*b"));
         assert!(!matches(r"a\*b", "axb"));
         assert!(!matches(r"a\*b", r"a\xb"));

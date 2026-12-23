@@ -11,7 +11,7 @@ use snomed_core::components::{
     AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,
 };
 use snomed_rf2::error::Rf2Error;
-use snomed_rf2::filename::ReleaseFileName;
+use snomed_rf2::filename::{RefsetKind, ReleaseFileName};
 use snomed_rf2::reader::Rf2Reader;
 use snomed_rf2::record::Rf2Record;
 use snomed_rf2::refset::{
@@ -252,7 +252,7 @@ fn dispatch(
             load!(RelationshipConcreteValue, add_relationship_concrete_value)
         }
         ("Identifier", _) => load!(AlternateIdentifier, add_alternate_identifier),
-        (content_type, summary) => match refset_kind(content_type, summary) {
+        (content_type, summary) => match f.refset_kind() {
             Some(RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member),
             Some(RefsetKind::Language) => load!(LanguageRefsetMember, add_language_member),
             Some(RefsetKind::Association) => {
@@ -922,63 +922,4 @@ mod tests {
             Err(LoadError::Io { .. })
         ));
     }
-}
-
-/// Which reference set member type an RF2 file holds, decided from its
-/// `contentType`/`summary` name elements (spec/03, spec/08).
-///
-/// Extracted so `SnapshotStoreBuilder` and `HistoryStoreBuilder` share one
-/// copy of the naming knowledge — including the substring heuristics below.
-/// Each still needs its own `match` to name the row type it loads, but
-/// only this function knows what a file *is*.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RefsetKind {
-    Simple,
-    Language,
-    Association,
-    AttributeValue,
-    SimpleMap,
-    ExtendedMap,
-    OwlExpression,
-    ModuleDependency,
-    RefsetDescriptor,
-    DescriptionType,
-    MrcmDomain,
-    MrcmAttributeDomain,
-    MrcmAttributeRange,
-    MrcmModuleScope,
-    OrderedComponent,
-    OrderedAssociation,
-    ComponentAnnotation,
-    MemberAnnotation,
-}
-
-pub(crate) fn refset_kind(content_type: &str, summary: &str) -> Option<RefsetKind> {
-    Some(match (content_type, summary) {
-        ("Refset", _) => RefsetKind::Simple,
-        ("cRefset", "Language") => RefsetKind::Language,
-        ("cRefset", "MRCMModuleScope") => RefsetKind::MrcmModuleScope,
-        // Real releases name specific association/attribute-value refsets
-        // variously (e.g. "HistoricalAssociation", "AttributeValue"); match
-        // by substring rather than pinning an exact summary. A name that
-        // doesn't match either falls through to `None`, so callers
-        // skip-and-report — this heuristic can only under- not
-        // over-recognize.
-        ("cRefset", summary) if summary.contains("Association") => RefsetKind::Association,
-        ("cRefset", summary) if summary.contains("AttributeValue") => RefsetKind::AttributeValue,
-        ("sRefset", "SimpleMap") => RefsetKind::SimpleMap,
-        ("sRefset", "OWLExpression") => RefsetKind::OwlExpression,
-        ("iisssccRefset", _) => RefsetKind::ExtendedMap,
-        ("ssRefset", "ModuleDependency") => RefsetKind::ModuleDependency,
-        ("cciRefset", "RefsetDescriptor") => RefsetKind::RefsetDescriptor,
-        ("ciRefset", "DescriptionType") => RefsetKind::DescriptionType,
-        ("sssssssRefset", "MRCMDomain") => RefsetKind::MrcmDomain,
-        ("cissccRefset", "MRCMAttributeDomain") => RefsetKind::MrcmAttributeDomain,
-        ("ssccRefset", "MRCMAttributeRange") => RefsetKind::MrcmAttributeRange,
-        ("iRefset", "OrderedComponent") => RefsetKind::OrderedComponent,
-        ("ciRefset", "OrderedAssociation") => RefsetKind::OrderedAssociation,
-        ("scsRefset", "ComponentAnnotationStringValue") => RefsetKind::ComponentAnnotation,
-        ("sscsRefset", "MemberAnnotationStringValue") => RefsetKind::MemberAnnotation,
-        _ => return None,
-    })
 }

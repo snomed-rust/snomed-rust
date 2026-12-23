@@ -76,7 +76,9 @@ Every row of the first release version is active, in the core module
    13 metadata concepts.
 7. **No overwriting.** `write_snapshot` MUST NOT replace an existing file:
    it fails with `FakeError::Io` naming the path. Files written before the
-   failure stay in place.
+   failure stay in place. Nor may it write into a view that already holds an
+   RF2 file, whatever its date: two fake releases side by side would load as
+   one, with the same ids. That fails the same way, before writing anything.
 8. **Names.** Every concept MUST have exactly one active fully specified
    name, `<term> (<semantic tag>)`, and one active synonym, `<term>`, both
    preferred in the US English language refset. A generated concept takes
@@ -89,7 +91,7 @@ Every row of the first release version is active, in the core module
    no relationship or axiom of the first version refers to (with their relationships, OWL
    axiom, and refset memberships), inactivate other simple refset members, and
    change the case significance of synonyms of active concepts. It never
-   inactivates a top-level hierarchy, an attribute type, a simple refset, or a
+   inactivates a concept equivalent to another, whose form rests on it (rule 4), a top-level hierarchy, an attribute type, a simple refset, or a
    metadata concept. Rules 3 and 4 MUST hold for the active rows of the latest
    version. Views follow [02-release-types.md](02-release-types.md): Snapshot
    is the latest version of every row, Full every version, and Delta the rows

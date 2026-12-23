@@ -51,6 +51,8 @@ eval "$(printf 'snomed-cli/src/main.rs\n' | "$ROOT/bin/ci-changes" --stdin --for
 assert_eq "leaf-cli rust" "$rust" "true"
 assert_eq "leaf-cli crates" "$crates" "-p snomed -p snomed-cli"
 assert_eq "leaf-cli docs" "$docs" "false"
+assert_eq "leaf-cli benches" "$benches" "false"
+assert_eq "leaf-cli fuzz" "$fuzz" "false"
 
 # 2. Leaf facade crate (snomed)
 eval "$(printf 'snomed/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
@@ -61,6 +63,8 @@ assert_eq "leaf-snomed crates" "$crates" "-p snomed"
 eval "$(printf 'snomed-fhir/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "mid-fhir rust" "$rust" "true"
 assert_eq "mid-fhir crates" "$crates" "-p snomed -p snomed-fhir"
+assert_eq "mid-fhir benches" "$benches" "true"
+assert_eq "mid-fhir fuzz" "$fuzz" "true"
 
 # 4. Core crate fan-out (snomed-core -> all 9 crates)
 eval "$(printf 'snomed-core/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
@@ -96,6 +100,19 @@ eval "$(printf '.github/workflows/ci.yml\n' | "$ROOT/bin/ci-changes" --stdin --f
 assert_eq "ci-only ci" "$ci" "true"
 assert_eq "ci-only rust" "$rust" "false"
 
+eval "$(printf 'packaging/debian/build-deb\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "packaging-only scripts" "$scripts" "true"
+assert_eq "packaging-only rust" "$rust" "false"
+
+# 7a. A classifier failure fails ci-local instead of looking like "no changes"
+if BAD_BASE="$("$ROOT/bin/ci-local" --changed no-such-ref --list 2>&1)"; then
+	BAD_BASE_STATUS=passed
+else
+	BAD_BASE_STATUS=failed
+fi
+assert_eq "unknown base fails" "$BAD_BASE_STATUS" "failed"
+assert_contains "unknown base is reported" "$BAD_BASE" "what changed is unknown"
+
 # 8. bin/ci-local --list modes
 LIST_DEFAULT="$("$ROOT/bin/ci-local" --list)"
 assert_contains "list-default cache" "$LIST_DEFAULT" "cache=clean-room"
@@ -108,6 +125,10 @@ assert_contains "list-no-nextest cargo test" "$LIST_NO_NEXTEST" "cargo test --li
 
 LIST_KEEP_CACHE="$(CI_KEEP_CACHE=1 "$ROOT/bin/ci-local" --list)"
 assert_contains "list-keep-cache" "$LIST_KEEP_CACHE" "cache=kept"
+
+# The temporary repositories below must not depend on the caller's settings:
+# commit signing, hooks, or templates.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 # 9. Isolated temp repo tests: docs-only zero-Cargo skip + 4-mirror pre-push stamp deduplication
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/test-ci-local.XXXXXX")"
@@ -260,6 +281,22 @@ assert_eq "dry-run does not create stamp" "$NO_STAMP_ON_DRY" "true"
 )
 CALL_COUNT_3="$(wc -l <"$CALL_LOG" | tr -d ' ')"
 assert_eq "CI_PRE_PUSH_MODE=off skips ci-local" "$CALL_COUNT_3" "3"
+
+# Test CI_PRE_PUSH_MODE=changed compares a new branch with the remote's main
+ZERO=0000000000000000000000000000000000000000
+(
+	cd "$WORK_REPO"
+	printf 'refs/heads/new %s refs/heads/new %s\n' "$HEAD_SHA" "$ZERO" |
+		CI_PRE_PUSH_MODE=changed "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror1.git" >/dev/null
+)
+assert_eq "new branch is compared with main" "$(tail -n 1 "$CALL_LOG")" "--changed refs/remotes/origin/main"
+(
+	cd "$WORK_REPO"
+	git update-ref -d refs/remotes/origin/main
+	printf 'refs/heads/other %s refs/heads/other %s\n' "$HEAD_SHA" "$ZERO" |
+		CI_PRE_PUSH_MODE=changed "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror1.git" >/dev/null 2>&1
+)
+assert_eq "no base falls back to smoke" "$(tail -n 1 "$CALL_LOG")" "--smoke"
 
 if [ "$FAIL" -ne 0 ]; then
 	echo "test-ci-local: $PASS passed, $FAIL failed." >&2

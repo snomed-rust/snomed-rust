@@ -3,8 +3,8 @@
 #
 # The MSRV is read from the first `rust-version` in the repo's Cargo.toml files.
 # N-1 is the next minor up. For each toolchain this runs, on every Cargo
-# workspace in the repo, `cargo check --all-targets` and `cargo test`, with
-# RUSTUP_TOOLCHAIN set (which overrides rust-toolchain.toml).
+# workspace in the repo, `cargo check --all-targets` and `cargo test`, through
+# bin/with-toolchain (which overrides rust-toolchain.toml).
 # DB-gated tests stay skipped. Each toolchain must already be installed:
 #   rustup toolchain install <version> --profile minimal
 set -euo pipefail
@@ -36,10 +36,10 @@ for toolchain in "${msrv}" "${n1}"; do
     failed=1
     continue
   fi
-  echo "==> ${label}: Rust ${toolchain}"
+  echo "==> ${label}: $(bin/with-toolchain "${toolchain}" rustc --version)"
   for root in "${roots[@]}"; do
     echo "--> ${root}"
-    (cd "${root}" && RUSTUP_TOOLCHAIN="${toolchain}" cargo check --all-targets && RUSTUP_TOOLCHAIN="${toolchain}" cargo test) || failed=1
+    (cd "${root}" && "${ROOT}/bin/with-toolchain" "${toolchain}" cargo check --all-targets && "${ROOT}/bin/with-toolchain" "${toolchain}" cargo test) || failed=1
   done
 done
 exit "${failed}"

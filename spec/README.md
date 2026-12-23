@@ -3,7 +3,7 @@
 These documents distill the parts of the official **SNOMED CT Release File
 Specification** (and the other normative sources listed below) that this
 workspace implements, plus a short set of project policies this workspace
-sets for itself — the twenty-two policy files listed after the index, which have
+sets for itself — the policy files listed after the index, which have
 no external specification behind them but bind the code here exactly the
 same way. They are the authoritative
 source for this codebase: code follows spec, not the other way around. When a
@@ -63,6 +63,7 @@ Official sources:
 | [13-classification.md](13-classification.md) | EL-profile subsumption classification (completion algorithm) | `snomed-classify` |
 | [14-necessary-normal-form.md](14-necessary-normal-form.md) | Necessary normal form: RF2 relationship generation from a classification | `snomed-classify` |
 | [15-fake.md](15-fake.md) | Fake synthetic releases: determinism, fictional content, structural validity, inferred = normal form of stated | `snomed-fake`, `snomed-cli` |
+| [16-cli.md](16-cli.md) | The `snomed` command line: output streams, skipped files, exit status | `snomed-cli` |
 
 Project policy documents (not distillations of an external specification, but
 binding on this workspace in the same way):
@@ -74,7 +75,7 @@ binding on this workspace in the same way):
 | [rust-bench.md](rust-bench.md) | Criterion benchmarks: what is measured and how | `benches/` |
 | [rust-coverage.md](rust-coverage.md) | 100% exact production regions/functions/lines/branches coverage gate | `.github/workflows/ci.yml`, `bin/check-production-coverage` |
 | [rust-checked-arithmetic/](rust-checked-arithmetic/index.md) | Checked arithmetic, overflow policy, and input validation rules | `Cargo.toml`, `clippy.toml`, `snomed/tests/checked_arithmetic/`, every crate |
-| [release-binaries/](release-binaries/index.md) | Prebuilt `snomed` binaries on each GitHub release | `.github/workflows/release.yml`, `packaging/homebrew/` |
+| [release-binaries/](release-binaries/index.md) | Prebuilt `snomed` binaries on each GitHub release | `.github/workflows/release.yml`, `packaging/homebrew/`, `packaging/winget/` |
 | [rust-api-stability.md](rust-api-stability.md) | Which public enums are `#[non_exhaustive]`, and why the ASTs are not | every crate's public enums |
 | [rust-no-unsafe/](rust-no-unsafe/index.md) | No `unsafe` anywhere; `#![forbid(unsafe_code)]` at every crate root | every crate root, including `fuzz/` and `benches/`; `snomed/tests/crate_roots/` |
 | [licenses/](licenses/index.md) | Multi-license policy and verbatim texts | `Cargo.toml`, `LICENSE.md`, `LICENSES/` |

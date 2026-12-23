@@ -14,7 +14,11 @@ license files, manifests, and documentation keep that statement consistent.
    the table where the packaging format does not accept an expression.
 4. Documentation that lists the licenses (`README.md`, `CITATION.cff`, `INSTALL.md`,
    and similar) agrees with this table.
-5. When this table changes, `LICENSE.md`, the manifests, and the documentation change
+5. Every published crate carries `LICENSE-MIT` and `LICENSE-APACHE`, as links to
+   the root files that `cargo package` replaces with their text. A release
+   archive carries every text in `LICENSES/`, and the license files of the
+   external crates in the binary ([release-binaries/](../release-binaries/index.md)).
+6. When this table changes, `LICENSE.md`, the manifests, and the documentation change
    in the same commit.
 
 ## Licenses

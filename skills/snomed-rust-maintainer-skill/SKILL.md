@@ -43,7 +43,7 @@ cargo test -p snomed-core                  # one crate
 cargo run -p snomed-cli -- sctid 22298006
 bin/check-docs                             # every tracked .md <= 40 KB; relative links resolve (spec/docs-budget-and-links)
 bin/check-trademarks                       # SNOMED(R) notices (professionalization rule 5)
-bin/check-production-coverage              # exact 100% production coverage gate (CI `coverage` job, nightly + cargo-llvm-cov)
+bin/check-production-coverage coverage.json  # exact 100% production coverage gate (CI `coverage` job, nightly + cargo-llvm-cov)
 bin/make-ci-minimum-supported-rust-version
 make test-coverage                         # cargo-llvm-cov line coverage, 95% floor
 make test-benchmarks                       # criterion, measured

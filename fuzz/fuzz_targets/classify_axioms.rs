@@ -9,12 +9,12 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use libfuzzer_sys::fuzz_target;
 use snomed_classify::{classify, necessary_normal_form};
 use snomed_core::constants::ROLE_GROUP;
-use snomed_owl::{Axiom, ClassExpression};
+use snomed_owl::{Axiom, ClassExpression, ObjectPropertyExpression};
 
 fuzz_target!(|data: &str| {
     let axioms: Vec<_> = data
@@ -107,10 +107,45 @@ fuzz_target!(|data: &str| {
             }
         }
     }
+    // Class and attribute supertypes form one IS-A hierarchy (spec/14 rule 9).
+    let mut super_attributes: HashMap<_, Vec<_>> = HashMap::new();
+    for axiom in &axioms {
+        match axiom {
+            Axiom::SubObjectPropertyOf {
+                sub: ObjectPropertyExpression::Named(sub),
+                sup,
+            }
+            | Axiom::SubDataPropertyOf { sub, sup } => {
+                super_attributes.entry(*sub).or_default().push(*sup);
+            }
+            _ => {}
+        }
+    }
+    let supers: HashMap<_, HashSet<_>> = nnf
+        .forms
+        .keys()
+        .map(|&concept| {
+            let mut seen = HashSet::new();
+            let mut pending = vec![concept];
+            while let Some(next) = pending.pop() {
+                for sup in classification
+                    .subsumers(next)
+                    .chain(super_attributes.get(&next).into_iter().flatten().copied())
+                {
+                    if seen.insert(sup) {
+                        pending.push(sup);
+                    }
+                }
+            }
+            (concept, seen)
+        })
+        .collect();
+    let is_a = |sub, sup| supers.get(&sub).is_some_and(|all| all.contains(&sup));
     for (&concept, form) in &nnf.forms {
-        let strict_subsumers: HashSet<_> = classification
-            .subsumers(concept)
-            .filter(|&sup| !classification.is_subsumed_by(sup, concept))
+        let strict_subsumers: HashSet<_> = supers[&concept]
+            .iter()
+            .copied()
+            .filter(|&sup| sup != concept && !is_a(sup, concept))
             .collect();
         for &parent in &form.is_a {
             assert!(
@@ -126,8 +161,7 @@ fuzz_target!(|data: &str| {
             for &q in &form.is_a {
                 if p != q {
                     assert!(
-                        !(classification.is_subsumed_by(q, p)
-                            && !classification.is_subsumed_by(p, q)),
+                        !is_a(q, p),
                         "a normal form parent must not be implied by another"
                     );
                 }

@@ -120,6 +120,11 @@ above).
   rejected with `FhirError::MissingClassification`, distinct from
   `UnsupportedProperty`: the property genuinely *is* implemented, this
   particular call just didn't supply what it needs.
+- A concept in `nnf_report.incomplete` (spec/14 rule 8) is rejected with
+  `FhirError::IncompleteNormalForm`: necessary normal forms leave out
+  concrete values, so two drugs that differ only in strength would render
+  the same expression. The concrete values themselves are available as
+  concept model attribute properties, below.
 - A concept absent from `nnf_report.forms` (never named by the
   classified axioms) renders as an empty expression (`""`), not an
   error — the same "legitimate absence of data" treatment as `display:
@@ -241,7 +246,8 @@ reuses `$lookup`'s designation logic per matched concept. `filter` (free
 text) does a case-insensitive substring match against each concept's
 active description terms — a deliberate simplification versus FHIR's
 "server decides, ideally with relevance ranking" latitude; documented as
-such, not claimed to be feature-complete text search.
+such, not claimed to be feature-complete text search. An empty `filter` is no
+filter: concepts without an active description stay in the result.
 
 **Not implemented**, for two different reasons:
 

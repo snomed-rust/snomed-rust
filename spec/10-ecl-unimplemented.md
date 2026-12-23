@@ -37,6 +37,10 @@ Rejected with a named `EclError::NotYetImplemented`:
   If a release ever carries one, that is a spec/07 change first. The
   parser recognizes both Boolean literals after `=`/`!=` and names this
   capability rather than trying to parse the literal as a concept.
+- The long form of the operators (`descendantOf`, `memberOf`, and the rest of
+  the table in [10-ecl-set-operators.md](10-ecl-set-operators.md)). Every one
+  has a symbol, which the error suggests.
+
 Rejected with a generic lex/parse error because the construct is not a
 fixed known shape:
 

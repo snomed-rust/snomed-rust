@@ -9,7 +9,7 @@ use snomed_core::sctid::SctId;
 /// `#[non_exhaustive]` per `spec/rust-api-stability.md`: this enum grows
 /// every time a construct is recognized but not modeled, and a consumer
 /// only ever reports what it holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum SkippedConstruct {
     /// A `ReflexiveObjectProperty` axiom — reflexivity isn't modeled.

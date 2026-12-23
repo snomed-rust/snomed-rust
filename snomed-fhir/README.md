@@ -139,6 +139,11 @@ Requesting either property with `nnf_report: None` returns
 error from `UnsupportedProperty`, since the property genuinely *is*
 implemented and only needs the report supplied.
 
+A concept in the report's `incomplete` set returns
+`FhirError::IncompleteNormalForm`. Its normal form omits a concrete value or
+an unmodeled attribute, so the expression could be equal to that of a
+different concept, such as another strength of the same drug.
+
 ### `$expand`
 
 ```rust

@@ -38,8 +38,9 @@ hand over.
 One gap remains fully open; one closed as of 2026-08-28. Both worth stating
 rather than leaving for a reader to discover:
 
-- **Commit and tag signing is configured, and verified on GitHub, GitLab,
-  and Codeberg.** This repository's local git config (`gpg.format = ssh`,
+- **Commit and tag signing is configured, and verified on GitHub and
+  GitLab.** The Codeberg mirror was verified too, but its repository answered
+  "not found" on 2026-12-22, so nothing there can be checked now. This repository's local git config (`gpg.format = ssh`,
   `user.signingkey`, `commit.gpgsign`, `tag.gpgsign`) signs new commits and
   tags with an ed25519 SSH key, and `gpg.ssh.allowedSignersFile` points at
   the maintainer's `~/.ssh/allowed_signers`, so `git log --show-signature`
@@ -51,7 +52,7 @@ rather than leaving for a reader to discover:
 
   The public key is registered as a *signing* key (as distinct from the
   *authentication* key already on file) on GitHub, GitLab, and Codeberg,
-  and all three render "Verified" — confirmed against each host's own API:
+  and all three rendered "Verified" in August 2026 — confirmed against each host's own API:
   GitHub (`commit.verification.verified: true, reason: "valid"`), GitLab
   (`verification_status: "verified"`), and Codeberg
   (`verification.verified: true, signer` naming the key's fingerprint).

@@ -202,7 +202,8 @@ fn lookup_reports_unknown_concept() {
         tmp.path().to_str().unwrap().to_string(),
         unknown.to_string(),
     ])
-    .unwrap();
+    .unwrap_err()
+    .to_string();
 
     assert!(out.contains("not found"), "{out}");
 }
@@ -811,24 +812,16 @@ fn export_dir_reads_the_full_view_with_the_full_flag() {
 }
 
 #[test]
-fn classify_summarizes_a_release_with_no_owl_axioms() {
+fn classify_and_nnf_fail_a_release_with_no_owl_axioms() {
+    // spec/16 rule 3.
     let tmp = TempDir::new("classify-none");
     write_synthetic_release(tmp.path());
-
-    let out = snomed_cli::run(&[
-        "classify".to_string(),
-        tmp.path().to_str().unwrap().to_string(),
-    ])
-    .unwrap();
-
-    assert!(
-        out.contains("OWL axioms: 0 parsed, 0 failed to parse"),
-        "{out}"
-    );
-    assert!(
-        out.contains("0 concept(s) classified, 0 entailed subsumption pair(s) total"),
-        "{out}"
-    );
+    for command in ["classify", "nnf"] {
+        let error = snomed_cli::run(&[command.into(), tmp.path().to_str().unwrap().into()])
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("no OWL axioms loaded"), "{command}: {error}");
+    }
 }
 
 #[test]
@@ -892,24 +885,6 @@ fn classify_reports_parse_failures_without_aborting() {
         "{out}"
     );
     assert!(out.contains("parse error on 64572001"), "{out}");
-}
-
-#[test]
-fn nnf_summarizes_a_release_with_no_owl_axioms() {
-    let tmp = TempDir::new("nnf-none");
-    write_synthetic_release(tmp.path());
-
-    let out =
-        snomed_cli::run(&["nnf".to_string(), tmp.path().to_str().unwrap().to_string()]).unwrap();
-
-    assert!(
-        out.contains("OWL axioms: 0 parsed, 0 failed to parse"),
-        "{out}"
-    );
-    assert!(
-        out.contains("0 concept(s), 0 proximal parent(s), 0 attribute(s) total"),
-        "{out}"
-    );
 }
 
 #[test]
@@ -1100,6 +1075,7 @@ fn cli_boundary_outputs_cover_skips_empty_relations_and_unsupported_exports() {
     .unwrap();
     assert!(!root_lookup.contains("parents:"), "{root_lookup}");
 
+    write_owl_axioms(tmp.path(), &["SubClassOf(:404684003 :138875005)"]);
     let unknown = SctId::compose(8121, ComponentType::Concept, None).unwrap();
     let nnf = snomed_cli::run(&[
         "nnf".into(),
@@ -1153,10 +1129,207 @@ fn validate_binary_exits_non_zero_on_findings_and_prints_the_report() {
     assert_eq!(output.status.code(), Some(1));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("nothing to validate"), "{stdout}");
-    assert_eq!(
-        String::from_utf8(output.stderr).unwrap(),
-        "error: validation failed\n"
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.ends_with("loaded 0 file(s), skipped 0\nerror: validation failed\n"),
+        "{stderr}"
     );
+}
+
+/// One OWL Expression row per axiom, all on `404684003`.
+fn write_owl_axioms(root: &Path, axioms: &[&str]) {
+    let mut rows = String::from(
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression\n",
+    );
+    for (index, axiom) in axioms.iter().enumerate() {
+        rows += &format!(
+            "80000000-0000-4000-8000-{index:012}\t20190731\t1\t900000000000207008\t733073007\t404684003\t{axiom}\n"
+        );
+    }
+    write(
+        root,
+        "Snapshot/Terminology/sct2_sRefset_OWLExpressionSnapshot_INT_20190731.txt",
+        &rows,
+    );
+}
+
+/// `run_binary`'s exit status, standard output, and standard error.
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
+fn run_binary(args: &[&str]) -> (u8, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let args = args.iter().map(std::ffi::OsString::from);
+    let status = snomed_cli::run_binary(args, &mut out, &mut err);
+    (
+        status,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+#[test]
+fn commands_fail_a_directory_with_nothing_to_answer_from() {
+    // spec/16 rule 3.
+    let tmp = TempDir::new("nothing-loaded");
+    let dir = tmp.path().to_str().unwrap();
+    let out_dir = tmp.path().join("out");
+    let out_dir = out_dir.to_str().unwrap();
+    for (args, expected) in [
+        (&["load", dir][..], "no Snapshot release files loaded from"),
+        (
+            &["load", dir, "--full"],
+            "no Full release files loaded from",
+        ),
+        (&["lookup", dir, "138875005"], "no concepts loaded from"),
+        (&["ecl", dir, "*"], "no concepts loaded from"),
+        (&["classify", dir], "no OWL axioms loaded"),
+        (&["nnf", dir], "no OWL axioms loaded"),
+        (
+            &["export", dir, out_dir],
+            "no exportable Snapshot release files in",
+        ),
+    ] {
+        let (status, out, err) = run_binary(args);
+        assert_eq!((status, out.as_str()), (1, ""), "{args:?}");
+        assert!(
+            err.contains(&format!("error: {expected}")),
+            "{args:?}: {err}"
+        );
+    }
+    assert!(!Path::new(out_dir).exists());
+
+    // A query that matches nothing in a loaded release is an answer.
+    write_synthetic_release(tmp.path());
+    let (status, out, _) = run_binary(&["ecl", dir, "< 64572001"]);
+    assert_eq!((status, out.as_str()), (0, "0 match(es)\n"));
+
+    // Axiom rows that all fail to parse leave nothing to answer from either.
+    write_owl_axioms(tmp.path(), &["SubClassOf(", "NotAnAxiom(:404684003)"]);
+    for command in ["classify", "nnf"] {
+        let (status, out, err) = run_binary(&[command, dir]);
+        assert_eq!((status, out.as_str()), (1, ""), "{command}");
+        assert!(
+            err.contains("error: none of the 2 OWL axiom(s) could be parsed; the first, on "),
+            "{command}: {err}"
+        );
+    }
+}
+
+#[test]
+fn skipped_files_are_named_and_answers_do_not_vary() {
+    // spec/16 rules 1, 2 and 4.
+    let tmp = TempDir::new("skipped-files");
+    write_synthetic_release(tmp.path());
+    write_owl_axioms(tmp.path(), &["SubClassOf(:404684003 :138875005)"]);
+    write(tmp.path(), "Snapshot/notes.txt", "not a release file\n");
+    let unread = "der2_cRefset_UnheardOfSnapshot_INT_20190731.txt";
+    write(tmp.path(), &format!("Snapshot/Refset/{unread}"), "id\n");
+    let dir = tmp.path().to_str().unwrap();
+
+    for args in [
+        &["lookup", dir, "138875005"][..],
+        &["ecl", dir, "*"],
+        &["validate", dir],
+        &["classify", dir],
+        &["nnf", dir],
+    ] {
+        let (status, out, err) = run_binary(args);
+        assert_eq!(status, 0, "{args:?}: {err}");
+        assert!(err.contains("skipped 2\n"), "{args:?}: {err}");
+        assert!(
+            err.contains("notes.txt") && err.contains(unread),
+            "{args:?}: {err}"
+        );
+        assert!(!out.contains("notes.txt"), "{args:?}: {out}");
+        assert_eq!(run_binary(args).1, out, "{args:?}");
+    }
+
+    let (_, loaded, _) = run_binary(&["load", dir]);
+    assert!(
+        loaded.contains("notes.txt") && loaded.contains(unread),
+        "{loaded}"
+    );
+    assert_eq!(run_binary(&["load", dir]).1, loaded);
+
+    let (_, report, _) = run_binary(&["validate", dir]);
+    assert!(
+        report.starts_with("1 release file(s) not checked:\n") && report.contains(unread),
+        "{report}"
+    );
+    assert!(report.contains("no issues found"), "{report}");
+}
+
+#[test]
+fn a_closed_output_ends_quietly_and_other_write_failures_do_not() {
+    // spec/16 rule 6.
+    struct Failing(std::io::ErrorKind);
+    impl std::io::Write for Failing {
+        fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+            Err(self.0.into())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let run = |id: &str, kind| {
+        let mut err = Vec::new();
+        let args = ["sctid", id].map(std::ffi::OsString::from);
+        let status = snomed_cli::run_binary(args, &mut Failing(kind), &mut err);
+        (status, String::from_utf8(err).unwrap())
+    };
+    let closed = std::io::ErrorKind::BrokenPipe;
+    assert_eq!(run("138875005", closed), (0, String::new()));
+    let (status, err) = run("138875005", std::io::ErrorKind::StorageFull);
+    assert_eq!(status, 1);
+    assert!(err.starts_with("error: cannot write the output: "), "{err}");
+}
+
+#[test]
+fn export_errors_name_the_file() {
+    // spec/16 rule 5.
+    let tmp = TempDir::new("export-names-file");
+    write_synthetic_release(tmp.path());
+    let bad = "sct2_Concept_Snapshot_INT_20190731.txt";
+    write(
+        tmp.path(),
+        &format!("Snapshot/Terminology/{bad}"),
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\nmalformed\n",
+    );
+    let dir = tmp.path().to_str().unwrap();
+    let file = tmp.path().join("Snapshot/Terminology").join(bad);
+    let file = file.to_str().unwrap();
+    let out = tmp.path().join("out");
+    let out = out.to_str().unwrap();
+    for args in [
+        &["export", dir, out][..],
+        &["export", file],
+        &["export", file, out],
+    ] {
+        let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+        let error = snomed_cli::run(&args).unwrap_err();
+        assert!(
+            error.to_string().starts_with("exporting ") && error.to_string().contains(bad),
+            "{args:?}: {error}"
+        );
+        assert!(error.source().is_some(), "{args:?}");
+    }
+}
+
+#[test]
+fn nnf_marks_forms_that_omit_part_of_a_definition() {
+    // spec/14 rule 8.
+    let tmp = TempDir::new("nnf-incomplete");
+    write_synthetic_release(tmp.path());
+    write_owl_axioms(
+        tmp.path(),
+        &["SubClassOf(:404684003 ObjectIntersectionOf(:138875005 DataHasValue(:64572001 \"5\"^^xsd:decimal)))"],
+    );
+    let dir = tmp.path().to_str().unwrap();
+    let (_, form, _) = run_binary(&["nnf", dir, "404684003"]);
+    assert!(form.contains("incomplete: this form omits"), "{form}");
+    let (_, form, _) = run_binary(&["nnf", dir, "138875005"]);
+    assert!(!form.contains("incomplete"), "{form}");
+    let (_, summary, _) = run_binary(&["nnf", dir]);
+    assert!(summary.contains("1 form(s) omit"), "{summary}");
 }
 
 #[test]
@@ -1435,6 +1608,7 @@ fn export_refuses_to_write_over_its_input() {
     write(tmp.path(), CONCEPT_FILE, ONE_CONCEPT);
     let input = tmp.path().join(CONCEPT_FILE);
 
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "links are added on Unix"))]
     let mut destinations = vec![input.clone(), tmp.path().join(".").join(CONCEPT_FILE)];
     let hard = tmp.path().join("hard.ndjson");
     fs::hard_link(&input, &hard).unwrap();

@@ -664,7 +664,10 @@ still governs it: nothing on that list may be silently accepted.
     row's shared columns, per the "one row, all filters" rule above; a
     block MUST NOT be satisfied by a shared-column filter matching one
     row while a field filter matches a different one, nor by two field
-    filters each matching a different row.
+    filters each matching a different row. Chained blocks filter the same
+    rows: `{{ M a }} {{ M b }}` MUST equal `{{ M a, b }}`. The official
+    guide defines member filters as filters on "the rows of a reference
+    set", unlike `{{ C }}` and `{{ D }}`, which filter concepts.
 19. Parsing MUST reject `subExpressionConstraint`/`subRefinement`/
     `subAttributeSet` nesting beyond 100 levels with
     `EclError::MaxNestingDepthExceeded`, never recurse until the call
@@ -675,7 +678,8 @@ still governs it: nothing on that list may be silently accepted.
 20. `!!>` and `!!<` MUST evaluate their operand exactly once, then return
     respectively the members with no transitive ancestor or no transitive
     descendant inside that evaluated set. They MUST walk
-    only `SnapshotStore::parents`/`children`, and MUST preserve isolated members (including a singleton).
+    only `SnapshotStore::parents`/`children`, each edge a bounded number of
+    times however large the set is, and MUST preserve isolated members (including a singleton).
 21. A history supplement MUST preserve its operand's evaluated set and add
     the sources returned by `SnapshotStore::association_sources` for every
     selected refset/target pair. `HISTORY-MIN` MUST select SAME AS;

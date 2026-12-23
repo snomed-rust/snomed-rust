@@ -28,6 +28,11 @@ pub enum FhirError {
     /// [`FhirError::UnsupportedProperty`]: the property genuinely *is*
     /// supported, it just needs input this particular call didn't supply.
     MissingClassification(String),
+    /// `normalForm`/`normalFormTerse` was requested for a concept whose
+    /// necessary normal form omits something, such as a concrete strength
+    /// (spec/11, `NecessaryNormalFormReport::incomplete`). The expression
+    /// would not tell the concept from others, so it is refused.
+    IncompleteNormalForm(SctId),
     /// A `$expand` `url` that isn't one of the five implicit value set
     /// forms spec/11 documents (all five are implemented, including the
     /// bare `?fhir_vs=refset` form).
@@ -73,6 +78,13 @@ impl fmt::Display for FhirError {
                      pass one via `lookup`'s `nnf_report` parameter"
                 )
             }
+            FhirError::IncompleteNormalForm(id) => {
+                write!(
+                    f,
+                    "the normal form of `{id}` would omit part of its definition \
+                     (a concrete value or an unmodeled attribute)"
+                )
+            }
             FhirError::UnsupportedValueSet(url) => {
                 write!(f, "`{url}` is not a supported implicit value set")
             }
@@ -107,6 +119,10 @@ mod tests {
             (
                 FhirError::MissingClassification("normalForm".to_owned()),
                 "property `normalForm` requires a NecessaryNormalFormReport",
+            ),
+            (
+                FhirError::IncompleteNormalForm(id),
+                "the normal form of `138875005` would omit",
             ),
             (
                 FhirError::UnsupportedValueSet("bad-url".to_owned()),

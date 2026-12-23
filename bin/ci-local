@@ -131,11 +131,15 @@ ci=true
 changed_count=0
 
 if [ "$CHANGED" -eq 1 ]; then
-	if [ -n "$BASE_REF" ]; then
-		eval "$("$ROOT/bin/ci-changes" --base "$BASE_REF" --format=env)"
-	else
-		eval "$("$ROOT/bin/ci-changes" --format=env)"
-	fi
+	set -- --format=env
+	[ -z "$BASE_REF" ] || set -- --base "$BASE_REF" "$@"
+	# Not `eval "$(...)"`: that discards a failure, which would then look
+	# like "nothing changed" and pass.
+	CHANGES="$("$ROOT/bin/ci-changes" "$@")" || {
+		echo "ci-local: bin/ci-changes failed, so what changed is unknown" >&2
+		exit 2
+	}
+	eval "$CHANGES"
 fi
 
 echo "==> ci-local (mode=$MODE, changed=$CHANGED, cache=$([ "${CI_KEEP_CACHE:-0}" = "1" ] && printf kept || printf clean-room), runner=$([ "$USE_NEXTEST" -eq 1 ] && printf nextest || printf cargo-test))"
@@ -246,10 +250,10 @@ if [ "$MODE" = "full" ]; then
 	fi
 	if [ "$CHANGED" -eq 0 ] || [ "$fuzz" = "true" ]; then
 		if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
-			run_step "fuzz fmt check" run_in_dir "$ROOT/fuzz" cargo +nightly fmt --all -- --check
-			run_step "fuzz clippy" run_in_dir "$ROOT/fuzz" cargo +nightly clippy --all-targets -- -D warnings
+			run_step "fuzz fmt check" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo fmt --all -- --check
+			run_step "fuzz clippy" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo clippy --all-targets -- -D warnings
 			if command -v cargo-fuzz >/dev/null 2>&1; then
-				run_step "fuzz build" run_in_dir "$ROOT/fuzz" cargo +nightly fuzz build
+				run_step "fuzz build" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo fuzz build
 			fi
 		else
 			echo "SKIP: nightly toolchain not installed for fuzz checks" >&2

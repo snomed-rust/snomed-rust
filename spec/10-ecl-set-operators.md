@@ -30,6 +30,15 @@ the set. A singleton is therefore both its own top and bottom. This is the
 official Appendix D meaning, not the unrelated description-logic meanings
 of top and bottom (spec/10 rule 20).
 
+### Ids without a concept row
+
+A concept id written in the query that the store has no row for matches nothing
+under any operator (spec/10 rule 2). An id *reached through a set*, such as a
+member of `^ X` or a result of `(> X)`, is still a node of the graph: an
+operator applied to that set follows its relationships, and only the "or self"
+part leaves it out. So `< ^ X` can return more than `< id` for the same absent
+id. No complete release has such ids.
+
 ## History supplements
 
 The official history-supplement expansion is implemented directly: evaluate

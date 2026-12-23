@@ -46,7 +46,7 @@ pub mod refset;
 pub mod release_type;
 
 pub use error::Rf2Error;
-pub use filename::{FileType, ReleaseFileName};
+pub use filename::{FileType, RefsetKind, ReleaseFileName};
 pub use reader::{read_all, Rf2Reader};
-pub use record::Rf2Record;
+pub use record::{HeaderVariant, Rf2Record};
 pub use release_type::ReleaseType;
