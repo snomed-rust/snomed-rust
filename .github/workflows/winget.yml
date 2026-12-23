@@ -1,0 +1,62 @@
+name: winget package
+
+# Writes the winget manifests of a published release, then validates and
+# installs them on Windows, before they are submitted to microsoft/winget-pkgs
+# (spec/release-binaries rule 8, packaging/winget/README.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, such as v0.65.0
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.server_url == 'https://github.com'
+    name: install (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2025, windows-11-arm]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the manifests
+        shell: bash
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS --dir target/winget
+          dir="$(packaging/winget/write-manifests "${TAG#v}" target/winget/SHA256SUMS target/winget)"
+          echo "MANIFESTS=$dir" >> "$GITHUB_ENV"
+
+      - name: Validate and install
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          winget --version
+          winget validate --manifest $env:MANIFESTS --disable-interactivity
+          winget settings --enable LocalManifestFiles
+          winget install --manifest $env:MANIFESTS --accept-source-agreements --accept-package-agreements --disable-interactivity
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+          (Get-Command snomed).Source
+          $version = snomed --version
+          if ($version -ne "snomed $($env:TAG.TrimStart('v'))") { throw "installed $version" }
+          snomed sctid 138875005
+          snomed fake "$env:RUNNER_TEMP/release" --concepts 200
+          snomed validate "$env:RUNNER_TEMP/release"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: manifests-${{ matrix.runner }}
+          path: target/winget/manifests
+          if-no-files-found: error

@@ -7,7 +7,7 @@
 class Snomed < Formula
   desc "Command-line toolkit for SNOMED CT release files"
   homepage "https://github.com/snomed-rust/snomed-rust"
-  version "0.64.1"
+  version "0.65.0"
   license any_of: [
     "MIT",
     "Apache-2.0",
@@ -20,23 +20,23 @@ class Snomed < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.1/snomed-0.64.1-aarch64-apple-darwin.tar.gz"
-      sha256 "c13076b80ea869673e10b417615b34ccea328d7fc59c65b01053a8b97ddfc4d6"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.65.0/snomed-0.65.0-aarch64-apple-darwin.tar.gz"
+      sha256 "837a96c304ea8fc1b4c29110119208b3b3e05c5b7d57d6239e25d358e8b4ec80"
     end
     on_intel do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.1/snomed-0.64.1-x86_64-apple-darwin.tar.gz"
-      sha256 "f251fae1d5e3c8c3e6ad78b0bcb9ba597fce42a017f39778b0a2c00640d0db79"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.65.0/snomed-0.65.0-x86_64-apple-darwin.tar.gz"
+      sha256 "ceb30737a395b6ba29bae29e354d42123c74878559124dcb8a145dfd6d5c6936"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.1/snomed-0.64.1-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "43fc13d80eb8762d2b6ae71cfb8bf324d00ed2b21c89e4c9ea624efeb2cf1d4b"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.65.0/snomed-0.65.0-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "e4091745674ebf308cfe30758c92bdf6486a19d2c35e1693c8ed7803d8cfea45"
     end
     on_intel do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.64.1/snomed-0.64.1-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "f556b1dea7a05767b7bc2c7c7f9eb74328f6f0e2e2bc6dfe8578953b37d955ae"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.65.0/snomed-0.65.0-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "e9d30cb45b2da434cccc08de8c6c9477b5631403356a08a203e1283e689469a0"
     end
   end
 

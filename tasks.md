@@ -135,13 +135,19 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] A18: the smaller defects, each with a test or a sentence of
       documentation
 - [x] A15: CI tests macOS and Windows as well as Linux; `INSTALL.md` claims no
-      more than that. Not run yet: neither job exists until this is pushed
+      more than that
 - [x] A16, in the repository: actions pinned by commit hash, a release only from
       a commit that passed CI, build provenance, a weekly `cargo audit`
 - [ ] A16, on GitHub (maintainer): protect `main` and `v*` tags, turn on
       secret-scanning push protection and immutable releases
 - [x] A19: licenses, fuzz seeds, and documentation corrected; rules that could
       drift again are tested in `snomed/tests/workflows`
+
+### Release 0.65.0 (2026-12-23)
+
+- [x] CI green on `9f1800f`, macOS and Windows included; signed tag `v0.65.0`;
+      ten crates on crates.io (publish-age override as before); six attested
+      archives on the GitHub release; Homebrew formula and tap at 0.65.0
 
 ### winget package (2026-12-23)
 
