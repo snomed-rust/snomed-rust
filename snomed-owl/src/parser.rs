@@ -678,8 +678,35 @@ mod tests {
 
     #[test]
     fn rejects_too_few_intersection_operands() {
-        let err = parse("SubClassOf(:404684003 ObjectIntersectionOf(:138875005))").unwrap_err();
-        assert!(matches!(err, OwlError::UnexpectedToken { .. }), "{err:?}");
+        for input in [
+            "SubClassOf(:404684003 ObjectIntersectionOf(:138875005))",
+            "SubObjectPropertyOf(ObjectPropertyChain(:127489000) :127489000)",
+        ] {
+            let err = parse(input).unwrap_err();
+            assert!(
+                matches!(&err, OwlError::UnexpectedToken { pos, .. } if Some(*pos) == input.find(')')),
+                "{err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_unexpected_token_is_named_as_written() {
+        for (input, expected) in [
+            ("SubClassOf(()", "`(`"),
+            ("SubClassOf())", "`)`"),
+            ("SubClassOf(xsd:string)", "`xsd:string`"),
+            ("SubClassOf(\"a\")", "string literal \"a\""),
+            ("SubClassOf(^^)", "`^^`"),
+            ("SubClassOf SubClassOf", "`SubClassOf`"),
+            ("SubClassOf :138875005", "concept reference `:138875005`"),
+        ] {
+            let err = parse(input).unwrap_err();
+            assert!(
+                matches!(&err, OwlError::UnexpectedToken { found, .. } if found == expected),
+                "{input}: {err:?}"
+            );
+        }
     }
 
     #[test]
@@ -804,16 +831,13 @@ mod tests {
         // Depth 99 wrappers + leaf concept = 100 recursive entries: accepted.
         assert!(parse(&nested(MAX_NESTING_DEPTH - 1)).is_ok());
         // Depth 100 wrappers + leaf concept = 101 recursive entries: rejected.
-        let err = parse(&nested(MAX_NESTING_DEPTH)).unwrap_err();
-        assert!(
-            matches!(
-                err,
-                OwlError::MaxNestingDepthExceeded {
-                    limit: MAX_NESTING_DEPTH,
-                    ..
-                }
-            ),
-            "{err:?}"
+        let input = nested(MAX_NESTING_DEPTH);
+        assert_eq!(
+            parse(&input),
+            Err(OwlError::MaxNestingDepthExceeded {
+                pos: input.rfind(':').unwrap(),
+                limit: MAX_NESTING_DEPTH,
+            })
         );
     }
 

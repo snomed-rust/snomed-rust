@@ -591,6 +591,102 @@ mod tests {
     }
 
     #[test]
+    fn a_token_is_described_as_it_is_written() {
+        for text in [
+            "<",
+            "<<",
+            "<!",
+            "<<!",
+            ">",
+            ">>",
+            ">!",
+            ">>!",
+            "^",
+            "*",
+            "(",
+            ")",
+            ":",
+            "{{",
+            "{",
+            "}",
+            "[",
+            "]",
+            "..",
+            ".",
+            "!!>",
+            "!!<",
+            "R",
+            "=",
+            "!=",
+            "<=",
+            ">=",
+            "#",
+            "-",
+            "+",
+            "42",
+            "|a term|",
+            "\"text\"",
+            "C",
+            "D",
+            "M",
+            "active",
+            "true",
+            "false",
+            "definitionStatus",
+            "definitionStatusId",
+            "primitive",
+            "defined",
+            "moduleId",
+            "effectiveTime",
+            "term",
+            "type",
+            "typeId",
+            "language",
+            "dialectId",
+            "dialect",
+            "preferred",
+            "acceptable",
+            "someWord",
+            "fsn",
+            "syn",
+            "def",
+        ] {
+            assert_eq!(describe(&kinds(text)[0]), format!("`{text}`"));
+        }
+        for (text, name) in [
+            ("AND", "AND"),
+            (",", "AND"),
+            ("OR", "OR"),
+            ("MINUS", "MINUS"),
+            ("", "end of input"),
+        ] {
+            assert_eq!(describe(&kinds(text)[0]), name);
+        }
+    }
+
+    #[test]
+    fn operators_need_every_one_of_their_characters() {
+        // One wrong character inside each run: the lexer must not take the
+        // whole run for the operator.
+        for (input, pos, ch) in [
+            ("!1>", 0, '!'),
+            ("!1<", 0, '!'),
+            ("!!1", 0, '!'),
+            ("!", 0, '!'),
+            ("<1!", 2, '!'),
+            (">1!", 2, '!'),
+        ] {
+            assert_eq!(
+                lex(input),
+                Err(EclError::UnexpectedChar { pos, ch }),
+                "{input}"
+            );
+        }
+        assert_eq!(kinds("!!>"), [TokenKind::Top, TokenKind::Eof]);
+        assert_eq!(kinds("!!<"), [TokenKind::Bottom, TokenKind::Eof]);
+    }
+
+    #[test]
     fn concept_reference_set_probe_restores_position_on_non_id_and_lexer_error() {
         let mut non_id = Lexer::new("true");
         assert_eq!(non_id.take_concept_reference_set_start(), Ok(None));

@@ -128,3 +128,21 @@ pub(crate) fn years_later(date: EffectiveTime, years: u32) -> Option<EffectiveTi
     };
     EffectiveTime::parse(&format!("{year:04}{month:02}{day:02}")).ok()
 }
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn years_later_moves_only_leap_days() {
+        let later = |date: &str, years| {
+            years_later(EffectiveTime::parse(date).unwrap(), years).map(|d| d.as_u32())
+        };
+        assert_eq!(later("20240229", 1), Some(20_250_228));
+        assert_eq!(later("20240215", 1), Some(20_250_215));
+        assert_eq!(later("20240829", 1), Some(20_250_829));
+        assert_eq!(later("99980801", 1), Some(99_990_801));
+        assert_eq!(later("99990801", 1), None);
+    }
+}

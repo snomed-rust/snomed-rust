@@ -333,6 +333,24 @@ mod tests {
     }
 
     #[test]
+    fn issue_count_adds_up_every_category() {
+        // Distinct powers of two, so no other combination gives the total.
+        let ids = |n: usize| vec![ROOT; n];
+        let members = |n: usize| vec![MemberId::from_u128(1); n];
+        let report = ValidationReport {
+            dangling_description_concepts: ids(1),
+            dangling_relationship_sources: ids(2),
+            dangling_relationship_destinations: ids(4),
+            cyclic_concepts: ids(8),
+            rootless_concepts: ids(16),
+            unsatisfied_module_dependencies: members(32),
+            unverified_module_dependencies: members(64),
+        };
+        assert_eq!(report.issue_count(), 127);
+        assert!(!report.is_clean());
+    }
+
+    #[test]
     fn clean_store_has_no_findings() {
         let mut b = SnapshotStore::builder();
         for c in [ROOT, FINDING, DISEASE] {

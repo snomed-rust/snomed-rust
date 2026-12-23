@@ -119,6 +119,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_sequence_is_xorshift64_star() {
+        // From a separate implementation of the published algorithm (Vigna,
+        // shifts 12, 25, 27). spec/15 rule 1: changing it changes every release.
+        let mut rng = Rng::new(1);
+        for expected in [
+            5_180_492_295_206_395_165_u64,
+            12_380_297_144_915_551_517,
+            13_389_498_078_930_870_103,
+            5_599_127_315_341_312_413,
+        ] {
+            assert_eq!(rng.next_u64(), expected);
+        }
+    }
+
+    #[test]
     fn same_seed_same_sequence_and_different_seeds_differ() {
         let mut a = Rng::new(42);
         let mut b = Rng::new(42);

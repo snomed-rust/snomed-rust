@@ -128,6 +128,7 @@ mod tests {
         assert_eq!(a.month(), 7);
         assert_eq!(a.day(), 31);
         assert_eq!(a.to_string(), "20190731");
+        assert_eq!(a.as_u32(), 20190731);
     }
 
     #[test]

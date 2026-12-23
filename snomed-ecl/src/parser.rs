@@ -3657,6 +3657,45 @@ mod tests {
     }
 
     #[test]
+    fn mixed_operator_errors_name_both_operators() {
+        // spec/10 rule 5.
+        for (first, found) in [
+            ("AND", "OR"),
+            ("AND", "MINUS"),
+            ("OR", "AND"),
+            ("OR", "MINUS"),
+        ] {
+            let input = format!("404684003 {first} 64572001 {found} 22298006");
+            let pos = 20 + first.len();
+            assert_eq!(
+                parse(&input),
+                Err(EclError::MixedOperators { pos, first, found }),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn unexpected_words_in_a_description_filter_are_named() {
+        for (filter, word) in [
+            // Not a filter keyword; only `id` is lexed as a plain word.
+            ("colour = 1", "`colour`"),
+            // A language code is exactly two letters.
+            ("language = eng", "`eng`"),
+            ("language = e1", "`e1`"),
+            ("language = (en eng)", "`eng`"),
+        ] {
+            let error = parse(&format!("404684003 {{{{ D {filter} }}}}")).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .starts_with(&format!("unexpected keyword {word} ")),
+                "{filter}: {error}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_mixed_operators_without_parens() {
         let err = parse("404684003 AND 64572001 OR 22298006").unwrap_err();
         assert!(

@@ -666,6 +666,9 @@ mod tests {
             malformed[index] = "";
             assert!(RefsetMemberCore::split::<0>(&malformed).is_err());
         }
+        // Too few or too many columns: the message counts all of them.
+        let error = LanguageRefsetMember::parse_fields(&core).unwrap_err();
+        assert_eq!(error.message, "expected 7 columns, found 6");
 
         macro_rules! check {
             ($ty:ty, [$($extra:expr),* $(,)?], [$($index:expr),* $(,)?]) => {{
@@ -757,6 +760,9 @@ mod tests {
         let m = &members[0];
         assert_eq!(m.core.refset_id, constants::US_ENGLISH_LANGUAGE_REFSET);
         assert!(m.is_preferred());
+        let mut acceptable = m.clone();
+        acceptable.acceptability_id = constants::ACCEPTABLE;
+        assert!(!acceptable.is_preferred());
     }
 
     #[test]

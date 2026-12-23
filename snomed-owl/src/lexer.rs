@@ -199,6 +199,28 @@ mod tests {
     }
 
     #[test]
+    fn a_colon_joins_a_prefixed_name_only_before_a_letter() {
+        assert_eq!(
+            kinds("SubClassOf:404684003"),
+            vec![
+                TokenKind::Ident("SubClassOf".to_string()),
+                TokenKind::ConceptRef(SctId::parse("404684003").unwrap()),
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_a_single_caret() {
+        for (input, pos) in [("^", 0), ("\"1\"^xsd:integer", 3)] {
+            assert_eq!(
+                lex(input),
+                Err(OwlError::UnexpectedChar { pos, ch: '^' }),
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
     fn whitespace_between_tokens_is_insignificant() {
         assert_eq!(
             kinds("SubClassOf( :404684003\t\n:138875005 )"),

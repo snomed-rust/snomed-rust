@@ -345,6 +345,18 @@ mod tests {
     }
 
     #[test]
+    fn accepts_the_shortest_long_format_id_and_the_largest_namespace() {
+        // One item digit, seven namespace, two partition, one check digit.
+        let id = SctId::compose(1, ComponentType::Concept, Some(9_999_999)).unwrap();
+        assert_eq!(id.to_string().len(), 11);
+        assert_eq!((id.item_identifier(), id.namespace()), (1, Some(9_999_999)));
+        assert_eq!(SctId::parse(&id.to_string()), Ok(id));
+        // Three digits are the fewest that hold a partition and a check digit.
+        assert_eq!(SctId::new_unchecked(100).partition(), 10);
+        assert_eq!(SctId::new_unchecked(99).partition(), 99);
+    }
+
+    #[test]
     fn accessors_never_panic_on_unchecked_ids() {
         // `new_unchecked` accepts anything; the accessors must report "no
         // partition" rather than index past the start of the digits

@@ -136,5 +136,11 @@ mod tests {
         assert!(!validate("12a45"));
         assert_eq!(check_digit(""), None);
         assert_eq!(check_digit("12x"), None);
+        // The bytes on either side of the digits: one past `9` would index
+        // past the end of the tables.
+        for outside in ["/", ":"] {
+            assert!(!validate(outside));
+            assert_eq!(check_digit(outside), None);
+        }
     }
 }

@@ -1885,6 +1885,7 @@ mod tests {
         ]);
         let report = necessary_normal_form(&modeled_axioms);
         assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+        assert!(report.incomplete.is_empty(), "{:?}", report.incomplete);
         assert_eq!(
             report.forms[&a].attributes,
             vec![Attribute {
@@ -1895,6 +1896,20 @@ mod tests {
         );
         assert!(report.forms[&b].attributes.is_empty());
         assert!(report.forms[&c].attributes.is_empty());
+
+        // A group inside a group is not modeled: the attribute inside is the
+        // one reported, and only the form it is missing from is incomplete.
+        let nested = necessary_normal_form(&axioms(&[
+            format!("SubClassOf(:{a} :{b})"),
+            format!("SubClassOf(:{a} :{c})"),
+            format!(
+                "SubClassOf(ObjectIntersectionOf(:{b} :{c}) \
+                 ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:609096000 \
+                   ObjectSomeValuesFrom(:{r} :{d}))))"
+            ),
+        ]));
+        assert_eq!(nested.skipped, vec![reported(r)]);
+        assert_eq!(nested.incomplete, HashSet::from([a]));
 
         let grouped_axioms = axioms(&[
             format!("SubClassOf(:{a} :{b})"),

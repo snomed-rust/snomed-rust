@@ -9432,6 +9432,69 @@ mod tests {
     }
 
     #[test]
+    fn effective_time_comparisons_differ_exactly_at_the_boundary() {
+        let actual = EffectiveTime::new_unchecked(20190731);
+        // Results against the day before, the same day, and the day after.
+        for (op, expected) in [
+            (TimeComparisonOp::Eq, [false, true, false]),
+            (TimeComparisonOp::NotEq, [true, false, true]),
+            (TimeComparisonOp::Le, [false, true, true]),
+            (TimeComparisonOp::Lt, [false, false, true]),
+            (TimeComparisonOp::Ge, [true, true, false]),
+            (TimeComparisonOp::Gt, [true, false, false]),
+        ] {
+            let results = [20190730, 20190731, 20190801]
+                .map(|v| time_comparison_matches(op, actual, EffectiveTime::new_unchecked(v)));
+            assert_eq!(results, expected, "{op:?}");
+        }
+    }
+
+    #[test]
+    fn concrete_strings_match_only_inside_a_real_role_group() {
+        // spec/10: group 0 means "ungrouped", so `{ }` never matches it, and
+        // both attributes must hold in the same group.
+        let (a, b_type) = (constants::CORE_MODULE, constants::PRIMITIVE);
+        let mut b = SnapshotStore::builder();
+        let rows = [
+            // ROOT: both values, ungrouped.
+            (1, ROOT, 0, a, "x"),
+            (2, ROOT, 0, b_type, "y"),
+            // MI: both values, in one group.
+            (3, MI, 1, a, "x"),
+            (4, MI, 1, b_type, "y"),
+            // FINDING: the same values, in different groups.
+            (5, FINDING, 1, a, "x"),
+            (6, FINDING, 2, b_type, "y"),
+        ];
+        for c in [ROOT, MI, FINDING, a, b_type] {
+            b.add_concept(concept(c));
+        }
+        for (item, source_id, relationship_group, type_id, value) in rows {
+            b.add_relationship_concrete_value(RelationshipConcreteValue {
+                id: SctId::compose(9500 + item, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                source_id,
+                value: ConcreteValue::String(value.to_string()),
+                relationship_group,
+                type_id,
+                characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+        }
+        let store = b.build();
+        assert_eq!(
+            eval(&format!("* : {{ {a} = \"x\", {b_type} = \"y\" }}"), &store),
+            HashSet::from([MI])
+        );
+        assert_eq!(
+            eval(&format!("* : {a} = \"x\", {b_type} = \"y\""), &store),
+            HashSet::from([ROOT, MI, FINDING])
+        );
+    }
+
+    #[test]
     fn stated_relationships_never_match_a_refinement() {
         // spec/10 rule 6: attribute matching uses active *inferred* rows
         // only. Stated axioms live in the OWL refset (spec/07), and a

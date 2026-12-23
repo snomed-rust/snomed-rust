@@ -236,6 +236,12 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `snomed-store`/`snomed-classify` cannot move as things stand:
       `snomed-fake` depends on `snomed-classify` and dev-depends on
       `snomed-store`, so the reverse dev-dependency would be a publish cycle.
+      Recommendation (2026-12-23): leave it. It would reset every baseline
+      (`spec/rust-bench.md` rule 3), and later generator changes would alter
+      what the benchmarks measure.
+- [x] Run `cargo mutants` on every crate (audit advice, 2026-12-23) and test
+      each gap it showed. What still survives changes no result: speed-only
+      or equivalent code, and `same_file` off Unix, which only Windows runs.
 - [x] `fuzz/` target `fake_generate` over arbitrary options (45 s local run
       before the rename, no findings).
 - [x] Full, Snapshot, and Delta views with history (`releases`, spec/15

@@ -157,6 +157,58 @@ mod tests {
     }
 
     #[test]
+    fn predicates_name_one_constant_each() {
+        let time = EffectiveTime::new_unchecked(20190731);
+        let mut concept = Concept {
+            id: constants::ROOT_CONCEPT,
+            effective_time: time,
+            active: true,
+            module_id: constants::CORE_MODULE,
+            definition_status_id: constants::DEFINED,
+        };
+        assert!(concept.is_sufficiently_defined());
+        concept.definition_status_id = constants::PRIMITIVE;
+        assert!(!concept.is_sufficiently_defined());
+
+        let mut description = fsn("Term (tag)");
+        assert!(description.is_fsn() && !description.is_synonym());
+        description.type_id = constants::SYNONYM;
+        assert!(description.is_synonym() && !description.is_fsn());
+
+        let mut relationship = Relationship {
+            id: SctId::new_unchecked(1234027),
+            effective_time: time,
+            active: true,
+            module_id: constants::CORE_MODULE,
+            source_id: constants::IS_A,
+            destination_id: constants::ROOT_CONCEPT,
+            relationship_group: 0,
+            type_id: constants::IS_A,
+            characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+            modifier_id: constants::EXISTENTIAL_MODIFIER,
+        };
+        let mut concrete = RelationshipConcreteValue {
+            id: relationship.id,
+            effective_time: time,
+            active: true,
+            module_id: relationship.module_id,
+            source_id: relationship.source_id,
+            value: ConcreteValue::Number("1".to_string()),
+            relationship_group: 1,
+            type_id: constants::ROLE_GROUP,
+            characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+            modifier_id: relationship.modifier_id,
+        };
+        assert!(relationship.is_is_a() && relationship.is_inferred());
+        assert!(concrete.is_inferred());
+        relationship.type_id = constants::ROLE_GROUP;
+        relationship.characteristic_type_id = constants::STATED_RELATIONSHIP;
+        concrete.characteristic_type_id = constants::STATED_RELATIONSHIP;
+        assert!(!relationship.is_is_a() && !relationship.is_inferred());
+        assert!(!concrete.is_inferred());
+    }
+
+    #[test]
     fn semantic_tag_extraction() {
         assert_eq!(
             fsn("Myocardial infarction (disorder)").semantic_tag(),
