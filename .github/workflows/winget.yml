@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-2025, windows-2022, windows-11-arm]
+        runner: [windows-2022, windows-11-arm]
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
@@ -38,7 +38,8 @@ jobs:
           dir="$(packaging/winget/write-manifests "${TAG#v}" target/winget/SHA256SUMS target/winget)"
           echo "MANIFESTS=$dir" >> "$GITHUB_ENV"
 
-      # The runner's own winget is missing (ARM) or too old for the schema.
+      # These images have no winget. windows-2025 has one too old for the schema,
+      # and it cannot be updated there.
       - name: Install the current winget
         shell: pwsh
         run: |
