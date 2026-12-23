@@ -159,9 +159,12 @@ shape*, not one number, is what a regression shows up in.
    existentials`, `transitive_property_composes_across_two_hops`,
    `property_chain_composes_two_distinct_roles`) for the pattern: a GCI
    whose antecedent is only reachable via the new rule.
-5. Move the construct out of spec/13's "Not yet implemented" list into
+5. Teach `tests/oracle` the same construct: its slow reasoner applies the
+   rules directly to the expressions, so it catches a rule that is wrong
+   rather than merely unused. Raise its `SEEDS` while you work.
+6. Move the construct out of spec/13's "Not yet implemented" list into
    the normal-form/rule tables, in the same change.
-6. Extend `fuzz/fuzz_targets/classify_axioms.rs` with whatever invariant
+7. Extend `fuzz/fuzz_targets/classify_axioms.rs` with whatever invariant
    the new rule establishes. It already asserts that completion
    terminates, that subsumer sets are strict and transitively closed, and
    that normal-form parents are entailed, mutually non-redundant, and

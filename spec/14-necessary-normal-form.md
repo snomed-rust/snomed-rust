@@ -72,10 +72,11 @@ implementation does:
 3. **Second pass**: re-normalize the concepts Rule 3 could possibly
    affect — those holding an attribute whose type is, or is a subtype of,
    some chain's source type `t`. Every other concept would recompute to
-   the identical form, so it is skipped. A re-normalized concept's
-   *inherited* fragments still come from its ancestors' frozen first-pass
-   forms, never from partially updated second-pass state, so the pass is
-   order-independent (spec/09 rule 5).
+   the identical form, so it is skipped. The pass starts from the concept's
+   own frozen first-pass result, never from partially updated second-pass
+   state, so it is order-independent (spec/09 rule 5). Nor does it start
+   again from the stated groups: an attribute rule 2 already removed has no
+   edge in the graphs, so it must not serve as a witness (rule 6 below).
 
 Reachability requires at least one `s`-edge and closes upward over concept
 subsumption: `D` reaches `C` via `s` when `C` is a concept reachable from
@@ -288,6 +289,14 @@ normalization) and classify each:
    fragments or groups with no strictly stronger witness, redundancy
    elimination MUST retain one deterministic representative rather than
    eliminating the whole cycle or role group.
+   The edges `D` follows to reach `C` belong to other concepts' first-pass
+   forms, and the second pass may remove them too. So a chain MUST NOT remove
+   an attribute of `X` when `D` leads back to `X` (or a concept equivalent to
+   it) through attributes, grouped or not, whose type is, or is a subtype of,
+   any chain's source or destination. Otherwise two removals could each rest
+   on the other, as when two concepts are each part of the other, and both
+   attributes would be lost. Without such cycles nothing changes; with them
+   the form may keep a redundant attribute, never lose one.
 7. Modeled existential conclusions (plain-concept ungrouped attributes
    and `609096000` role groups, including mixed `DataHasValue` groups) of
    general concept inclusions (`SubClassOf` with a compound premise, and

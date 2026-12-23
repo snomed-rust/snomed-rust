@@ -119,7 +119,7 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
         affected.sort_unstable();
 
         for c in affected {
-            let candidates = recompute_groups(c, &ctx, (&chains, &graphs));
+            let candidates = recompute_groups(c, &ctx, &chains, &graphs);
             let is_a = proximal.get(&c).cloned().unwrap_or(Vec::new());
             record_form(&mut forms, &mut skipped, c, finalize(is_a, candidates));
         }
@@ -280,6 +280,9 @@ fn property_chains(axioms: &[Axiom]) -> Vec<PropertyChain> {
 #[derive(Debug, Default)]
 struct NodeGraphs {
     edges: HashMap<(SctId, SctId), Vec<SctId>>,
+    /// `concept --> filler` for every attribute, grouped or not, that can
+    /// take part in any chain: what a Rule 2 removal can depend on.
+    links: HashMap<SctId, Vec<SctId>>,
 }
 
 impl NodeGraphs {
@@ -290,8 +293,18 @@ impl NodeGraphs {
     ) -> Self {
         let traversable: HashSet<SctId> = chains.iter().map(|c| c.destination).collect();
         let mut edges: HashMap<(SctId, SctId), Vec<SctId>> = HashMap::new();
+        let mut links: HashMap<SctId, Vec<SctId>> = HashMap::new();
         for (&concept, form) in forms {
             for attribute in &form.attributes {
+                if chains.iter().any(|chain| {
+                    role_in_closure(attribute.type_id, chain.source, role_ancestors)
+                        || role_in_closure(attribute.type_id, chain.destination, role_ancestors)
+                }) {
+                    links
+                        .entry(concept)
+                        .or_default()
+                        .push(attribute.destination_id);
+                }
                 // Only ungrouped (group 0) attributes participate in
                 // property-chain traversal: a role-grouped attribute sits
                 // inside `∃RoleGroup.(...)` and does not compose directly
@@ -313,7 +326,25 @@ impl NodeGraphs {
             targets.sort_unstable();
             targets.dedup();
         }
-        NodeGraphs { edges }
+        NodeGraphs { edges, links }
+    }
+
+    /// Whether following any chain-relevant attributes from `from`, however
+    /// many, arrives at a member of `subject` (spec/14 rule 6).
+    fn leads_to(&self, from: SctId, subject: &[SctId]) -> bool {
+        let mut seen = HashSet::from([from]);
+        let mut queue = vec![from];
+        while let Some(node) = queue.pop() {
+            if subject.contains(&node) {
+                return true;
+            }
+            for &next in self.links.get(&node).into_iter().flatten() {
+                if seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        false
     }
 
     /// Everything reachable from `from` by following at least one `property`
@@ -359,6 +390,15 @@ impl NodeGraphs {
         reached.extend(ancestors);
         reached
     }
+}
+
+/// What Rule 2 needs, on the second pass only.
+#[derive(Debug, Clone, Copy)]
+struct ChainRule<'a> {
+    chains: &'a [PropertyChain],
+    graphs: &'a NodeGraphs,
+    /// The equivalence class whose attributes are being reduced.
+    subject: &'a [SctId],
 }
 
 struct Context<'a> {
@@ -416,7 +456,6 @@ fn combine_groups(
     class: &[SctId],
     inherited: impl IntoIterator<Item = GroupCandidate>,
     ctx: &Context<'_>,
-    chains: Option<(&[PropertyChain], &NodeGraphs)>,
 ) -> Vec<GroupCandidate> {
     let mut own = Vec::new();
     for profile in class.iter().filter_map(|member| ctx.profiles.get(member)) {
@@ -446,14 +485,14 @@ fn combine_groups(
                 std::mem::take(&mut group.fragments),
                 ctx.role_ancestors,
                 ctx.classification,
-                chains,
+                None,
             );
         }
         tier.sort_by(|a, b| a.fragments.cmp(&b.fragments).then(b.group0.cmp(&a.group0)));
         all.extend(tier);
     }
     reduce_by_implication(all, |a, b| {
-        group_is_same_or_stronger(a, b, ctx.role_ancestors, ctx.classification, chains)
+        group_is_same_or_stronger(a, b, ctx.role_ancestors, ctx.classification, None)
     })
 }
 
@@ -485,7 +524,7 @@ fn groups_for(c: SctId, ctx: &mut Context<'_>) -> Vec<GroupCandidate> {
         // Every parent is cached now. `c` is the bottom of the stack, so its
         // class is the last one computed and the one returned.
         let inherited = first_pass_groups(&pending.parents, ctx);
-        candidates = combine_groups(&pending.class, inherited, ctx, None);
+        candidates = combine_groups(&pending.class, inherited, ctx);
         for member in pending.class {
             ctx.cache.insert(member, candidates.clone());
         }
@@ -520,18 +559,36 @@ fn first_pass_groups(parents: &[SctId], ctx: &Context<'_>) -> Vec<GroupCandidate
         .collect()
 }
 
-/// Re-normalizes `c` during Pass 2 using the frozen first-pass cache for
-/// inherited groups, so second-pass results never depend on the order in
-/// which affected concepts are visited (spec/14, spec/09 rule 5).
+/// Applies Rule 2 to `c`'s first-pass groups. It starts from that frozen
+/// result, not from the stated and inherited groups: an attribute that Rule 1
+/// already removed must not return as the witness for another removal,
+/// because the node graphs do not contain it (spec/14 rule 6). Second-pass
+/// results never depend on the order in which concepts are visited (spec/09
+/// rule 5).
 fn recompute_groups(
     c: SctId,
     ctx: &Context<'_>,
-    chains: (&[PropertyChain], &NodeGraphs),
+    chains: &[PropertyChain],
+    graphs: &NodeGraphs,
 ) -> Vec<GroupCandidate> {
     let class = equivalence_class(c, ctx.classification);
-    let parents = class_parents(&class, ctx.proximal);
-    let inherited = first_pass_groups(&parents, ctx);
-    combine_groups(&class, inherited, ctx, Some(chains))
+    let rule = Some(ChainRule {
+        chains,
+        graphs,
+        subject: &class,
+    });
+    let mut groups = first_pass_groups(&[c], ctx);
+    for group in &mut groups {
+        group.fragments = reduce_fragments(
+            std::mem::take(&mut group.fragments),
+            ctx.role_ancestors,
+            ctx.classification,
+            rule,
+        );
+    }
+    reduce_by_implication(groups, |a, b| {
+        group_is_same_or_stronger(a, b, ctx.role_ancestors, ctx.classification, rule)
+    })
 }
 
 /// Reduces redundant attributes *within* a single group using the same
@@ -542,7 +599,7 @@ fn reduce_fragments(
     mut fragments: Vec<RawAttribute>,
     role_ancestors: &HashMap<SctId, HashSet<SctId>>,
     classification: &Classification,
-    chains: Option<(&[PropertyChain], &NodeGraphs)>,
+    chains: Option<ChainRule<'_>>,
 ) -> Vec<RawAttribute> {
     fragments.sort_unstable();
     fragments.dedup();
@@ -602,7 +659,7 @@ fn group_is_same_or_stronger(
     other: &GroupCandidate,
     role_ancestors: &HashMap<SctId, HashSet<SctId>>,
     classification: &Classification,
-    chains: Option<(&[PropertyChain], &NodeGraphs)>,
+    chains: Option<ChainRule<'_>>,
 ) -> bool {
     other.fragments.iter().all(|&weaker| {
         candidate.fragments.iter().any(|&stronger| {
@@ -622,6 +679,8 @@ fn group_is_same_or_stronger(
 /// **Rule 2 — property chains.** Given a chain `t ∘ s ⊑ p` with `p ⊑ r`,
 /// `A` is redundant when `u ⊑ t` and `D` reaches `C` via at least one
 /// ungrouped `s`-edge (transitively when `p ⊑ t` or `s` is transitive).
+/// Those edges may be removed in turn, so `D` must not lead back to the
+/// subject: two removals could then rest on each other (spec/14 rule 6).
 /// Only available on the second pass, when `chains` is `Some` — the node
 /// graphs it needs are built from the first pass's forms.
 fn fragment_is_same_or_stronger(
@@ -629,7 +688,7 @@ fn fragment_is_same_or_stronger(
     weaker: RawAttribute,
     role_ancestors: &HashMap<SctId, HashSet<SctId>>,
     classification: &Classification,
-    chains: Option<(&[PropertyChain], &NodeGraphs)>,
+    chains: Option<ChainRule<'_>>,
 ) -> bool {
     let (u, d) = stronger;
     let (r, c) = weaker;
@@ -640,10 +699,15 @@ fn fragment_is_same_or_stronger(
     }
 
     // Rule 2.
-    let Some((chains, graphs)) = chains else {
+    let Some(ChainRule {
+        chains,
+        graphs,
+        subject,
+    }) = chains
+    else {
         return false;
     };
-    chains
+    let reached = chains
         .iter()
         .filter(|chain| {
             role_in_closure(chain.inferred, r, role_ancestors)
@@ -659,7 +723,8 @@ fn fragment_is_same_or_stronger(
             graphs
                 .chain_closure(d, chain.destination, transitive, classification)
                 .contains(&c)
-        })
+        });
+    reached && !graphs.leads_to(d, subject)
 }
 
 /// The 1-based group number of the `index`-th numbered group, or `None` when it does
@@ -1190,6 +1255,100 @@ mod tests {
     }
 
     #[test]
+    fn a_chain_follows_one_edge_unless_its_destination_is_transitive() {
+        // `t ∘ s ⊑ r` says nothing about two `s` edges in a row. Another
+        // chain that only starts or only ends with `s` does not make `s`
+        // transitive (spec/14).
+        let (t, s, r, q) = (id(1236), id(1237), id(1238), id(1239));
+        let (a, b, c, d) = (id(1240), id(1241), id(1242), id(1243));
+        let some = |x: SctId, role: SctId, y: SctId| {
+            ax(&format!(
+                "SubClassOf(:{x} ObjectSomeValuesFrom(:{role} :{y}))"
+            ))
+        };
+        let chain = |first: SctId, second: SctId, sup: SctId| {
+            ax(&format!(
+                "SubObjectPropertyOf(ObjectPropertyChain(:{first} :{second}) :{sup})"
+            ))
+        };
+        let keeps_r = |other: Axiom| {
+            let axioms = [
+                chain(t, s, r),
+                other,
+                some(a, t, b),
+                some(a, r, d),
+                some(b, s, c),
+                some(c, s, d),
+            ];
+            necessary_normal_form(&axioms).forms[&a]
+                .attributes
+                .iter()
+                .any(|attribute| attribute.type_id == r)
+        };
+        assert!(keeps_r(chain(s, q, s)));
+        assert!(keeps_r(chain(q, s, s)));
+        assert!(!keeps_r(chain(s, s, s)));
+    }
+
+    #[test]
+    fn cyclic_parts_never_remove_each_others_justification() {
+        // spec/14 rule 6. Each removal below would rest on an edge that the
+        // same pass also removes.
+        let part_of = id(1230);
+        let (a, b, whole) = (id(1231), id(1232), id(1233));
+        let parts = |axioms: &[Axiom], c: SctId| -> Vec<SctId> {
+            necessary_normal_form(axioms).forms[&c]
+                .attributes
+                .iter()
+                .map(|attribute| attribute.destination_id)
+                .collect()
+        };
+        let transitive = ax(&format!("TransitiveObjectProperty(:{part_of})"));
+        let part = |c: SctId, d: SctId| {
+            ax(&format!(
+                "SubClassOf(:{c} ObjectSomeValuesFrom(:{part_of} :{d}))"
+            ))
+        };
+
+        // A concept that is part of itself.
+        let own_part = [transitive.clone(), part(a, a), part(a, whole)];
+        assert_eq!(parts(&own_part, a), vec![a, whole]);
+
+        // Two concepts that are each part of the other.
+        let mutual = [
+            transitive.clone(),
+            part(a, b),
+            part(b, a),
+            part(a, whole),
+            part(b, whole),
+        ];
+        assert_eq!(parts(&mutual, a), vec![b, whole]);
+        assert_eq!(parts(&mutual, b), vec![a, whole]);
+
+        // An attribute the first pass removed is no witness in the second:
+        // here `a` is part of `b` and `b` part of `a`, but `b`'s own row
+        // is implied by a more specific one it inherits.
+        let (c, sub) = (id(1235), |x: SctId, y: SctId| {
+            ax(&format!("SubClassOf(:{x} :{y})"))
+        });
+        let inherited = [
+            transitive.clone(),
+            part(a, c),
+            part(a, b),
+            sub(b, a),
+            part(b, a),
+            sub(c, b),
+        ];
+        assert_eq!(parts(&inherited, a), vec![c]);
+
+        // The cycle does not protect attributes of a concept outside it.
+        let outside = id(1234);
+        let mut from_outside = mutual.to_vec();
+        from_outside.extend([part(outside, a), part(outside, whole)]);
+        assert_eq!(parts(&from_outside, outside), vec![a]);
+    }
+
+    #[test]
     fn a_chain_does_not_eliminate_an_unreachable_attribute() {
         // The guard against over-elimination: same chain, but Hand is not
         // part of Foot, so both sites survive. Rule 2 must fire on
@@ -1258,10 +1417,21 @@ mod tests {
             Axiom::TransitiveObjectProperty(role),
         ]);
         assert_eq!(chains.len(), 2);
+        // A longer chain is not a relationship-level rule (spec/14).
+        let long = Axiom::SubObjectPropertyOf {
+            sub: snomed_owl::ObjectPropertyExpression::Chain(vec![role; 3]),
+            sup: role,
+        };
+        assert!(property_chains(&[long]).is_empty());
 
         let graphs = NodeGraphs {
             edges: HashMap::from([((a, destination), vec![b]), ((b, destination), vec![a])]),
+            links: HashMap::from([(a, vec![b]), (b, vec![a, inferred])]),
         };
+        assert!(graphs.leads_to(a, &[a]));
+        assert!(graphs.leads_to(a, &[role, inferred]));
+        assert!(!graphs.leads_to(inferred, &[a, b]));
+        assert!(!graphs.leads_to(a, &[role]));
         let classification = Classification {
             subsumers: HashMap::from([(b, HashSet::from([inferred]))]),
         };

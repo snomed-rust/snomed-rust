@@ -28,6 +28,9 @@ because its dev-dependency on it must already be on crates.io), not independentl
 - **Loading and export:** the Identifier column order of older releases, and
   `languageCode` for `languageDialectCode` in annotation files, are accepted.
   Either one aborted the load.
+- **Necessary normal form:** attributes that form a cycle, such as two
+  structures that are each part of the other, no longer remove each other
+  through a property chain (spec/14 rule 6).
 
 ## [0.64.1] — 2026-12-23
 

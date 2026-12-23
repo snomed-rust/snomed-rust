@@ -446,6 +446,46 @@ mod tests {
     }
 
     #[test]
+    fn long_role_chains_do_not_share_intermediate_roles() {
+        use snomed_owl::{ClassExpression, ObjectPropertyExpression};
+
+        // Two three-step chains: the start of one followed by the end of the
+        // other entails nothing (spec/13).
+        let some =
+            |attribute: u64, filler: ClassExpression| ClassExpression::ObjectSomeValuesFrom {
+                attribute: SctId::new_unchecked(attribute),
+                filler: Box::new(filler),
+            };
+        let concept = |c: u64| ClassExpression::Concept(SctId::new_unchecked(c));
+        let subsumed = |steps: [u64; 3]| {
+            let chain = |roles: [u64; 3]| Axiom::SubObjectPropertyOf {
+                sub: ObjectPropertyExpression::Chain(roles.map(SctId::new_unchecked).to_vec()),
+                sup: SctId::new_unchecked(107),
+            };
+            let [first, second, third] = steps;
+            let axioms = [
+                chain([101, 102, 103]),
+                chain([104, 105, 106]),
+                Axiom::SubClassOf {
+                    sub: concept(1),
+                    sup: some(first, some(second, some(third, concept(2)))),
+                },
+                Axiom::SubClassOf {
+                    sub: some(107, concept(2)),
+                    sup: concept(3),
+                },
+            ];
+            classify(&axioms)
+                .classification
+                .is_subsumed_by(SctId::new_unchecked(1), SctId::new_unchecked(3))
+        };
+        assert!(subsumed([101, 102, 103]));
+        assert!(subsumed([104, 105, 106]));
+        assert!(!subsumed([101, 102, 106]));
+        assert!(!subsumed([104, 105, 103]));
+    }
+
+    #[test]
     fn reports_skipped_constructs_without_dropping_the_rest_of_the_axiom() {
         let a = id(1070);
         let b = id(1071);
