@@ -21,7 +21,7 @@ pub struct HeaderVariant {
 
 /// A typed RF2 row. Implementors declare their exact header and how to build
 /// themselves from one row's tab-separated fields (already split;
-/// implementations validate `fields.len() == Self::HEADER.len()` so direct
+/// implementations check that there is one field per header column, so direct
 /// calls never panic).
 pub trait Rf2Record: Sized {
     /// The exact expected header columns, in order.

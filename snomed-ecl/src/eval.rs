@@ -2353,12 +2353,12 @@ mod tests {
         };
         let mut state = 1_u64;
         let mut below = |bound: u64| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
+            state ^= state << 13_i32;
+            state ^= state >> 7_i32;
+            state ^= state << 17_i32;
             state.checked_rem(bound).unwrap()
         };
-        for _ in 0..300 {
+        for _ in 0_i32..300_i32 {
             let size = below(8).saturating_add(2);
             let mut b = SnapshotStore::builder();
             b.add_concepts((0..size.saturating_sub(1)).map(|i| concept(id(i))));
@@ -9776,7 +9776,7 @@ mod tests {
         let attr = SctId::compose(1500, ComponentType::Concept, None).unwrap();
 
         let mut expr = format!("*: {attr} = *");
-        for _ in 0..10 {
+        for _ in 0_i32..10_i32 {
             expr = format!("{expr} : {attr} = *");
         }
         assert!(

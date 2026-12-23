@@ -1265,7 +1265,7 @@ mod tests {
             },
         ];
         expected.sort_by_key(|x| (x.type_id, x.destination_id));
-        for _ in 0..30 {
+        for _ in 0_i32..30_i32 {
             let report = necessary_normal_form(&axioms);
             assert_eq!(report.forms[&a].is_a, vec![p]);
             assert_eq!(report.forms[&b].is_a, vec![p]);

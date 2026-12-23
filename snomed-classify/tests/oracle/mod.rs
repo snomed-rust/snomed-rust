@@ -33,9 +33,9 @@ impl Random {
     }
 
     fn below(&mut self, limit: u64) -> u64 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 7;
-        self.0 ^= self.0 << 17;
+        self.0 ^= self.0 << 13_i32;
+        self.0 ^= self.0 >> 7_i32;
+        self.0 ^= self.0 << 17_i32;
         (self.0 >> 11) % limit
     }
 }

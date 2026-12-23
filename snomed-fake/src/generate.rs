@@ -602,8 +602,8 @@ fn plan(rng: &mut Rng, options: &FakeOptions, counts: &Counts, ids: &[SctId]) ->
             .unwrap_or((constants::ROOT_CONCEPT, "finding"));
         let mut definition = Definition::under(parent);
         if rng.chance(options.attribute_percent) {
-            let group_size = if rng.chance(50) { 2 } else { 1 };
-            for _ in 0..group_size {
+            let group_size = if rng.chance(50) { 2_i32 } else { 1_i32 };
+            for _ in 0_i32..group_size {
                 if let Some(attribute) = rng.pick(&attribute_types) {
                     let value = rng.pick(&pool).map_or(parent, |(value, _)| value);
                     definition.attributes.push((attribute, value));

@@ -144,9 +144,9 @@ impl SctId {
             return Err(SctIdError::ZeroItemIdentifier);
         }
         let type_digit = match component {
-            ComponentType::Concept => 0,
-            ComponentType::Description => 1,
-            ComponentType::Relationship => 2,
+            ComponentType::Concept => 0_i32,
+            ComponentType::Description => 1_i32,
+            ComponentType::Relationship => 2_i32,
         };
         let payload = match namespace {
             None => format!("{item}0{type_digit}"),

@@ -99,7 +99,7 @@ fn binary_reports_position_of_non_unicode_argument() {
         .arg(invalid)
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(1_i32));
     assert!(output.stdout.is_empty());
     assert_eq!(output.stderr, b"error: argument 2 is not valid Unicode\n");
 }
@@ -114,7 +114,7 @@ fn binary_entry_point_prints_success_and_error_results() {
         .contains("Usage: snomed [COMMAND]"));
 
     let error = Command::new(binary).arg("not-a-command").output().unwrap();
-    assert_eq!(error.status.code(), Some(1));
+    assert_eq!(error.status.code(), Some(1_i32));
     assert!(String::from_utf8(error.stderr).unwrap().contains("error:"));
 
     let sctid = Command::new(binary)
@@ -126,7 +126,7 @@ fn binary_entry_point_prints_success_and_error_results() {
         .args(["sctid", "138875005", "404684003"])
         .output()
         .unwrap();
-    assert_eq!(extra.status.code(), Some(1));
+    assert_eq!(extra.status.code(), Some(1_i32));
     assert!(extra.stdout.is_empty());
     let stderr = String::from_utf8(extra.stderr).unwrap();
     assert!(
@@ -727,12 +727,12 @@ fn classification_summaries_cap_long_failure_and_skip_lists() {
     let mut contents = String::from(
         "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression\n",
     );
-    for index in 1..=6 {
+    for index in 1_i32..=6_i32 {
         contents.push_str(&format!(
             "80000000-0000-4000-8000-{index:012}\t20190731\t1\t900000000000207008\t733073007\t138875005\tSubClassOf(:138875005 ObjectUnionOf(:138875005 :138875005))\n"
         ));
     }
-    for index in 7..=12 {
+    for index in 7_i32..=12_i32 {
         contents.push_str(&format!(
             "80000000-0000-4000-8000-{index:012}\t20190731\t1\t900000000000207008\t733073007\t138875005\tReflexiveObjectProperty(:116680003)\n"
         ));
@@ -1126,7 +1126,7 @@ fn validate_binary_exits_non_zero_on_findings_and_prints_the_report() {
         .args(["validate", tmp.path().to_str().unwrap()])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(1_i32));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("nothing to validate"), "{stdout}");
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -1349,7 +1349,7 @@ fn validate_binary_reports_dangling_sources_when_no_concepts_were_loaded() {
         .arg(tmp.path())
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(1_i32));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("1 issue(s) found"), "{stdout}");
     assert!(

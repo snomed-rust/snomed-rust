@@ -1,7 +1,8 @@
 //! Production code carries no saturating, wrapping, or overflowing
 //! arithmetic, no unwrapped checked result, and no parse whose error is
 //! discarded for a default (`spec/rust-checked-arithmetic/`, RCA-ENF-5
-//! and RCA-ENF-7).
+//! and RCA-ENF-7), and the lints it lists are configured (RCA-ENF-1 and
+//! RCA-ENF-2).
 //!
 //! The policy states these as `rg` searches CI must run. No lint catches
 //! them, so they live here as a test instead: `cargo test` runs it in
@@ -216,6 +217,43 @@ fn production_code_passes_the_checked_arithmetic_greps() {
         files.len(),
         problems.join("\n")
     );
+}
+
+/// RCA-ENF-1 and RCA-ENF-2 list what the workspace must configure. A lint
+/// missing from the manifest reports nothing, so compare the lists here.
+#[test]
+fn the_lint_configuration_is_what_the_spec_lists() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if !root.join("spec").is_dir() {
+        return; // A packaged crate has no workspace around it.
+    }
+    let read = |path: &str| fs::read_to_string(root.join(path)).unwrap();
+    let spec = read("spec/rust-checked-arithmetic/enforcement-and-testing.md");
+    let manifest = read("Cargo.toml");
+    let clippy = read("clippy.toml");
+    let missing = |marker: &str, config: &str| -> Vec<String> {
+        let (_, block) = spec.split_once(marker).unwrap();
+        let (block, _) = block.split_once("```").unwrap();
+        let settings = block.lines().map(str::trim);
+        let settings: Vec<&str> = settings
+            .filter(|line| line.contains(" = ") && !line.starts_with('#'))
+            .collect();
+        assert!(settings.len() > 5, "no settings found after `{marker}`");
+        let present = |setting: &str| config.lines().any(|line| line.trim() == setting);
+        let absent = settings.into_iter().filter(|setting| !present(setting));
+        absent.map(str::to_string).collect()
+    };
+    let none: [&str; 0] = [];
+    assert_eq!(missing("[workspace.lints.clippy]\n", &manifest), none);
+    assert_eq!(missing("in `clippy.toml`:\n\n  ```toml\n", &clippy), none);
+
+    for member in workspace_members(&manifest) {
+        let manifest = read(&format!("{member}/Cargo.toml"));
+        assert!(
+            manifest.contains("[lints]\nworkspace = true"),
+            "{member} does not take the workspace lints"
+        );
+    }
 }
 
 /// The scanner itself: each search finds what it exists to find, and

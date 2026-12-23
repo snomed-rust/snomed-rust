@@ -156,8 +156,8 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       Windows archive on every push
 - [x] Installed on Windows x86-64 and ARM by `.github/workflows/winget.yml`;
       submitted as [winget-pkgs 515268](https://github.com/microsoft/winget-pkgs/pull/515268)
-- [ ] The maintainer signs Microsoft's CLA there; when it is merged, drop the
-      not-available notes (`packaging/winget/README.md`)
+- [ ] When a winget moderator has merged it, drop the not-available notes
+      (`packaging/winget/README.md`)
 
 ### Release 0.64.0 (2026-12-22)
 
@@ -197,14 +197,12 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       target. Entries below that predate this keep the old names.
 - [x] Fixed: reserved ids from a low `first_item`, invalid `effective_time`,
       repeated CLI flags, and stale dependency, crate-count, and command text.
-- [ ] Enable the `indexing_slicing` and `string_slice` lints that
-      `spec/rust-checked-arithmetic` (RCA-ENF-1) requires. They are missing
-      from `Cargo.toml` (about 148 warnings, most in `snomed-rf2`), although
-      `docs/tasks-archive-60.md` records them as done.
-- [ ] `snomed` panics on a closed stdout pipe (`print!` in
-      `snomed-cli/src/main.rs`; also before 0.63.0).
-- [ ] Maintainer: publish `snomed-fake` with the next release, and decide
-      whether to yank `snomed-random`.
+- [x] Enable the lints `spec/rust-checked-arithmetic` (RCA-ENF-1) lists that
+      `Cargo.toml` lacked, 2026-12-23: `indexing_slicing`, `string_slice`, and
+      `default_numeric_fallback`. `snomed/tests/checked_arithmetic` now compares
+      the configuration with the spec.
+- [x] `snomed` panicked on a closed stdout pipe (fixed in 0.65.0).
+- [x] `snomed-fake` is published (0.64.0); the yank decision is above.
 
 ### Random releases and clap (2026-12-21)
 

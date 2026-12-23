@@ -52,9 +52,9 @@ impl Rng {
     /// The next 64 pseudo-random bits.
     pub fn next_u64(&mut self) -> u64 {
         let mut x = self.state;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
+        x ^= x >> 12_i32;
+        x ^= x << 25_i32;
+        x ^= x >> 27_i32;
         self.state = x;
         // The low 64 bits of the product: multiplication modulo 2^64,
         // computed exactly in u128 rather than with wrapping arithmetic.
@@ -123,9 +123,9 @@ mod tests {
         let mut a = Rng::new(42);
         let mut b = Rng::new(42);
         let mut c = Rng::new(43);
-        let first: Vec<u64> = (0..8).map(|_| a.next_u64()).collect();
-        let second: Vec<u64> = (0..8).map(|_| b.next_u64()).collect();
-        let third: Vec<u64> = (0..8).map(|_| c.next_u64()).collect();
+        let first: Vec<u64> = (0_i32..8_i32).map(|_| a.next_u64()).collect();
+        let second: Vec<u64> = (0_i32..8_i32).map(|_| b.next_u64()).collect();
+        let third: Vec<u64> = (0_i32..8_i32).map(|_| c.next_u64()).collect();
         assert_eq!(first, second);
         assert_ne!(first, third);
     }
@@ -150,24 +150,26 @@ mod tests {
     fn below_chance_and_pick_stay_in_range() {
         let mut rng = Rng::new(7);
         let five = NonZeroU64::new(5).unwrap();
-        assert!((0..1000).all(|_| rng.below(five) < 5));
-        assert!((0..1000).all(|_| !rng.chance(0)));
-        assert!((0..1000).all(|_| rng.chance(100)));
-        assert!((0..1000).all(|_| rng.chance(255)));
-        let some = (0..1000).filter(|_| rng.chance(50)).count();
+        assert!((0_i32..1_000_i32).all(|_| rng.below(five) < 5));
+        assert!((0_i32..1_000_i32).all(|_| !rng.chance(0)));
+        assert!((0_i32..1_000_i32).all(|_| rng.chance(100)));
+        assert!((0_i32..1_000_i32).all(|_| rng.chance(255)));
+        let some = (0_i32..1_000_i32).filter(|_| rng.chance(50)).count();
         assert!((300..700).contains(&some), "{some}");
         assert_eq!(rng.pick::<u8>(&[]), None);
-        assert_eq!(rng.pick(&[9]), Some(9));
-        assert!((0..100).all(|_| rng.pick(&[1, 2, 3]).is_some_and(|x| (1..=3).contains(&x))));
+        assert_eq!(rng.pick(&[9_i32]), Some(9_i32));
+        assert!((0_i32..100_i32).all(|_| rng
+            .pick(&[1_i32, 2_i32, 3_i32])
+            .is_some_and(|x| (1_i32..=3_i32).contains(&x))));
     }
 
     #[test]
     fn uuid_has_version_4_and_variant_1() {
         let mut rng = Rng::new(3);
-        for _ in 0..100 {
+        for _ in 0_i32..100_i32 {
             let uuid = rng.uuid();
-            assert_eq!((uuid >> 76) & 0xF, 4);
-            assert_eq!((uuid >> 62) & 0b11, 0b10);
+            assert_eq!((uuid >> 76_i32) & 0xF, 4);
+            assert_eq!((uuid >> 62_i32) & 0b11, 0b10);
         }
     }
 }

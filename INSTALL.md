@@ -53,8 +53,8 @@ cargo add snomed-fake      # seeded, fictional releases
 ```
 
 Each crate depends only on the ones below it and on the Rust standard library.
-There are no feature flags to choose between and no optional dependencies:
-what you add is what you get.
+These crates have no feature flags and no optional dependencies: what you add
+is what you get.
 
 Then:
 

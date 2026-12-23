@@ -152,14 +152,17 @@ mod tests {
 
     #[test]
     fn enforces_month_lengths_and_gregorian_leap_years() {
-        for (index, last_day) in [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-            .into_iter()
-            .enumerate()
+        for (index, last_day) in [
+            31_i32, 28_i32, 31_i32, 30_i32, 31_i32, 30_i32, 31_i32, 31_i32, 30_i32, 31_i32, 30_i32,
+            31_i32,
+        ]
+        .into_iter()
+        .enumerate()
         {
             let month = index + 1;
             let valid = format!("2023{month:02}{last_day:02}");
             assert_eq!(EffectiveTime::parse(&valid).unwrap().to_string(), valid);
-            let invalid = format!("2023{month:02}{:02}", last_day + 1);
+            let invalid = format!("2023{month:02}{:02}", last_day + 1_i32);
             assert_eq!(
                 EffectiveTime::parse(&invalid),
                 Err(EffectiveTimeError::Range),

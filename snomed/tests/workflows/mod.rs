@@ -35,7 +35,7 @@ fn is_pinned(uses: &str) -> bool {
 #[test]
 fn every_action_is_pinned_to_a_commit_hash() {
     let Some(root) = root() else { return };
-    let mut seen = 0;
+    let mut seen = 0_i32;
     for dir in [
         ".github/workflows",
         "snomed-rust.github.io/.github/workflows",
@@ -45,12 +45,12 @@ fn every_action_is_pinned_to_a_commit_hash() {
                 let line = line.trim_start().trim_start_matches("- ");
                 if let Some(uses) = line.strip_prefix("uses: ") {
                     assert!(is_pinned(uses), "{}: {uses}", path.display());
-                    seen += 1;
+                    seen += 1_i32;
                 }
             }
         }
     }
-    assert!(seen > 10, "found only {seen} actions");
+    assert!(seen > 10_i32, "found only {seen} actions");
     assert!(!is_pinned("actions/checkout@v7"));
     assert!(!is_pinned("actions/checkout@v7 # v7"));
 }
@@ -58,7 +58,7 @@ fn every_action_is_pinned_to_a_commit_hash() {
 #[test]
 fn every_published_crate_carries_its_licenses() {
     let Some(root) = root() else { return };
-    let mut crates = 0;
+    let mut crates = 0_i32;
     for path in entries(&root) {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let published = name == "snomed" || name.starts_with("snomed-");
@@ -67,10 +67,10 @@ fn every_published_crate_carries_its_licenses() {
                 // A checkout without symbolic links has the target path here.
                 assert!(path.join(license).is_file(), "{name}/{license}");
             }
-            crates += 1;
+            crates += 1_i32;
         }
     }
-    assert_eq!(crates, 10);
+    assert_eq!(crates, 10_i32);
 }
 
 #[test]

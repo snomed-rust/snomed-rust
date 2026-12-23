@@ -723,7 +723,7 @@ mod tests {
                 referenced_component_id: MI,
             },
         };
-        for _ in 0..2 {
+        for _ in 0_i32..2_i32 {
             b.add_concept(concept(20200131, false));
             b.add_concept(concept(20190731, true));
             b.add_simple_member(member(true));

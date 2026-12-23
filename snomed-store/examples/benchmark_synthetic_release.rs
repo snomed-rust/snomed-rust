@@ -44,9 +44,9 @@ impl Rng {
 
     fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
+        x ^= x >> 12_i32;
+        x ^= x << 25_i32;
+        x ^= x >> 27_i32;
         self.0 = x;
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
@@ -83,7 +83,7 @@ impl Drop for TempDir {
 }
 
 fn synthetic_uuid(n: u64) -> String {
-    let high = u32::try_from(n >> 32).unwrap_or(0);
+    let high = u32::try_from(n >> 32_i32).unwrap_or(0);
     format!("{high:08x}-0000-4000-8000-{:012x}", n & 0xFFFF_FFFF_FFFF)
 }
 
