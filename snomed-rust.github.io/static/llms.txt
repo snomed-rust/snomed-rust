@@ -34,7 +34,7 @@ links, lives at the project repository's own
 The `snomed` command:
 
 - macOS, Linux: `brew install snomed-rust/tap/snomed`
-- Windows: `winget install snomed` (identifier `SnomedRust.Snomed`). Not available until Microsoft accepts the package; until then, download the Windows archive from the [releases page](https://github.com/snomed-rust/snomed-rust/releases)
+- Windows: `winget install snomed` (identifier `snomed-rust.snomed`). Not available until Microsoft accepts the package; until then, download the Windows archive from the [releases page](https://github.com/snomed-rust/snomed-rust/releases)
 - Any system with Rust: `cargo install snomed-cli`
 
 The Rust libraries: `cargo add snomed`, or a single layer such as `cargo add snomed-ecl`.

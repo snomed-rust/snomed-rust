@@ -89,8 +89,8 @@ winget install snomed
 
 This installs a prebuilt binary, for x86-64 or ARM. Open a new terminal
 afterwards, so that it finds `snomed`. The package's full identifier is
-`SnomedRust.Snomed`, for scripts and for when winget finds more than one match:
-`winget install --id SnomedRust.Snomed --exact`.
+`snomed-rust.snomed`, for scripts and for when winget finds more than one match:
+`winget install --id snomed-rust.snomed --exact`.
 
 **Not available yet:** the package is waiting for acceptance into
 [Microsoft's repository](https://github.com/microsoft/winget-pkgs). Until then

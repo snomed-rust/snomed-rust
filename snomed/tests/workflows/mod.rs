@@ -109,7 +109,7 @@ fn winget_manifests_name_the_release_archives() {
         ("aarch64-pc-windows-msvc", "b".repeat(64)),
     ];
     let line = |(target, sum): &(&str, String)| format!("{sum}  snomed-1.2.3-{target}.zip\n");
-    let manifests = out.join("manifests/s/SnomedRust/Snomed/1.2.3");
+    let manifests = out.join("manifests/s/snomed-rust/snomed/1.2.3");
 
     let missing = write(&line(&archives[0]));
     assert!(!missing.status.success());
@@ -118,7 +118,8 @@ fn winget_manifests_name_the_release_archives() {
 
     let written = write(&archives.iter().map(line).collect::<String>());
     assert!(written.status.success(), "{written:?}");
-    let installer = fs::read_to_string(manifests.join("SnomedRust.Snomed.installer.yaml")).unwrap();
+    let installer =
+        fs::read_to_string(manifests.join("snomed-rust.snomed.installer.yaml")).unwrap();
     for (target, sum) in &archives {
         assert!(workflow.contains(&format!("target: {target},")), "{target}");
         let url = format!("/releases/download/v1.2.3/snomed-1.2.3-{target}.zip\n");

@@ -5,7 +5,7 @@ Windows users install the `snomed` command with
 [winget](https://learn.microsoft.com/windows/package-manager/). They point at the
 prebuilt Windows archives on the GitHub release
 ([spec/release-binaries](../../spec/release-binaries/index.md)), for x86-64 and
-ARM. The package identifier is `SnomedRust.Snomed`.
+ARM. The package identifier is `snomed-rust.snomed`.
 
 **Not published yet:** the first release with Windows archives is 0.65.0. Until
 [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) accepts the
@@ -31,8 +31,8 @@ packaging/winget/write-manifests X.Y.Z target/winget/SHA256SUMS target/winget
 The script prints the directory it wrote. Copy `target/winget/manifests/` into
 a fork of `microsoft/winget-pkgs` and open a pull request there, one version per
 pull request, titled
-`New package: SnomedRust.Snomed version X.Y.Z` the first time and
-`Update: SnomedRust.Snomed to X.Y.Z` after that. The first one needs Microsoft's
+`New package: snomed-rust.snomed version X.Y.Z` the first time and
+`Update: snomed-rust.snomed to X.Y.Z` after that. The first one needs Microsoft's
 Contributor License Agreement, which the maintainer signs. Microsoft tests the
 package and a moderator reviews it.
 

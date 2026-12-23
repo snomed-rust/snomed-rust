@@ -154,7 +154,7 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] Windows archives in the release workflow (spec/release-binaries rules 2
       and 4); `packaging/winget/write-manifests` (rule 8). CI builds the
       Windows archive on every push; the release jobs start with the next tag
-- [ ] After the next release: submit `SnomedRust.Snomed` to
+- [ ] After the next release: submit `snomed-rust.snomed` to
       `microsoft/winget-pkgs` (the maintainer signs Microsoft's CLA), then drop
       the not-available notes (`packaging/winget/README.md`)
 
