@@ -113,7 +113,7 @@ Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
 - **Publishing is manual**, from the maintainer's machine, and deliberately
   so — not merely unconfigured. crates.io's Trusted Publishing (OIDC, no
   long-lived token) reaches GitHub Actions and GitLab.com only, not
-  Codeberg/Forgejo, and this project's stated policy is to wait for full
+  Codefloe/Forgejo, and this project's stated policy is to wait for full
   coverage across every forge it mirrors to rather than adopt it
   per-host. See [`spec/trusted-publishing/`](spec/trusted-publishing/index.md).
   Until then, the publishing authority terminates at one account — "manual"

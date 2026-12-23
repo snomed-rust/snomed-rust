@@ -316,8 +316,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       The first attempt stopped before any upload succeeded. Publication
       resumed at `snomed-core` after the credential issue was resolved.
       All nine crates.io checksums matched the local package archives.
-- [ ] Restore the Codeberg mirror when the configured repository is
-      available again. Verify `main` and signed tag `v0.61.0` there.
+- [x] Codefloe replaces the Codeberg mirror, whose repository is gone
+      (2026-12-23).
+- [ ] Maintainer: register the signing key and commit email on Codefloe, then
+      check that its API reports commits as verified (`MAINTAINERS.md`).
 
 ### FerroTERM comparison, 8 December 2026
 

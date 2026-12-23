@@ -15,7 +15,7 @@ Health Terminology Standards Development Organisation (IHTSDO). Use of the
 trademarks does not constitute endorsement of this product by IHTSDO.
 
 Links below are repo-relative and resolve inside this git checkout (e.g.
-on GitHub, GitLab, or Codeberg); see `spec/llms-json-and-llms-txt/index.md`.
+on GitHub, GitLab, or Codefloe); see `spec/llms-json-and-llms-txt/index.md`.
 The project homepage serves website-appropriate versions of this file at
 [snomed-rust.github.io/llms.txt](https://snomed-rust.github.io/llms.txt).
 
@@ -78,7 +78,7 @@ Details, upgrading, and uninstalling: [INSTALL.md](INSTALL.md)
 - [spec/licenses/index.md](spec/licenses/index.md): multi-license terms (`MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0`)
 - [spec/professionalization/index.md](spec/professionalization/index.md): verified plans, accurate special files, CI-backed claims, trademark notice presence
 - [spec/llms-json-and-llms-txt/index.md](spec/llms-json-and-llms-txt/index.md): this file and `llms.json` — purpose, size budget, and link-target rule
-- [spec/tests/optimizations/index.md](spec/tests/optimizations/index.md): local CI and test optimizations, crate-closure scoping, and 4-mirror push deduplication
+- [spec/tests/optimizations/index.md](spec/tests/optimizations/index.md): local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication
 
 ## Process
 

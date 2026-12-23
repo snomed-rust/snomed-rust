@@ -101,7 +101,7 @@ crates and their `prelude` — so it needs none either.
 bin/ci-local --smoke          # default fast gate: docs, trademarks, helper tests, fmt, clippy, lib tests
 bin/ci-local --changed        # scoped checks via bin/ci-changes (0 Cargo runs on docs/site-only edits)
 bin/ci-local --fast           # smoke + integration tests + doctests + benchmark smoke checks
-bin/install-hooks             # point git core.hooksPath at .githooks/ (4-mirror pre-push deduplication)
+bin/install-hooks             # point git core.hooksPath at .githooks/ (multi-mirror pre-push deduplication)
 make smoke                    # alias for bin/ci-local --smoke (also test-changed, ci-fast, test-ci-local, install-hooks)
 cargo test                    # all crates + integration + doctests
 cargo clippy --all-targets    # must be warning-free

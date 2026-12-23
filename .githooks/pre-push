@@ -1,5 +1,5 @@
 #!/bin/sh
-# Git pre-push hook for snomed-rust with 4-mirror stamp deduplication.
+# Git pre-push hook for snomed-rust with multi-mirror stamp deduplication.
 #
 # Install with: bin/install-hooks
 #

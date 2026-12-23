@@ -8,7 +8,7 @@ This policy defines the local verification pipeline for `snomed-rust` so routine
 2. **Cheap-first, fail-fast execution.** Documentation, trademark, and helper self-tests run before any Cargo invocation, and `bin/ci-local` stops at the first failure unless `--keep-going` is passed.
 3. **Zero Cargo invocations for docs-only and site-only edits.** When `bin/ci-changes` classifies every modified path as documentation or website content (`rust=false`), `bin/ci-local --changed` runs zero `cargo` commands (including `cargo metadata`).
 4. **Clean-room runner isolation by default.** Inherited `RUSTC_WRAPPER` and `CARGO_TARGET_*_RUNNER` variables (such as `kache test-runner`) are sanitized unless `CI_KEEP_CACHE=1` is set, preventing per-process test runner overhead under `cargo-nextest`.
-5. **Single execution across four push mirrors.** `.githooks/pre-push` uses a timestamped key stamp at `$(git rev-parse --git-dir)/ci-local-pre-push.stamp` so pushing `origin` across GitHub, GitLab, Codefloe, and Codeberg runs `bin/ci-local` once instead of four times.
+5. **Single execution across three push mirrors.** `.githooks/pre-push` uses a timestamped key stamp at `$(git rev-parse --git-dir)/ci-local-pre-push.stamp` so pushing `origin` across GitHub, GitLab, and Codefloe runs `bin/ci-local` once instead of three times.
 
 ## Components
 
