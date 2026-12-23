@@ -246,7 +246,10 @@ fn super_properties(axioms: &[Axiom]) -> HashMap<SctId, Vec<SctId>> {
             Axiom::SubObjectPropertyOf {
                 sub: ObjectPropertyExpression::Chain(ids),
                 sup,
-            } if ids.len() == 1 => (ids[0], *sup),
+            } => match ids.as_slice() {
+                [only] => (*only, *sup),
+                _ => continue,
+            },
             _ => continue,
         };
         direct.entry(sub).or_default().push(sup);
@@ -361,11 +364,15 @@ fn property_chains(axioms: &[Axiom]) -> Vec<PropertyChain> {
             Axiom::SubObjectPropertyOf {
                 sub: ObjectPropertyExpression::Chain(ids),
                 sup,
-            } if ids.len() == 2 => chains.push(PropertyChain {
-                source: ids[0],
-                destination: ids[1],
-                inferred: *sup,
-            }),
+            } => {
+                if let [source, destination] = *ids.as_slice() {
+                    chains.push(PropertyChain {
+                        source,
+                        destination,
+                        inferred: *sup,
+                    });
+                }
+            }
             Axiom::TransitiveObjectProperty(r) => chains.push(PropertyChain {
                 source: *r,
                 destination: *r,
@@ -725,19 +732,19 @@ fn reduce_by_implication<T>(items: Vec<T>, implies_step: impl Fn(&T, &T) -> bool
         return items;
     }
     let n = items.len();
-    let mut direct = vec![Vec::new(); n];
-    for (i, lhs) in items.iter().enumerate() {
-        for (j, rhs) in items.iter().enumerate() {
-            if i != j && implies_step(lhs, rhs) {
-                direct[i].push(j);
-            }
-        }
-    }
+    let implied_by = |(i, lhs)| -> Vec<usize> {
+        let others = items.iter().enumerate().filter(|&(j, _)| j != i);
+        others
+            .filter(|(_, rhs)| implies_step(lhs, rhs))
+            .map(|(j, _)| j)
+            .collect()
+    };
+    let direct: Vec<Vec<usize>> = items.iter().enumerate().map(implied_by).collect();
     let mut reaches = vec![HashSet::new(); n];
     for (start, reach_from_start) in reaches.iter_mut().enumerate() {
         let mut stack = vec![start];
         while let Some(node) = stack.pop() {
-            for &next in &direct[node] {
+            for &next in direct.get(node).into_iter().flatten() {
                 if next != start && reach_from_start.insert(next) {
                     stack.push(next);
                 }
@@ -746,17 +753,18 @@ fn reduce_by_implication<T>(items: Vec<T>, implies_step: impl Fn(&T, &T) -> bool
     }
     items
         .into_iter()
+        .zip(&reaches)
         .enumerate()
-        .filter(|&(weaker, _)| {
+        .filter(|&(weaker, (_, weaker_reaches))| {
             !reaches
                 .iter()
                 .enumerate()
                 .any(|(stronger, stronger_reaches)| {
                     stronger_reaches.contains(&weaker)
-                        && (!reaches[weaker].contains(&stronger) || stronger < weaker)
+                        && (!weaker_reaches.contains(&stronger) || stronger < weaker)
                 })
         })
-        .map(|(_, item)| item)
+        .map(|(_, (item, _))| item)
         .collect()
 }
 

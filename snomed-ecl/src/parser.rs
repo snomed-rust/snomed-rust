@@ -5114,11 +5114,11 @@ mod tests {
 
         for input in valid {
             parse(input).unwrap_or_else(|error| panic!("invalid fixture `{input}`: {error}"));
-            for (boundary, _) in input.char_indices().skip(1) {
-                let malformed = format!("{}@", &input[..boundary]);
+            for boundary in 1..input.chars().count() {
+                let malformed: String = input.chars().take(boundary).chain(['@']).collect();
                 assert!(
                     parse(&malformed).is_err(),
-                    "illegal suffix unexpectedly parsed at byte {boundary}: `{malformed}`"
+                    "illegal suffix unexpectedly parsed at character {boundary}: `{malformed}`"
                 );
             }
             assert!(parse(&format!("{input}@")).is_err());

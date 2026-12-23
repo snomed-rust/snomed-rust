@@ -265,8 +265,8 @@ impl SnapshotStore {
             component.clear();
             component.push(start);
             let mut index = 0;
-            while index < component.len() {
-                for &child in self.children(component[index]) {
+            while let Some(&node) = component.get(index) {
+                for &child in self.children(node) {
                     if visited.remove(&child) {
                         component.push(child);
                     }

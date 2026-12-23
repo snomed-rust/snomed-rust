@@ -1342,10 +1342,9 @@ impl SnapshotStore {
         // group, by member UUID — so callers that report or cap results
         // (e.g. the CLI's `classify`/`nnf` parse-failure list) see the same
         // rows in the same order on every run (spec/09 rule 6).
-        let mut keys: Vec<&(SctId, SctId)> = self.owl_expression_members.keys().collect();
-        keys.sort_unstable();
-        keys.into_iter()
-            .flat_map(|key| self.owl_expression_members[key].iter())
+        let mut groups: Vec<_> = self.owl_expression_members.iter().collect();
+        groups.sort_unstable_by_key(|&(key, _)| key);
+        groups.into_iter().flat_map(|(_, members)| members)
     }
 
     /// Active ModuleDependency refset members for `module_id` in

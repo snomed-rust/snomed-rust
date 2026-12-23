@@ -63,8 +63,13 @@ impl Parser {
         }
         Ok(())
     }
-    fn peek(&self) -> Option<&TokenKind> {
-        self.tokens.get(self.pos).map(|t| &t.kind)
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.pos)
+    }
+
+    /// The position of the next token, or 0 at the end of input.
+    fn peek_pos(&self) -> usize {
+        self.peek().map_or(0, |t| t.pos)
     }
 
     fn advance(&mut self) -> Option<&Token> {
@@ -130,7 +135,7 @@ impl Parser {
     }
 
     fn at_rparen(&self) -> bool {
-        matches!(self.peek(), Some(TokenKind::RParen))
+        self.peek().is_some_and(|t| t.kind == TokenKind::RParen)
     }
 
     fn parse_axiom(&mut self) -> Result<Axiom, OwlError> {
@@ -177,8 +182,7 @@ impl Parser {
     }
 
     fn parse_class_expression(&mut self) -> Result<ClassExpression, OwlError> {
-        let pos = self.tokens.get(self.pos).map_or(0, |t| t.pos);
-        self.enter_nesting(pos)?;
+        self.enter_nesting(self.peek_pos())?;
         let result = self.parse_class_expression_inner();
         #[expect(
             clippy::arithmetic_side_effects,
@@ -192,14 +196,18 @@ impl Parser {
 
     fn parse_class_expression_inner(&mut self) -> Result<ClassExpression, OwlError> {
         match self.peek() {
-            Some(TokenKind::ConceptRef(id)) => {
-                let id = *id;
+            Some(&Token {
+                kind: TokenKind::ConceptRef(id),
+                ..
+            }) => {
                 self.advance();
                 Ok(ClassExpression::Concept(id))
             }
-            Some(TokenKind::Ident(keyword)) => {
-                let keyword = keyword.clone();
-                let pos = self.tokens[self.pos].pos;
+            Some(Token {
+                kind: TokenKind::Ident(keyword),
+                pos,
+            }) => {
+                let (keyword, pos) = (keyword.clone(), *pos);
                 self.advance();
                 if !matches!(
                     keyword.as_str(),
@@ -226,10 +234,7 @@ impl Parser {
                 self.expect_rparen()?;
                 Ok(expr)
             }
-            Some(_) => {
-                let tok = self.tokens[self.pos].clone();
-                Err(unexpected(&tok, "a class expression"))
-            }
+            Some(tok) => Err(unexpected(tok, "a class expression")),
             None => Err(OwlError::UnexpectedEof {
                 expected: "a class expression",
             }),
@@ -248,9 +253,8 @@ impl Parser {
             items.push(self.parse_class_expression()?);
         }
         if items.len() < 2 {
-            let tok = self.tokens[self.pos].clone();
             return Err(OwlError::UnexpectedToken {
-                pos: tok.pos,
+                pos: self.peek_pos(),
                 found: "`)`".to_string(),
                 expected: match ctor_name {
                     "EquivalentClasses" => "at least two operands for EquivalentClasses",
@@ -263,12 +267,17 @@ impl Parser {
 
     fn parse_object_property_expression(&mut self) -> Result<ObjectPropertyExpression, OwlError> {
         match self.peek() {
-            Some(TokenKind::ConceptRef(id)) => {
-                let id = *id;
+            Some(&Token {
+                kind: TokenKind::ConceptRef(id),
+                ..
+            }) => {
                 self.advance();
                 Ok(ObjectPropertyExpression::Named(id))
             }
-            Some(TokenKind::Ident(name)) if name == "ObjectPropertyChain" => {
+            Some(Token {
+                kind: TokenKind::Ident(name),
+                ..
+            }) if name == "ObjectPropertyChain" => {
                 self.advance();
                 self.expect_lparen()?;
                 let mut ids = vec![self.expect_concept_ref()?];
@@ -276,9 +285,8 @@ impl Parser {
                     ids.push(self.expect_concept_ref()?);
                 }
                 if ids.len() < 2 {
-                    let tok = self.tokens[self.pos].clone();
                     return Err(OwlError::UnexpectedToken {
-                        pos: tok.pos,
+                        pos: self.peek_pos(),
                         found: "`)`".to_string(),
                         expected: "at least two operands for ObjectPropertyChain",
                     });
@@ -286,16 +294,15 @@ impl Parser {
                 self.advance();
                 Ok(ObjectPropertyExpression::Chain(ids))
             }
-            Some(TokenKind::Ident(keyword)) => {
-                let keyword = keyword.clone();
-                let pos = self.tokens[self.pos].pos;
+            Some(Token {
+                kind: TokenKind::Ident(keyword),
+                pos,
+            }) => {
+                let (keyword, pos) = (keyword.clone(), *pos);
                 self.advance();
                 Err(OwlError::UnknownKeyword { pos, keyword })
             }
-            Some(_) => {
-                let tok = self.tokens[self.pos].clone();
-                Err(unexpected(&tok, "an object property expression"))
-            }
+            Some(tok) => Err(unexpected(tok, "an object property expression")),
             None => Err(OwlError::UnexpectedEof {
                 expected: "an object property expression",
             }),
@@ -604,11 +611,11 @@ mod tests {
 
         for input in valid {
             parse(input).unwrap_or_else(|error| panic!("invalid fixture `{input}`: {error}"));
-            for (boundary, _) in input.char_indices().skip(1) {
-                let malformed = format!("{}@", &input[..boundary]);
+            for boundary in 1..input.chars().count() {
+                let malformed: String = input.chars().take(boundary).chain(['@']).collect();
                 assert!(
                     parse(&malformed).is_err(),
-                    "illegal suffix unexpectedly parsed at byte {boundary}: `{malformed}`"
+                    "illegal suffix unexpectedly parsed at character {boundary}: `{malformed}`"
                 );
             }
             assert!(parse(&format!("{input}@")).is_err());

@@ -46,7 +46,8 @@ impl Indices {
         for (rule, (conjuncts, b)) in tbox.nf1.iter().enumerate() {
             for (i, &c) in conjuncts.iter().enumerate() {
                 let others = conjuncts.iter().enumerate().filter(|&(j, _)| j != i);
-                match others.map(|(_, &other)| (rules_with[&other], other)).min() {
+                let rules = |other| (rules_with.get(&other).copied(), other);
+                match others.map(|(_, &other)| rules(other)).min() {
                     Some((_, partner)) => nf1_by_pair
                         .entry(c)
                         .or_default()
@@ -140,8 +141,9 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
                 for &b in indices.nf1_by_only.get(&a).into_iter().flatten() {
                     add_subsumer(&mut state, &mut queue, x, b);
                 }
-                if let Some(partners) = indices.nf1_by_pair.get(&a) {
-                    let sx = &state.subsumers[&x];
+                if let (Some(partners), Some(sx)) =
+                    (indices.nf1_by_pair.get(&a), state.subsumers.get(&x))
+                {
                     // Whichever side is smaller drives the lookup.
                     let candidates: Vec<&Vec<usize>> = if sx.len() < partners.len() {
                         sx.iter().filter_map(|c| partners.get(c)).collect()
@@ -152,10 +154,9 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
                     let newly_entailed: Vec<ConceptId> = candidates
                         .into_iter()
                         .flatten()
-                        .filter_map(|&ri| {
-                            let (conjuncts, b) = &indices.nf1_rules[ri];
-                            conjuncts.iter().all(|c| sx.contains(c)).then_some(*b)
-                        })
+                        .filter_map(|&ri| indices.nf1_rules.get(ri))
+                        .filter(|(conjuncts, _)| conjuncts.iter().all(|c| sx.contains(c)))
+                        .map(|&(_, b)| b)
                         .collect();
                     for b in newly_entailed {
                         add_subsumer(&mut state, &mut queue, x, b);
@@ -186,9 +187,8 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
                 // CR3 (triggered by an R(r) change).
                 // Normalization adds every role filler to `all_concepts`, and
                 // initialization above creates its reflexive subsumer set.
-                let sy = &state.subsumers[&y];
+                let sy = state.subsumers.get(&y).into_iter().flatten();
                 let newly_entailed: Vec<ConceptId> = sy
-                    .iter()
                     .filter_map(|a| indices.nf3_by_role_filler.get(&(r, *a)))
                     .flatten()
                     .copied()

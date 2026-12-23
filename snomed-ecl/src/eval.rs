@@ -1585,12 +1585,12 @@ fn wild_matches(term: &str, pattern: &[Option<char>]) -> bool {
         clippy::arithmetic_side_effects,
         reason = "RCA-EXC-2: t, resume < term.len() and p, s < pattern.len() <= isize::MAX"
     )]
-    while t < term.len() {
-        if p < pattern.len() && pattern[p].is_none() {
+    while let Some(&current) = term.get(t) {
+        if pattern.get(p) == Some(&None) {
             star = Some(p);
             resume = t;
             p += 1;
-        } else if p < pattern.len() && pattern[p] == Some(term[t]) {
+        } else if pattern.get(p) == Some(&Some(current)) {
             t += 1;
             p += 1;
         } else if let Some(s) = star {
@@ -1603,7 +1603,7 @@ fn wild_matches(term: &str, pattern: &[Option<char>]) -> bool {
             return false;
         }
     }
-    pattern[p..].iter().all(Option::is_none)
+    pattern.iter().skip(p).all(Option::is_none)
 }
 
 /// Reads a `wild:` pattern: `None` is a `*`, `Some` a literal character,
@@ -2010,10 +2010,9 @@ fn evaluate_attribute_constraint(
 /// other spelling (an exponent, `inf`, an empty part) is `None` — the
 /// grammar spec/10 and `ConcreteValue::parse` share admits nothing else.
 fn canonical_decimal(literal: &str) -> Option<(bool, &str, &str)> {
-    let (negative, unsigned) = match literal.as_bytes().first() {
-        Some(b'-') => (true, &literal[1..]),
-        Some(b'+') => (false, &literal[1..]),
-        _ => (false, literal),
+    let (negative, unsigned) = match literal.strip_prefix('-') {
+        Some(unsigned) => (true, unsigned),
+        None => (false, literal.strip_prefix('+').unwrap_or(literal)),
     };
     let (integer, fraction) = match unsigned.split_once('.') {
         Some((integer, fraction)) if !fraction.is_empty() => (integer, fraction),

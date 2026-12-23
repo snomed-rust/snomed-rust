@@ -53,10 +53,9 @@ fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Result<(), OwlError> {
     let mut i = 0;
     #[expect(
         clippy::arithmetic_side_effects,
-        reason = "RCA-EXC-2: cursor i < chars.len() <= isize::MAX, so i + 1, i + 2, and i + consume_word cannot overflow"
+        reason = "RCA-EXC-2: cursor i < chars.len() <= isize::MAX, so i + 1 and i + 2 cannot overflow"
     )]
-    while i < chars.len() {
-        let ch = chars[i];
+    while let Some(&ch) = chars.get(i) {
         match ch {
             c if c.is_whitespace() => i += 1,
             '(' => {
@@ -76,17 +75,13 @@ fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Result<(), OwlError> {
             ':' => {
                 let start = i;
                 i += 1;
-                let digits_start = i;
-                while i < chars.len() && chars[i].is_ascii_digit() {
-                    i += 1;
-                }
-                if i == digits_start {
+                let digits = take_run(&chars, &mut i, |c| c.is_ascii_digit());
+                if digits.is_empty() {
                     return Err(OwlError::UnexpectedChar {
                         pos: start,
                         ch: ':',
                     });
                 }
-                let digits: String = chars[digits_start..i].iter().collect();
                 let id = SctId::parse(&digits)
                     .map_err(|source| OwlError::InvalidSctId { pos: start, source })?;
                 tokens.push(Token {
@@ -97,14 +92,10 @@ fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Result<(), OwlError> {
             '"' => {
                 let start = i;
                 i += 1;
-                let text_start = i;
-                while i < chars.len() && chars[i] != '"' {
-                    i += 1;
-                }
-                if i >= chars.len() {
+                let text = take_run(&chars, &mut i, |c| c != '"');
+                if chars.get(i).is_none() {
                     return Err(OwlError::UnterminatedString { pos: start });
                 }
-                let text: String = chars[text_start..i].iter().collect();
                 i += 1; // closing quote
                 tokens.push(Token {
                     kind: TokenKind::Str(text),
@@ -120,15 +111,12 @@ fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Result<(), OwlError> {
             }
             c if c.is_ascii_alphabetic() => {
                 let start = i;
-                i += consume_word(&chars[i..]);
-                let word: String = chars[start..i].iter().collect();
+                let word = take_run(&chars, &mut i, is_word);
                 if chars.get(i) == Some(&':')
                     && chars.get(i + 1).is_some_and(|c| c.is_ascii_alphabetic())
                 {
                     i += 1; // ':'
-                    let prefixed_start = i;
-                    i += consume_word(&chars[i..]);
-                    let local: String = chars[prefixed_start..i].iter().collect();
+                    let local = take_run(&chars, &mut i, is_word);
                     tokens.push(Token {
                         kind: TokenKind::PrefixedName(format!("{word}:{local}")),
                         pos: start,
@@ -146,13 +134,26 @@ fn tokenize_into(input: &str, tokens: &mut Vec<Token>) -> Result<(), OwlError> {
     Ok(())
 }
 
-/// Length of the identifier-word run starting at `chars[0]` (letters,
-/// digits, underscore).
-fn consume_word(chars: &[char]) -> usize {
-    chars
-        .iter()
-        .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
-        .count()
+/// Whether `c` belongs in an identifier word: a letter, digit, or underscore.
+fn is_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// The run of characters from the cursor that `keep` accepts, leaving the
+/// cursor on the first one after it.
+fn take_run(chars: &[char], cursor: &mut usize, keep: impl Fn(char) -> bool) -> String {
+    let mut run = String::new();
+    while let Some(&c) = chars.get(*cursor).filter(|&&c| keep(c)) {
+        run.push(c);
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: *cursor < chars.len() <= isize::MAX"
+        )]
+        {
+            *cursor += 1;
+        }
+    }
+    run
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]

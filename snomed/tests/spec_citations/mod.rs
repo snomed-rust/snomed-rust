@@ -10,6 +10,11 @@
 //! It is a test rather than a script so `cargo test` runs it, needing no
 //! tool the workspace doesn't already require.
 
+#![expect(
+    clippy::string_slice,
+    reason = "RCA-EXC-5: test helpers that slice at offsets `find` returned"
+)]
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -207,9 +207,11 @@ pub fn expand(
     }
     let end = page_end(offset, options.count, total)?;
 
-    let contains = filtered[offset..end]
-        .iter()
-        .map(|&code| ExpansionContains {
+    let contains = filtered
+        .into_iter()
+        .take(end)
+        .skip(offset)
+        .map(|code| ExpansionContains {
             system: SNOMED_CT_SYSTEM,
             code,
             inactive: !store.is_active(code),
@@ -247,9 +249,9 @@ fn percent_decode(value: &str, url: &str) -> Result<String, FhirError> {
         clippy::arithmetic_side_effects,
         reason = "RCA-EXC-2: i < bytes.len() <= isize::MAX, so i + 1 and i + 3 cannot overflow"
     )]
-    while i < bytes.len() {
-        if bytes[i] != b'%' {
-            out.push(bytes[i]);
+    while let Some(&byte) = bytes.get(i) {
+        if byte != b'%' {
+            out.push(byte);
             i += 1;
             continue;
         }

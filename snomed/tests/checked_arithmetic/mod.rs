@@ -13,6 +13,11 @@
 //! file with a second `#[cfg(test)]` fails here, because the code after
 //! the first one would otherwise escape the scan.
 
+#![expect(
+    clippy::string_slice,
+    reason = "RCA-EXC-5: test helpers that slice at offsets `find` returned"
+)]
+
 use std::fs;
 use std::path::{Path, PathBuf};
 

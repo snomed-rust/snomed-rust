@@ -195,7 +195,7 @@ fn generate_release(root: &Path, concept_count: u64) -> Result<GeneratedStats, B
 
         if i > 0 {
             let parent_index = usize::try_from(rng.below(i))?;
-            let parent_id = concept_ids[parent_index];
+            let parent_id = concept_ids.get(parent_index).ok_or("no parent concept")?;
             relationship_item = relationship_item
                 .checked_add(1)
                 .ok_or("relationship item counter overflow")?;
@@ -325,9 +325,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut sample = Vec::with_capacity(sample_len);
     for _ in 0..sample_len {
         let index = usize::try_from(rng.below(bound))?;
-        sample.push(stats.concept_ids[index]);
+        sample.extend(stats.concept_ids.get(index));
     }
-    let root_id = stats.concept_ids[0];
+    let root_id = *stats.concept_ids.first().ok_or("no concepts")?;
 
     println!("\nQuery benchmarks ({sample_len} random concepts):");
     time_query("ancestors()", &sample, |id| store.ancestors(id).len());
