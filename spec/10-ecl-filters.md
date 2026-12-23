@@ -11,8 +11,11 @@ exactly the same way.
 A filter constraint restricts an already-evaluated set. `{{ C }}`/
 `{{ D }}` attach to any `subExpressionConstraint` — a plain focus
 concept, a parenthesized expression, or `^ memberOf` — and multiple
-blocks chain, each seeing only what the previous one let through.
-`{{ M }}` is narrower: it attaches only directly to `^`'s own operand,
+blocks chain, each seeing only the concepts the previous one let through, so
+two `{{ D }}` blocks may be met by two different descriptions.
+`{{ M }}` filters the *rows* of a reference set, so chained `{{ M }}` blocks
+narrow the same rows (rule 18).
+It is narrower: it attaches only directly to `^`'s own operand,
 never to an arbitrary `subExpressionConstraint` — see 10-ecl.md's
 "`{{ M ... }}` — member filter constraints" section for why (it needs a
 specific refset to look member rows up against, which an arbitrary

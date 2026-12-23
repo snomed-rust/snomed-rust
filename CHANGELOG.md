@@ -45,6 +45,9 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Fixed
 
+- **Necessary normal form:** attribute concepts get IS-A parents from
+  `SubObjectPropertyOf` and `SubDataPropertyOf`, as in the official
+  specification (spec/14 rule 9). They were missing.
 - **History:** a row given twice, for example by two packages that both carry
   the International rows, is one version (spec/09 history rule 6).
 - **CLI:** `validate` lists release files it did not read, `export` errors name

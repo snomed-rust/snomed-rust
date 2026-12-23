@@ -301,6 +301,64 @@ fn entailed(axioms: &[Axiom], questions: &[(SctId, ClassExpression)]) -> Vec<boo
         .collect()
 }
 
+fn reachable(edges: &[(SctId, SctId)], from: SctId) -> BTreeSet<SctId> {
+    let mut seen = BTreeSet::new();
+    let mut pending = vec![from];
+    while let Some(next) = pending.pop() {
+        for &(_, sup) in edges.iter().filter(|&&(sub, _)| sub == next) {
+            if seen.insert(sup) {
+                pending.push(sup);
+            }
+        }
+    }
+    seen
+}
+
+/// spec/14 rule 9: takes the attribute concepts out of `forms` (their IS-A
+/// rows are not class axioms) and checks that their parents lead to every
+/// strict super-attribute, or an equivalent of it, and to nothing else.
+fn check_attribute_parents(
+    seed: u64,
+    role_axioms: &[Axiom],
+    forms: &mut BTreeMap<SctId, NecessaryNormalForm>,
+) {
+    let stated: Vec<(SctId, SctId)> = role_axioms
+        .iter()
+        .filter_map(|axiom| match axiom {
+            Axiom::SubObjectPropertyOf {
+                sub: ObjectPropertyExpression::Named(sub),
+                sup,
+            } => Some((*sub, *sup)),
+            _ => None,
+        })
+        .collect();
+    let attributes: BTreeSet<SctId> = stated.iter().flat_map(|&(sub, sup)| [sub, sup]).collect();
+    let listed: Vec<(SctId, SctId)> = attributes
+        .iter()
+        .flat_map(|c| {
+            let form = forms.remove(c).unwrap();
+            assert!(form.attributes.is_empty(), "seed {seed}: {c}");
+            form.is_a.into_iter().map(|parent| (*c, parent))
+        })
+        .collect();
+    let implies = |sub, sup| reachable(&stated, sub).contains(&sup);
+    for &c in &attributes {
+        let found = reachable(&listed, c);
+        assert!(
+            found.iter().all(|&sup| implies(c, sup) && !implies(sup, c)),
+            "seed {seed}: {c} lists a parent that {stated:?} does not give"
+        );
+        for sup in reachable(&stated, c) {
+            assert!(
+                implies(sup, c)
+                    || found.contains(&sup)
+                    || found.iter().any(|&f| implies(f, sup) && implies(sup, f)),
+                "seed {seed}: {c} lost its parent {sup} of {stated:?}"
+            );
+        }
+    }
+}
+
 /// spec/14: a normal form together with subsumption implies everything else.
 /// Every part of a form must follow from the axioms, and axioms rebuilt from
 /// the forms must imply every attribute the original ones do.
@@ -339,8 +397,9 @@ fn normal_forms_lose_and_invent_nothing() {
             }
         }
 
-        let forms: BTreeMap<SctId, NecessaryNormalForm> =
+        let mut forms: BTreeMap<SctId, NecessaryNormalForm> =
             necessary_normal_form(&axioms).forms.into_iter().collect();
+        check_attribute_parents(seed, &role_axioms, &mut forms);
         let classification = classify(&axioms).classification;
         let mut rebuilt = role_axioms;
         let mut claims = Vec::new();

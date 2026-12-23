@@ -311,3 +311,13 @@ normalization) and classify each:
    general inclusion it satisfies, or inherited from any concept that
    subsumes it. Otherwise two concepts that differ only in a strength would
    have equal forms and nothing would say so.
+9. An attribute concept's IS-A parents MUST include its super-attributes: the
+   official [necessary normal form
+   page](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-owl-reference-set-specification/design-considerations/2.5-generating-necessary-normal-form-relationships-from-the-owl-refsets)
+   turns `SubObjectPropertyOf(:405813007 :363704007)` into the row `405813007
+   |is a| 363704007`, and the reference implementation does the same for
+   `SubDataPropertyOf`. Property chains, transitivity and reflexivity give no
+   parent. Class and attribute supertypes form one hierarchy here, so rules 1,
+   3 and 5 apply to them together. This is about IS-A rows only: an attribute
+   does not inherit the attributes of its super-attribute, and
+   `Classification` (spec/13) still answers for classes alone.

@@ -69,15 +69,36 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
 
     let role_ancestors = role_ancestor_closure(axioms);
 
+    let super_properties = super_properties(axioms);
+
     let mut concepts: Vec<SctId> = classification.concepts().collect();
     concepts.extend(profiles.keys().copied());
+    for (&property, supers) in &super_properties {
+        concepts.push(property);
+        concepts.extend(supers);
+    }
     concepts.sort_unstable();
     concepts.dedup();
 
     let proximal: HashMap<SctId, Vec<SctId>> = concepts
         .iter()
-        .map(|&c| (c, proximal_parents(c, &classification)))
+        .map(|&c| {
+            let supers = classification.subsumers(c).collect();
+            let implies = |p, q| classification.is_subsumed_by(p, q);
+            (c, proximal_parents(c, supers, implies))
+        })
         .collect();
+    // What a form lists as IS-A: the class parents above, except where the
+    // attribute hierarchy adds some (spec/14 rule 9). Attributes are still
+    // inherited along class parents only.
+    let attribute_parents = attribute_parents(&concepts, &classification, &super_properties);
+    let is_a = |c: SctId| -> Vec<SctId> {
+        attribute_parents
+            .get(&c)
+            .or_else(|| proximal.get(&c))
+            .cloned()
+            .unwrap_or(Vec::new())
+    };
 
     let mut ctx = Context {
         profiles: &profiles,
@@ -96,8 +117,7 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
     let mut forms = HashMap::new();
     for &c in &concepts {
         let candidates = groups_for(c, &mut ctx);
-        let is_a = proximal.get(&c).cloned().unwrap_or(Vec::new());
-        record_form(&mut forms, &mut skipped, c, finalize(is_a, candidates));
+        record_form(&mut forms, &mut skipped, c, finalize(is_a(c), candidates));
     }
 
     // Second pass: with the node graphs built, re-normalize the concepts
@@ -125,8 +145,7 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
 
         for c in affected {
             let candidates = recompute_groups(c, &ctx, &chains, &graphs);
-            let is_a = proximal.get(&c).cloned().unwrap_or(Vec::new());
-            record_form(&mut forms, &mut skipped, c, finalize(is_a, candidates));
+            record_form(&mut forms, &mut skipped, c, finalize(is_a(c), candidates));
         }
     }
 
@@ -192,24 +211,95 @@ fn dedup_unordered<T: PartialEq + Copy>(items: &mut Vec<T>) {
 /// it" would eliminate both and leave `c` with no parent at all (spec/14
 /// rule 5); equivalent strict supertypes therefore keep their lowest SCTID
 /// deterministically.
-fn proximal_parents(c: SctId, classification: &Classification) -> Vec<SctId> {
-    let all: Vec<SctId> = classification
-        .subsumers(c)
-        .filter(|&p| !classification.is_subsumed_by(p, c))
+fn proximal_parents(
+    c: SctId,
+    supers: Vec<SctId>,
+    is_subsumed_by: impl Fn(SctId, SctId) -> bool,
+) -> Vec<SctId> {
+    let all: Vec<SctId> = supers
+        .into_iter()
+        .filter(|&p| !is_subsumed_by(p, c))
         .collect();
     all.iter()
         .filter(|&&p| {
             !all.iter().any(|&q| {
-                if q == p || !classification.is_subsumed_by(q, p) {
+                if q == p || !is_subsumed_by(q, p) {
                     return false;
                 }
                 // `q` implies `p`. If `p` implies `q` back they are
                 // equivalent, and only the lower id survives; otherwise
                 // `q` is strictly more specific and `p` is redundant.
-                !classification.is_subsumed_by(p, q) || q < p
+                !is_subsumed_by(p, q) || q < p
             })
         })
         .copied()
+        .collect()
+}
+
+/// Each attribute's directly stated super-attributes, object and data
+/// (spec/14 rule 9). A property chain states none, unless it has a single
+/// operand and so is a plain hierarchy axiom (spec/13 rule 1).
+fn super_properties(axioms: &[Axiom]) -> HashMap<SctId, Vec<SctId>> {
+    let mut direct: HashMap<SctId, Vec<SctId>> = HashMap::new();
+    for axiom in axioms {
+        let (sub, sup) = match axiom {
+            Axiom::SubObjectPropertyOf {
+                sub: ObjectPropertyExpression::Named(sub),
+                sup,
+            }
+            | Axiom::SubDataPropertyOf { sub, sup } => (*sub, *sup),
+            Axiom::SubObjectPropertyOf {
+                sub: ObjectPropertyExpression::Chain(ids),
+                sup,
+            } if ids.len() == 1 => (ids[0], *sup),
+            _ => continue,
+        };
+        direct.entry(sub).or_default().push(sup);
+    }
+    direct
+}
+
+/// The IS-A parents of every concept that is, or is subsumed by, an attribute
+/// with a super-attribute: its class and attribute supertypes together,
+/// reduced like any other parents (spec/14 rule 9). Every other concept's
+/// class parents already are the answer, so it is absent here.
+fn attribute_parents(
+    concepts: &[SctId],
+    classification: &Classification,
+    super_properties: &HashMap<SctId, Vec<SctId>>,
+) -> HashMap<SctId, Vec<SctId>> {
+    let affected = concepts.iter().copied().filter(|c| {
+        super_properties.contains_key(c)
+            || classification
+                .subsumers(*c)
+                .any(|sup| super_properties.contains_key(&sup))
+    });
+    let supers: HashMap<SctId, HashSet<SctId>> = affected
+        .map(|c| {
+            let mut seen = HashSet::new();
+            let mut pending = vec![c];
+            while let Some(next) = pending.pop() {
+                let attributes = super_properties.get(&next).into_iter().flatten().copied();
+                pending.extend(
+                    classification
+                        .subsumers(next)
+                        .chain(attributes)
+                        .filter(|&sup| seen.insert(sup)),
+                );
+            }
+            (c, seen)
+        })
+        .collect();
+    let is_subsumed_by = |sub: SctId, sup: SctId| match supers.get(&sub) {
+        Some(all) => sub == sup || all.contains(&sup),
+        None => classification.is_subsumed_by(sub, sup),
+    };
+    supers
+        .iter()
+        .map(|(&c, all)| {
+            let all = all.iter().copied().collect();
+            (c, proximal_parents(c, all, is_subsumed_by))
+        })
         .collect()
 }
 
@@ -1276,6 +1366,65 @@ mod tests {
             .map(|a| a.destination_id)
             .collect();
         assert_eq!(parts, vec![hand]);
+    }
+
+    #[test]
+    fn attributes_get_their_parents_from_the_attribute_hierarchy() {
+        // spec/14 rule 9.
+        let (top, object_top, data_top) = (id(1280), id(1281), id(1282));
+        let (site, procedure_site, direct_site) = (id(1283), id(1284), id(1285));
+        let (strength, by_class, value) = (id(1286), id(1287), id(1288));
+        let (cycle_a, cycle_b) = (id(1289), id(1290));
+        let axioms: Vec<Axiom> = [
+            format!("SubClassOf(:{object_top} :{top})"),
+            format!("SubClassOf(:{data_top} :{top})"),
+            format!("SubObjectPropertyOf(:{site} :{object_top})"),
+            format!("SubObjectPropertyOf(:{procedure_site} :{site})"),
+            // Two supers, one implied by the other.
+            format!("SubObjectPropertyOf(:{direct_site} :{procedure_site})"),
+            format!("SubObjectPropertyOf(:{direct_site} :{object_top})"),
+            // Chains and transitivity give no parent.
+            format!("SubObjectPropertyOf(ObjectPropertyChain(:{site} :{strength}) :{site})"),
+            format!("TransitiveObjectProperty(:{site})"),
+            format!("SubDataPropertyOf(:{strength} :{data_top})"),
+            // A class below an attribute, which is not given its attributes.
+            format!("SubClassOf(:{by_class} :{site})"),
+            format!("SubClassOf(:{object_top} ObjectSomeValuesFrom(:{site} :{value}))"),
+            // A cycle through both hierarchies: neither is the other's parent.
+            format!("SubClassOf(:{cycle_a} :{cycle_b})"),
+            format!("SubClassOf(:{cycle_a} :{top})"),
+            format!("SubObjectPropertyOf(:{cycle_b} :{cycle_a})"),
+        ]
+        .iter()
+        .map(|text| ax(text))
+        .collect();
+        let mut axioms = axioms;
+        let one_link = id(1291);
+        axioms.push(Axiom::SubObjectPropertyOf {
+            sub: ObjectPropertyExpression::Chain(vec![one_link]),
+            sup: site,
+        });
+        let forms = necessary_normal_form(&axioms).forms;
+        for (child, parents) in [
+            (one_link, vec![site]),
+            (top, vec![]),
+            (object_top, vec![top]),
+            (data_top, vec![top]),
+            (site, vec![object_top]),
+            (procedure_site, vec![site]),
+            (direct_site, vec![procedure_site]),
+            (strength, vec![data_top]),
+            (by_class, vec![site]),
+            (cycle_a, vec![top]),
+            (cycle_b, vec![top]),
+        ] {
+            assert_eq!(forms[&child].is_a, parents, "{child}");
+        }
+        assert!(!forms[&object_top].attributes.is_empty());
+        assert!(forms[&site].attributes.is_empty());
+        let mut reversed = axioms;
+        reversed.reverse();
+        assert_eq!(necessary_normal_form(&reversed).forms, forms);
     }
 
     #[test]

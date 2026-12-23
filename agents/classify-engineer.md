@@ -62,6 +62,8 @@ ask what its degenerate arities mean *before* indexing into a slice.
 
 ## Proximal-parent reduction must not eliminate an equivalence class
 
+An attribute concept's IS-A parents also come from the attribute hierarchy
+(`attribute_parents`, spec/14 rule 9); attribute inheritance never does.
 `normal_form.rs::proximal_parents` drops a parent that another parent
 implies. Two *equivalent* supertypes imply each other, so the naive form
 of that rule dropped both and left the concept with no IS-A at all — a

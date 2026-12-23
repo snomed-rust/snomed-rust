@@ -2780,6 +2780,23 @@ mod tests {
             "^ {ICD10_MAP} {{{{ M moduleId = {module_b}, effectiveTime >= \"20200101\" }}}}"
         );
         assert_eq!(eval(&matched, &store), HashSet::from([MI]));
+
+        // Chained blocks narrow the same rows, after `^` and after `^R`.
+        for (start, found) in [
+            (format!("^ {ICD10_MAP}"), MI),
+            (format!("^R {MI}"), ICD10_MAP),
+        ] {
+            for (module, expected) in [
+                (module_a, HashSet::new()),
+                (module_b, HashSet::from([found])),
+            ] {
+                let chained = format!(
+                    "{start} {{{{ M moduleId = {module} }}}} \
+                     {{{{ M effectiveTime >= \"20200101\" }}}}"
+                );
+                assert_eq!(eval(&chained, &store), expected, "{chained}");
+            }
+        }
     }
 
     /// A constraint operator before `^` applies *after* the member filter

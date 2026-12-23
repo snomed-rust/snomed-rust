@@ -122,7 +122,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       (spec/14 rule 8, spec/11); the command line's promises (spec/16)
 - [x] A9, A10: member rows without spare capacity; repeated history rows are
       one version (spec/09)
-- [ ] A7, A8: spec decisions, then code
+- [x] A7: chained `{{ M }}` blocks filter the same rows (spec/10 rule 18), as
+      the code already did; now specified and tested
+- [x] A8: attribute concepts get IS-A parents from the attribute hierarchy
+      (spec/14 rule 9)
 - [ ] A15, A16, A11, A18, A19
 
 ### Release 0.64.0 (2026-12-22)
