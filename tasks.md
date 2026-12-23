@@ -120,7 +120,8 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       classification and normal forms against a slow independent reasoner
 - [x] A5, A6: incomplete normal forms are marked and `$lookup` refuses them
       (spec/14 rule 8, spec/11); the command line's promises (spec/16)
-- [ ] A10, A9
+- [x] A9, A10: member rows without spare capacity; repeated history rows are
+      one version (spec/09)
 - [ ] A7, A8: spec decisions, then code
 - [ ] A15, A16, A11, A18, A19
 

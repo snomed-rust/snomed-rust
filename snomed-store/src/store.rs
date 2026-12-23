@@ -109,6 +109,20 @@ macro_rules! refset_member_methods {
     };
 }
 
+/// Appends `row` to `key`'s group. Most groups only ever hold one row, and
+/// `Vec::push` on an empty vector reserves room for four, so a new group
+/// starts with room for exactly one (spec/09 rule 4).
+pub(crate) fn push_grouped<K: std::hash::Hash + Eq, T>(
+    groups: &mut HashMap<K, Vec<T>>,
+    key: K,
+    row: T,
+) {
+    groups
+        .entry(key)
+        .or_insert_with(|| Vec::with_capacity(1))
+        .push(row);
+}
+
 /// Groups every refset member — active and inactive alike — by
 /// `(refsetId, referencedComponentId)`, ordered by member UUID (spec/09
 /// rule 6). Consumes `members` once into the all-inclusive grouping, so the
@@ -121,15 +135,14 @@ fn group_by_refset_and_component<T>(
     let mut grouped: HashMap<(SctId, SctId), Vec<T>> = HashMap::new();
     for member in members.into_values() {
         let core = core_of(&member);
-        grouped
-            .entry((core.refset_id, core.referenced_component_id))
-            .or_default()
-            .push(member);
+        let key = (core.refset_id, core.referenced_component_id);
+        push_grouped(&mut grouped, key, member);
     }
     // Members arrive in `HashMap` order, which differs between processes;
     // sorting by member UUID makes each group's order reproducible.
     for group in grouped.values_mut() {
         group.sort_by_key(|m| core_of(m).id);
+        group.shrink_to_fit();
     }
     grouped
 }
@@ -149,8 +162,9 @@ fn active_only_group<T: Clone>(
 ) -> HashMap<(SctId, SctId), Vec<T>> {
     let mut active: HashMap<(SctId, SctId), Vec<T>> = HashMap::new();
     for (&key, rows) in all {
-        let active_rows: Vec<T> = rows.iter().filter(|r| core_of(r).active).cloned().collect();
+        let mut active_rows: Vec<T> = rows.iter().filter(|r| core_of(r).active).cloned().collect();
         if !active_rows.is_empty() {
+            active_rows.shrink_to_fit();
             active.insert(key, active_rows);
         }
     }
@@ -199,9 +213,8 @@ fn collect_member_rows<T>(
 ) {
     for member in members.values() {
         let core = core_of(member);
-        into.entry((core.refset_id, core.referenced_component_id))
-            .or_default()
-            .push(core.clone());
+        let key = (core.refset_id, core.referenced_component_id);
+        push_grouped(into, key, core.clone());
     }
 }
 
@@ -501,6 +514,7 @@ impl SnapshotStoreBuilder {
         // member UUID, same key `group_by_refset_and_component` sorts by.
         for rows in member_rows.values_mut() {
             rows.sort_by_key(|r| r.id);
+            rows.shrink_to_fit();
         }
         // The candidate-set companion index: every component with at
         // least one row (active or inactive) in a refset, ascending —

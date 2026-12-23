@@ -73,11 +73,12 @@ Given any mix of Full, Snapshot, and Delta rows:
    before, so no existing accessor's behavior changes — it is purely
    additive. Decided 2026-08-30 (`plan.md`'s "Open decisions", option 1):
    retain rows for all eighteen refset types rather than make
-   `snomed-ecl::evaluate` fallible; ~48 bytes per `RefsetMemberCore`
-   row (member ids are `u128`), so this costs roughly the same order of
-   magnitude as retaining Simple/Language's rows would alone (the
-   original ~300 MB estimate), since most refset members are active in a
-   real release and the inactive minority does not multiply that figure.
+   `snomed-ecl::evaluate` fallible. A `RefsetMemberCore` is 48 bytes, but
+   nearly every `(refsetId, referencedComponentId)` key holds one row, so the
+   map entry and the group's own allocation cost about as much again. Every
+   group of rows MUST therefore be stored without spare capacity: room for
+   four rows, which a growing vector reserves for its first, would more than
+   double the index.
 
    A third index — `member_refsets`/`all_member_concepts` — is
    `member_rows`'s reverse, restricted to Concept referenced components
@@ -216,3 +217,9 @@ Snapshot can't answer ("what did this concept look like a year ago",
    answerable — "when did this description become the preferred term",
    "when did this concept join this refset" — since acceptability and
    membership both live in member rows, not component rows.
+6. A row given more than once is one version: two packages that both carry
+   the International rows must not double every history. Rows of one id with
+   the same `effectiveTime` but different content are contradictory input
+   (Snapshot construction rule 5); all are kept, in ascending content order,
+   and point-in-time reconstruction answers with the last, the row a snapshot
+   would keep.

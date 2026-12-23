@@ -39,8 +39,14 @@ because its dev-dependency on it must already be on crates.io), not independentl
   files, on standard error, so standard output is the same on every run.
   `lookup` and `ecl` used to say nothing about skipped files.
 
+- **Store:** member rows are kept without spare capacity. Peak memory for 3
+  million simple refset members fell from 1,350 to 914 MB in a snapshot, and
+  from 994 to 558 MB in a history.
+
 ### Fixed
 
+- **History:** a row given twice, for example by two packages that both carry
+  the International rows, is one version (spec/09 history rule 6).
 - **CLI:** `validate` lists release files it did not read, `export` errors name
   the file, and a closed pipe (`snomed ecl … | head`) no longer panics.
 

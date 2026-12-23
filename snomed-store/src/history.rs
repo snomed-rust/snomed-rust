@@ -16,6 +16,7 @@ use snomed_rf2::refset::*;
 use snomed_rf2::release_type::ReleaseType;
 
 use crate::load::{collect_txt_files, load_rows, LoadError, LoadReport};
+use crate::store::push_grouped;
 
 /// Accumulates **every** version of a component (Concept, Description,
 /// Relationship, RelationshipConcreteValue), alternate identifier, and
@@ -38,31 +39,28 @@ impl HistoryStoreBuilder {
     }
 
     pub fn add_concept(&mut self, row: Concept) -> &mut Self {
-        self.concepts.entry(row.id).or_default().push(row);
+        push_grouped(&mut self.concepts, row.id, row);
         self
     }
 
     pub fn add_description(&mut self, row: Description) -> &mut Self {
-        self.descriptions.entry(row.id).or_default().push(row);
+        push_grouped(&mut self.descriptions, row.id, row);
         self
     }
 
     pub fn add_relationship(&mut self, row: Relationship) -> &mut Self {
-        self.relationships.entry(row.id).or_default().push(row);
+        push_grouped(&mut self.relationships, row.id, row);
         self
     }
 
     pub fn add_relationship_concrete_value(&mut self, row: RelationshipConcreteValue) -> &mut Self {
-        self.relationship_concrete_values
-            .entry(row.id)
-            .or_default()
-            .push(row);
+        push_grouped(&mut self.relationship_concrete_values, row.id, row);
         self
     }
 
     pub fn add_alternate_identifier(&mut self, row: AlternateIdentifier) -> &mut Self {
         let key = (row.identifier_scheme_id, row.alternate_identifier.clone());
-        self.alternate_identifiers.entry(key).or_default().push(row);
+        push_grouped(&mut self.alternate_identifiers, key, row);
         self
     }
 
@@ -230,35 +228,30 @@ impl HistoryStoreBuilder {
     }
 
     /// Freezes the builder: sorts each component's versions ascending by
-    /// `effectiveTime` (spec/09 rule 3).
+    /// `effectiveTime`, breaking ties by full content, and drops repeats of
+    /// a row (spec/09 history rules 3 and 6), so neither arrival order nor
+    /// loading a file twice shows in the result.
     pub fn build(self) -> HistoryStore {
-        fn sorted<K: std::hash::Hash + Eq, T: Ord>(
-            mut map: HashMap<K, Vec<T>>,
-            time_of: impl Fn(&T) -> u32,
-        ) -> HashMap<K, Vec<T>> {
+        fn arrange<K, T: Ord>(map: &mut HashMap<K, Vec<T>>, time_of: impl Fn(&T) -> EffectiveTime) {
             for versions in map.values_mut() {
                 versions.sort_by(|left, right| {
                     time_of(left)
                         .cmp(&time_of(right))
                         .then_with(|| left.cmp(right))
                 });
+                versions.dedup();
+                versions.shrink_to_fit();
             }
+        }
+        fn sorted<K, T: Ord>(
+            mut map: HashMap<K, Vec<T>>,
+            time_of: impl Fn(&T) -> EffectiveTime,
+        ) -> HashMap<K, Vec<T>> {
+            arrange(&mut map, time_of);
             map
         }
-
-        // Refset members sort by their core's effectiveTime, breaking
-        // equal-effectiveTime ties by full content `Ord` so history order
-        // and point-in-time reconstruction never depend on arrival order
-        // (spec/09 rules 3 and 5).
         fn sort_members<T: RefsetMember + Ord>(map: &mut HashMap<MemberId, Vec<T>>) {
-            for versions in map.values_mut() {
-                versions.sort_by(|left, right| {
-                    left.core()
-                        .effective_time
-                        .cmp(&right.core().effective_time)
-                        .then_with(|| left.cmp(right))
-                });
-            }
+            arrange(map, |member| member.core().effective_time);
         }
         let mut refsets = self.refsets;
         sort_members(&mut refsets.simple);
@@ -281,19 +274,14 @@ impl HistoryStoreBuilder {
         sort_members(&mut refsets.member_annotation);
 
         HistoryStore {
-            concepts: sorted(self.concepts, |c: &Concept| c.effective_time.as_u32()),
-            descriptions: sorted(self.descriptions, |d: &Description| {
-                d.effective_time.as_u32()
+            concepts: sorted(self.concepts, |c| c.effective_time),
+            descriptions: sorted(self.descriptions, |d| d.effective_time),
+            relationships: sorted(self.relationships, |r| r.effective_time),
+            relationship_concrete_values: sorted(self.relationship_concrete_values, |r| {
+                r.effective_time
             }),
-            relationships: sorted(self.relationships, |r: &Relationship| {
-                r.effective_time.as_u32()
-            }),
-            relationship_concrete_values: sorted(
-                self.relationship_concrete_values,
-                |r: &RelationshipConcreteValue| r.effective_time.as_u32(),
-            ),
             alternate_identifiers: sorted(self.alternate_identifiers, |identifier| {
-                identifier.effective_time.as_u32()
+                identifier.effective_time
             }),
             refsets,
         }
@@ -451,11 +439,7 @@ macro_rules! refset_member_history {
         impl HistoryStoreBuilder {
             #[doc = concat!("Records one version of a ", $label, " refset member.")]
             pub fn $add(&mut self, row: $ty) -> &mut Self {
-                self.refsets
-                    .$field
-                    .entry(row.core.id)
-                    .or_default()
-                    .push(row);
+                push_grouped(&mut self.refsets.$field, row.core.id, row);
                 self
             }
         }
@@ -723,6 +707,43 @@ mod tests {
         let history = store.concept_history(MI);
         let times: Vec<u32> = history.iter().map(|c| c.effective_time.as_u32()).collect();
         assert_eq!(times, vec![20190731, 20200131, 20210101]);
+    }
+
+    #[test]
+    fn a_repeated_row_is_one_version() {
+        // spec/09 history rule 6.
+        let mut b = HistoryStore::builder();
+        let member = |active| SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(7),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active,
+                module_id: constants::CORE_MODULE,
+                refset_id: MI,
+                referenced_component_id: MI,
+            },
+        };
+        for _ in 0..2 {
+            b.add_concept(concept(20200131, false));
+            b.add_concept(concept(20190731, true));
+            b.add_simple_member(member(true));
+        }
+        // The same date with other content is a version of its own.
+        b.add_concept(concept(20190731, false));
+        b.add_simple_member(member(false));
+        let store = b.build();
+        assert_eq!(
+            store.concept_history(MI),
+            [
+                concept(20190731, false),
+                concept(20190731, true),
+                concept(20200131, false)
+            ]
+        );
+        assert_eq!(
+            store.simple_member_history(MemberId::from_u128(7)),
+            [member(false), member(true)]
+        );
     }
 
     #[test]
