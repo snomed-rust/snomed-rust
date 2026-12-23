@@ -86,6 +86,10 @@ files = [
 
 for path in files:
     size = os.path.getsize(path)
+    if size == 0:
+        problems.append(
+            f"{path}: empty (docs-budget-and-links rule 1: never delete the record)"
+        )
     if size > BUDGET:
         problems.append(
             f"{path}: {size} bytes exceeds the {BUDGET}-byte budget "
