@@ -1067,7 +1067,9 @@ fn prepare_member_filter(filter: &MemberFilterKind, store: &SnapshotStore) -> Pr
                 .iter()
                 .map(|search| match search.search_type {
                     SearchType::Match => PreparedSearch::Match(words(&search.text)),
-                    SearchType::Wild => PreparedSearch::Wild(search.text.to_lowercase()),
+                    SearchType::Wild => {
+                        PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase()))
+                    }
                     SearchType::Exact => PreparedSearch::Exact,
                 })
                 .collect(),
@@ -1445,8 +1447,8 @@ impl PreparedDescriptionFilter {
 enum PreparedSearch {
     /// `match:` — the search term's words, lowercased.
     Match(Vec<String>),
-    /// `wild:` — the pattern, lowercased.
-    Wild(String),
+    /// `wild:` — the lowercased pattern, read by [`wild_pattern`].
+    Wild(Vec<Option<char>>),
     /// `exact:` — compared verbatim, so nothing to prepare.
     Exact,
 }
@@ -1464,7 +1466,9 @@ fn prepare_filter(
                 .iter()
                 .map(|search| match search.search_type {
                     SearchType::Match => PreparedSearch::Match(words(&search.text)),
-                    SearchType::Wild => PreparedSearch::Wild(search.text.to_lowercase()),
+                    SearchType::Wild => {
+                        PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase()))
+                    }
                     SearchType::Exact => PreparedSearch::Exact,
                 })
                 .collect(),
@@ -1573,18 +1577,8 @@ fn term_matches(term: &str, search: &SearchTerm, prepared: &PreparedSearch) -> b
 /// Two pointers with a backtrack mark rather than recursion: a pattern of
 /// alternating `*`s is otherwise exponential, and the pattern is caller
 /// input.
-fn wild_matches(term: &str, pattern: &str) -> bool {
+fn wild_matches(term: &str, pattern: &[Option<char>]) -> bool {
     let term: Vec<char> = term.chars().collect();
-    // `None` is a wildcard; `Some` is a literal character.
-    let mut source = pattern.chars();
-    let mut pattern: Vec<Option<char>> = Vec::new();
-    while let Some(c) = source.next() {
-        pattern.push(match c {
-            '*' => None,
-            '\\' => Some(source.next().unwrap_or('\\')),
-            literal => Some(literal),
-        });
-    }
     let (mut t, mut p) = (0, 0);
     let (mut star, mut resume) = (None, 0);
     #[expect(
@@ -1610,6 +1604,22 @@ fn wild_matches(term: &str, pattern: &str) -> bool {
         }
     }
     pattern[p..].iter().all(Option::is_none)
+}
+
+/// Reads a `wild:` pattern: `None` is a `*`, `Some` a literal character,
+/// which a backslash can escape. Once per query, not per description
+/// (spec/10 rule 0).
+fn wild_pattern(text: &str) -> Vec<Option<char>> {
+    let mut source = text.chars();
+    let mut pattern = Vec::new();
+    while let Some(c) = source.next() {
+        pattern.push(match c {
+            '*' => None,
+            '\\' => Some(source.next().unwrap_or('\\')),
+            literal => Some(literal),
+        });
+    }
+    pattern
 }
 
 /// The grammar's default `match:` search type: every word of the search
@@ -2838,6 +2848,34 @@ mod tests {
     /// (rule 16, extended by rule 18): filtering happens on the raw
     /// members first, then the hierarchy operator unions over the
     /// filtered result — never the other way around.
+    #[test]
+    fn a_member_without_a_concept_row_is_still_a_node() {
+        // spec/10-ecl-set-operators.md, "Ids without a concept row".
+        let absent = SctId::compose(4300, ComponentType::Concept, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concepts([concept(ROOT), concept(MI)]);
+        b.add_relationship(is_a(1, MI, absent));
+        b.add_relationship(is_a(2, absent, ROOT));
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(9002),
+                effective_time: EffectiveTime::new_unchecked(20240101),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: ICD10_MAP,
+                referenced_component_id: absent,
+            },
+        });
+        let store = b.build();
+        let members = format!("^ {ICD10_MAP}");
+        assert_eq!(eval(&members, &store), HashSet::from([absent]));
+        for op in ["<", "<<", "<!", "<<!"] {
+            let through_set = eval(&format!("{op} {members}"), &store);
+            assert_eq!(through_set, HashSet::from([MI]), "{op}");
+            assert!(eval(&format!("{op} {absent}"), &store).is_empty(), "{op}");
+        }
+    }
+
     #[test]
     fn hierarchy_prefix_applies_after_the_member_filter() {
         let mut b = SnapshotStore::builder();
@@ -10378,9 +10416,12 @@ mod tests {
 
     #[test]
     fn wild_matches_backtracks_when_term_contains_literal_asterisk() {
-        assert!(wild_matches("*hello", "*lo"));
-        assert!(wild_matches("* : 363698007 = 123", "*363698007*"));
-        assert!(!wild_matches("*hello", "*world"));
+        assert!(wild_matches("*hello", &wild_pattern("*lo")));
+        assert!(wild_matches(
+            "* : 363698007 = 123",
+            &wild_pattern("*363698007*")
+        ));
+        assert!(!wild_matches("*hello", &wild_pattern("*world")));
     }
 
     #[test]
@@ -10611,7 +10652,7 @@ mod tests {
     }
     #[test]
     fn an_escaped_asterisk_is_a_literal_asterisk() {
-        let matches = |pattern: &str, term: &str| wild_matches(term, pattern);
+        let matches = |pattern: &str, term: &str| wild_matches(term, &wild_pattern(pattern));
         assert!(matches(r"a\*b", "a*b"));
         assert!(!matches(r"a\*b", "axb"));
         assert!(!matches(r"a\*b", r"a\xb"));

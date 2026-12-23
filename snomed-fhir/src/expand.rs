@@ -182,7 +182,11 @@ pub fn expand(
     filtered.sort_unstable();
     // A populated refset can also have an explicit descriptor (spec/11 rule 8).
     filtered.dedup();
-    let needle = options.filter.map(str::to_lowercase);
+    // An empty filter restricts nothing (spec/11).
+    let needle = options
+        .filter
+        .filter(|text| !text.is_empty())
+        .map(str::to_lowercase);
     // Hierarchy, membership, and ECL queries can yield ids without a loaded
     // concept row. Resolve them before counting or paging (spec/11 rule 6).
     filtered.retain(|&id| {
@@ -985,6 +989,25 @@ mod tests {
             expand(&store, url, &ExpandOptions::default()),
             Err(FhirError::UnsupportedSystem(value)) if value == url
         ));
+    }
+
+    #[test]
+    fn an_empty_filter_is_no_filter() {
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT, true));
+        let store = b.build(); // no descriptions at all
+        let total = |filter| {
+            let options = ExpandOptions {
+                filter,
+                ..Default::default()
+            };
+            expand(&store, "http://snomed.info/sct?fhir_vs", &options)
+                .unwrap()
+                .total
+        };
+        assert_eq!(total(None), 1);
+        assert_eq!(total(Some("")), 1);
+        assert_eq!(total(Some("x")), 0);
     }
 
     #[test]

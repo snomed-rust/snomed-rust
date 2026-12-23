@@ -993,7 +993,11 @@ impl SnapshotStore {
             .filter_map(|id| self.descriptions.get(id))
     }
 
-    /// The active fully specified name of a concept.
+    /// The active fully specified name of a concept. A concept can have one
+    /// per language (spec/06); this returns the one with the lowest
+    /// description id. To choose by language, filter
+    /// [`descriptions_of`](Self::descriptions_of) by `language_code` or
+    /// [`acceptability`](Self::acceptability).
     pub fn fsn(&self, concept_id: SctId) -> Option<&Description> {
         self.descriptions_of(concept_id)
             .find(|d| d.active && d.is_fsn())

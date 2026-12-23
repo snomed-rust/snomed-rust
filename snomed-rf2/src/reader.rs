@@ -20,14 +20,16 @@ const MAX_LINE_BYTES_PLUS_ONE: u64 = 16 * 1024 * 1024 + 1;
 /// - Skips empty lines.
 /// - Reports invalid UTF-8 as an I/O error of kind `InvalidData` with the
 ///   physical line number. After a data-row error, iteration can continue.
-/// - Refuses a line over 16 MiB with [`Rf2Error::LineTooLong`], after which
-///   nothing more is read.
+/// - Refuses a line over 16 MiB with [`Rf2Error::LineTooLong`]. After that, or
+///   after the underlying reader fails, nothing more is read, so skipping
+///   errors always ends.
 pub struct Rf2Reader<R: BufRead, T: Rf2Record> {
     reader: R,
     buffer: Vec<u8>,
     /// 1-based line number of the last line read.
     line_no: u64,
-    /// Set after an over-long line, whose remainder is never read.
+    /// Set after a failed read or an over-long line: where the next line
+    /// starts is unknown.
     stopped: bool,
     /// Where each `T::HEADER` column sits in this file, if not in place.
     order: Option<&'static [usize]>,
@@ -67,7 +69,9 @@ impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
         }
         // One byte past the limit shows that the line exceeds it.
         let mut bounded = (&mut self.reader).take(MAX_LINE_BYTES_PLUS_ONE);
-        if bounded.read_until(b'\n', &mut self.buffer)? == 0 {
+        let read = bounded.read_until(b'\n', &mut self.buffer);
+        self.stopped = read.is_err();
+        if read? == 0 {
             return Ok(None);
         }
         // The entire physical line has been consumed even if decoding fails.
@@ -183,6 +187,22 @@ mod tests {
         assert!(matches!(
             reader.next(),
             Some(Err(Rf2Error::ColumnCount { line: 2, .. }))
+        ));
+    }
+
+    #[test]
+    fn a_failing_input_ends_the_rows_after_one_error() {
+        struct Broken;
+        impl Read for Broken {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::ErrorKind::ConnectionReset.into())
+            }
+        }
+        let rows = Cursor::new(format!("{HEADER}\n")).chain(BufReader::new(Broken));
+        let results: Vec<_> = Rf2Reader::<_, Concept>::new(rows).unwrap().collect();
+        assert!(matches!(
+            results.as_slice(),
+            [Err(Rf2Error::Io(error))] if error.kind() == io::ErrorKind::ConnectionReset
         ));
     }
 

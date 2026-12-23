@@ -111,12 +111,14 @@ pub fn parse_active(value: &str, column: &'static str) -> Result<bool, FieldErro
 }
 
 pub fn parse_u32(value: &str, column: &'static str) -> Result<u32, FieldError> {
-    value.parse::<u32>().map_err(|_| {
-        FieldError::new(
+    match value.parse() {
+        // `str::parse` also takes a leading `+`, which RF2 integers do not have.
+        Ok(number) if !value.starts_with('+') => Ok(number),
+        _ => Err(FieldError::new(
             column,
             format!("expected an unsigned integer, got `{value}`"),
-        )
-    })
+        )),
+    }
 }
 
 pub fn parse_nonempty(value: &str, column: &'static str) -> Result<String, FieldError> {
@@ -199,6 +201,7 @@ mod tests {
     #[test]
     fn shared_field_parsers_report_their_column() {
         assert_eq!(parse_u32("12", "group"), Ok(12));
+        assert!(parse_u32("+12", "group").is_err());
         assert_eq!(parse_nonempty("value", "term"), Ok("value".to_string()));
         assert_eq!(
             parse_concrete_value("#1.50", "value"),

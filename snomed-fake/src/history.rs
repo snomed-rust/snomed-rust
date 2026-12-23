@@ -47,22 +47,25 @@ pub struct Superseded {
 
 /// Applies one later version per date in `dates`, in order. `candidates` are
 /// the concepts that may be inactivated; nothing may refer to any of them.
+/// Those also in `twins` stay active whatever is drawn for them.
 pub(crate) fn evolve(
     release: &mut FakeRelease,
     seed: u64,
     candidates: &[SctId],
+    twins: &HashSet<SctId>,
     dates: &[EffectiveTime],
 ) {
     let mut rng = Rng::new(seed ^ HISTORY_STREAM);
     let mut remaining = candidates.to_vec();
     let mut inactive: HashSet<SctId> = HashSet::new();
     for &date in dates {
-        let leaving: HashSet<SctId> = remaining
+        let mut leaving: HashSet<SctId> = remaining
             .iter()
             .copied()
             .filter(|_| rng.chance(INACTIVATE_CONCEPT_PERCENT))
             .collect();
         remaining.retain(|id| !leaving.contains(id));
+        leaving.retain(|id| !twins.contains(id));
         inactive.extend(&leaving);
 
         for row in &mut release.concepts {

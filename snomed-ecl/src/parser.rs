@@ -55,6 +55,22 @@ const DIALECT_ALIASES: &[(&str, SctId)] = &[
     ("zh", SctId::new_unchecked(722128001)),
 ];
 
+/// The official long forms of the operators this parser reads as symbols
+/// (spec/10-ecl-set-operators.md). Case-insensitive.
+const LONG_FORM_OPERATORS: [&str; 11] = [
+    "descendantOf",
+    "descendantOrSelfOf",
+    "childOf",
+    "childOrSelfOf",
+    "ancestorOf",
+    "ancestorOrSelfOf",
+    "parentOf",
+    "parentOrSelfOf",
+    "memberOf",
+    "top",
+    "bottom",
+];
+
 /// Parses a complete ECL expression constraint.
 pub fn parse(input: &str) -> Result<ExpressionConstraint, EclError> {
     let mut lexer = Lexer::new(input);
@@ -189,11 +205,25 @@ impl Parser {
     /// that call any more: some positions legitimately take an arbitrary
     /// word (a `languageFilter`'s code), and only the parser knows which
     /// position it is in.
+    ///
+    /// A long-form operator name is a valid way to write ECL that this crate
+    /// does not read, so it is named as such (spec/10 rule 9).
     fn unexpected(tok: &Token, expected: &'static str) -> EclError {
         match &tok.kind {
+            TokenKind::Word(found)
+                if LONG_FORM_OPERATORS
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(found)) =>
+            {
+                EclError::NotYetImplemented {
+                    pos: tok.pos,
+                    feature: "the long form of operators (write `<` for `descendantOf`, and so on)",
+                }
+            }
             TokenKind::Word(found) => EclError::UnexpectedKeyword {
                 pos: tok.pos,
                 found: found.clone(),
+                expected,
             },
             other => EclError::UnexpectedToken {
                 pos: tok.pos,
@@ -1902,6 +1932,14 @@ impl Parser {
     fn parse_nonneg_integer(&mut self) -> Result<u32, EclError> {
         let tok = self.advance()?;
         match tok.kind {
+            // The grammar's `nonNegativeIntegerValue` has no leading zero.
+            TokenKind::Digits(s) if s.len() > 1 && s.starts_with('0') => {
+                Err(EclError::UnexpectedToken {
+                    pos: tok.pos,
+                    found: format!("`{s}`"),
+                    expected: "a cardinality bound without a leading zero",
+                })
+            }
             TokenKind::Digits(s) => s.parse::<u32>().map_err(|_| EclError::UnexpectedToken {
                 pos: tok.pos,
                 found: format!("`{s}`"),
@@ -2211,17 +2249,10 @@ impl Parser {
 
     fn parse_sctid(&mut self) -> Result<SctId, EclError> {
         let tok = self.advance()?;
-        let digits = match tok.kind {
-            TokenKind::Digits(s) => s,
-            other => {
-                return Err(EclError::UnexpectedToken {
-                    pos: tok.pos,
-                    found: describe(&other),
-                    expected: "an SCTID",
-                })
-            }
+        let TokenKind::Digits(digits) = &tok.kind else {
+            return Err(Self::unexpected(&tok, "an SCTID"));
         };
-        SctId::parse(&digits).map_err(|source| EclError::InvalidSctId {
+        SctId::parse(digits).map_err(|source| EclError::InvalidSctId {
             pos: tok.pos,
             source,
         })
@@ -4751,6 +4782,33 @@ mod tests {
             let msg = err.to_string();
             assert!(msg.contains(&format!("[{min}..{max}]")), "{msg}");
             assert!(msg.contains(&format!("position {pos}")), "{msg}");
+        }
+    }
+
+    #[test]
+    fn rejects_cardinality_bounds_with_a_leading_zero() {
+        for bad in ["[01..2]", "[1..02]", "[00..1]"] {
+            let error = parse(&format!("404684003 : {bad} 363698007 = *")).unwrap_err();
+            assert!(
+                error.to_string().contains("without a leading zero"),
+                "{bad}"
+            );
+        }
+        assert!(parse("404684003 : [0..10] 363698007 = *").is_ok());
+    }
+
+    #[test]
+    fn an_unknown_word_reports_what_was_expected_there() {
+        let message = |input: &str| parse(input).unwrap_err().to_string();
+        assert!(message("404684003 XOR 64572001").contains("`XOR`"));
+        let filter = message("404684003 {{ C colour = 1 }}");
+        assert!(
+            filter.contains("`colour`") && !filter.contains("MINUS"),
+            "{filter}"
+        );
+        for long in LONG_FORM_OPERATORS {
+            let message = message(&format!("{long} 404684003"));
+            assert!(message.contains("long form"), "{long}: {message}");
         }
     }
 

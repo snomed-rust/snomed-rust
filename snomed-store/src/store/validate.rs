@@ -88,6 +88,11 @@ impl SnapshotStore {
     /// every active concept but the root is attached to the hierarchy
     /// (spec/07 rule 2).
     ///
+    /// The report covers only what is loaded: an empty store is clean, as is
+    /// one whose root is missing or inactive. Check
+    /// [`concept_count`](Self::concept_count) and
+    /// [`is_active`](Self::is_active) first if that matters.
+    ///
     /// Scope: refset `referencedComponentId` dangling checks are not
     /// included — a refset member can legitimately reference a concept,
     /// description, or (rarely) another component depending on the

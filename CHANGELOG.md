@@ -35,6 +35,11 @@ because its dev-dependency on it must already be on crates.io), not independentl
 - **Breaking:** `snomed` commands with nothing to answer from now exit 1: no
   release files, no concepts, no OWL axioms, or an unknown concept for
   `lookup`. They used to print an empty answer and exit 0.
+- **Breaking:** `EclError::UnexpectedKeyword` has the new field `expected`, and
+  its message says what fits at that position instead of always "AND, OR,
+  MINUS, or R".
+- **Breaking:** `snomed fake` and `FakeRelease::write_view` refuse a directory
+  that already holds another release's files (spec/15 rule 7).
 - `snomed` prints elapsed time, and (except for `load`) the loaded and skipped
   files, on standard error, so standard output is the same on every run.
   `lookup` and `ecl` used to say nothing about skipped files.
@@ -48,6 +53,14 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Fixed
 
+- **Reader:** after a read failure, such as a lost network drive, `Rf2Reader`
+  returns one error and ends. A caller that skipped errors never finished.
+- **Reader:** integer columns no longer accept a leading `+`.
+- **ECL:** cardinality bounds with a leading zero (`[01..2]`) are rejected, and
+  long-form operators such as `descendantOf` are reported as not implemented.
+- **FHIR:** an empty `$expand` filter means no filter.
+- **Fake releases:** with few concepts and many versions, some relationships
+  differed from the normal form of the axioms (spec/15 rule 4).
 - **Necessary normal form:** attribute concepts get IS-A parents from
   `SubObjectPropertyOf` and `SubDataPropertyOf`, as in the official
   specification (spec/14 rule 9). They were missing.

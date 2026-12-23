@@ -16,6 +16,7 @@ pub enum EclError {
     UnexpectedKeyword {
         pos: usize,
         found: String,
+        expected: &'static str,
     },
     UnterminatedTerm {
         pos: usize,
@@ -89,10 +90,14 @@ impl fmt::Display for EclError {
             EclError::UnexpectedChar { pos, ch } => {
                 write!(f, "unexpected character `{ch}` at position {pos}")
             }
-            EclError::UnexpectedKeyword { pos, found } => {
+            EclError::UnexpectedKeyword {
+                pos,
+                found,
+                expected,
+            } => {
                 write!(
                     f,
-                    "unexpected keyword `{found}` at position {pos} (expected AND, OR, MINUS, or R)"
+                    "unexpected keyword `{found}` at position {pos}, expected {expected}"
                 )
             }
             EclError::UnterminatedTerm { pos } => {
@@ -187,6 +192,7 @@ mod tests {
             EclError::UnexpectedKeyword {
                 pos: 2,
                 found: "XOR".to_owned(),
+                expected: "end of input",
             },
             EclError::UnterminatedTerm { pos: 3 },
             EclError::UnterminatedComment { pos: 4 },

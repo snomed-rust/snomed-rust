@@ -232,8 +232,9 @@ impl FakeRelease {
     /// # Errors
     ///
     /// [`FakeError::Io`] naming the first file that could not be written.
-    /// A file that already exists is never overwritten (spec/15 rule 7); the
-    /// files written before the failure are left in place.
+    /// A file that already exists is never overwritten, and nothing is written
+    /// beside another release's files (spec/15 rule 7). Files written before
+    /// a later failure are left in place.
     ///
     /// ```
     /// use std::io::ErrorKind;
@@ -263,8 +264,15 @@ impl FakeRelease {
     ///
     /// [`FakeError::Io`], as for [`FakeRelease::write_snapshot`].
     pub fn write_view(&self, dir: &Path, view: ReleaseType) -> Result<Vec<PathBuf>, FakeError> {
+        let files = self.files_of(view);
+        for file in &files {
+            if let Some(path) = other_release_file(&dir.join(&file.path)) {
+                let source = io::ErrorKind::AlreadyExists.into();
+                return Err(FakeError::Io { path, source });
+            }
+        }
         let mut written = Vec::new();
-        for file in self.files_of(view) {
+        for file in files {
             let path = dir.join(&file.path);
             write_new(&path, &file.contents).map_err(|source| FakeError::Io {
                 path: path.clone(),
@@ -274,6 +282,22 @@ impl FakeRelease {
         }
         Ok(written)
     }
+}
+
+/// The first RF2 file, by name, in the directory `path` would go into. Two
+/// releases side by side would load as one, with clashing ids (spec/15 rule 7).
+fn other_release_file(path: &Path) -> Option<PathBuf> {
+    let entries = path.parent().and_then(|parent| fs::read_dir(parent).ok())?;
+    entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|found| {
+            found.file_name().is_some_and(|name| {
+                let name = name.to_string_lossy();
+                name.starts_with("sct2_") || name.starts_with("der2_")
+            })
+        })
+        .min()
 }
 
 /// Creates `path` (and its parent directories), refusing to replace an

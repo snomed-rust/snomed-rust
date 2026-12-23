@@ -33,7 +33,13 @@ impl Indices {
         let mut rules_with: HashMap<ConceptId, u64> = HashMap::new();
         for &c in tbox.nf1.iter().flat_map(|(conjuncts, _)| conjuncts) {
             let count = rules_with.entry(c).or_default();
-            *count = count.saturating_add(1);
+            #[expect(
+                clippy::arithmetic_side_effects,
+                reason = "RCA-EXC-2: at most one per conjunct held in memory, far below u64::MAX"
+            )]
+            {
+                *count += 1;
+            }
         }
         let mut nf1_by_only: HashMap<ConceptId, Vec<ConceptId>> = HashMap::new();
         let mut nf1_by_pair: HashMap<ConceptId, HashMap<ConceptId, Vec<usize>>> = HashMap::new();

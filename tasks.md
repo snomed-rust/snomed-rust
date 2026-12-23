@@ -127,7 +127,9 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] A8: attribute concepts get IS-A parents from the attribute hierarchy
       (spec/14 rule 9)
 - [x] A11: linear conjunction lookup, `!!>`/`!!<`, and duplicate removal
-- [ ] A15, A16, A18, A19
+- [x] A18: the smaller defects, each with a test or a sentence of
+      documentation
+- [ ] A15, A16, A19
 
 ### Release 0.64.0 (2026-12-22)
 

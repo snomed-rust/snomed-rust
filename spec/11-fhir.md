@@ -246,7 +246,8 @@ reuses `$lookup`'s designation logic per matched concept. `filter` (free
 text) does a case-insensitive substring match against each concept's
 active description terms — a deliberate simplification versus FHIR's
 "server decides, ideally with relevance ranking" latitude; documented as
-such, not claimed to be feature-complete text search.
+such, not claimed to be feature-complete text search. An empty `filter` is no
+filter: concepts without an active description stay in the result.
 
 **Not implemented**, for two different reasons:
 
