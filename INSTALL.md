@@ -11,7 +11,7 @@ section explains how.
 | | |
 |---|---|
 | Rust | **1.98 or newer** — the MSRV policy is current stable minus two, and it moves ([`spec/rust-msrv-n-minus-2/`](spec/rust-msrv-n-minus-2/index.md)) |
-| Platform | anything Rust targets: Linux, macOS, Windows, BSD |
+| Platform | Linux, macOS, and Windows, which CI tests. Other platforms Rust supports, such as the BSDs, should work but are untested |
 | External libraries | none |
 | Network access at runtime | none |
 | Disk | the crates are small; an unzipped SNOMED CT International Edition Snapshot is several gigabytes |
@@ -71,6 +71,10 @@ With Homebrew (this installs a prebuilt binary; no Rust needed):
 ```sh
 brew install snomed-rust/tap/snomed
 ```
+
+Or download an archive for macOS or Linux from the
+[releases page](https://github.com/snomed-rust/snomed-rust/releases), check it
+against `SHA256SUMS`, and put `snomed` on your `PATH`.
 
 On Debian or Ubuntu, you can build a `.deb` from a checkout and install it
 with `apt`; see [`packaging/debian/`](packaging/debian/README.md).
@@ -193,9 +197,13 @@ cargo run --example tutorial -p snomed
 ## Upgrading
 
 ```sh
-cargo update                 # for a project using the crates
-cargo install snomed-cli --force   # for the binary
+cargo add snomed@0.64        # for a project: name the new minor version
+cargo install snomed-cli     # for the binary, if cargo installed it
+brew upgrade snomed          # for the binary, if Homebrew installed it
 ```
+
+`cargo update` alone stays within the minor version in your `Cargo.toml`: it
+moves 0.64.0 to 0.64.1, but not to 0.65.0.
 
 All ten crates share one version number and are released together, so keep
 them in step: mixing, say, `snomed-store 0.14.0` with `snomed-ecl 0.13.0` is

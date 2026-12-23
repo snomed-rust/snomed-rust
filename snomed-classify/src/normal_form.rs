@@ -53,7 +53,7 @@ pub struct NecessaryNormalFormReport {
 /// via classification (spec/13) plus stated-profile redundancy
 /// elimination (spec/14). `axioms` is read multiple times (classification,
 /// stated-profile extraction, role hierarchy) — a slice, not a
-/// single-pass iterator, unlike [`classify`].
+/// single-pass iterator, unlike [`classify`](crate::classify).
 pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
     let (profiles, gci_profiles, mut skipped) = stated_profile::extract_stated_profiles(axioms);
     let probes: HashMap<normalize::ProbeTarget, usize> = gci_profiles

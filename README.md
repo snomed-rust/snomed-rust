@@ -68,7 +68,7 @@ Supporting documents:
   and questions, answered.
 - [`spec/`](spec/README.md) — project-local distillation of the official
   [RF2 Release File Specification](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-release-file-specification);
-  the normative reference for this codebase. It also holds twenty-two project
+  the normative reference for this codebase. It also holds the project
   policies that bind the same way — the full table, kept current, is in
   [`spec/README.md`](spec/README.md); the ones most worth knowing up front
   are
@@ -207,7 +207,7 @@ deliberately, for now.** This project's stated policy is to move to
 OIDC-based CI publishing (crates.io's Trusted Publishing) once it is
 production-ready everywhere the project publishes: currently that reaches
 GitHub Actions and GitLab.com, but not self-hosted GitLab and not
-Codeberg/Forgejo, which this project's own three git remotes span. The
+Codeberg/Forgejo, which this project's own git remotes span. The
 criterion, and why it waits rather than adopting per-host, is
 [`spec/trusted-publishing/`](spec/trusted-publishing/index.md). "Manual"
 is about the absence of CI automation, not who or what is in the driver's

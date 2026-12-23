@@ -1597,6 +1597,7 @@ fn export_refuses_to_write_over_its_input() {
     write(tmp.path(), CONCEPT_FILE, ONE_CONCEPT);
     let input = tmp.path().join(CONCEPT_FILE);
 
+    #[cfg_attr(not(unix), expect(unused_mut, reason = "links are added on Unix"))]
     let mut destinations = vec![input.clone(), tmp.path().join(".").join(CONCEPT_FILE)];
     let hard = tmp.path().join("hard.ndjson");
     fs::hard_link(&input, &hard).unwrap();

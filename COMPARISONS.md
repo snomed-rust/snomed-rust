@@ -184,7 +184,7 @@ competing for the same job.
   for them rather than only for the top crate.
 - **Determinism as a rule, not a habit.** Results are byte-identical across
   processes, not merely equal as sets.
-- **Property-asserting fuzz targets.** Thirteen of them, each asserting its
+- **Property-asserting fuzz targets.** Fourteen of them, each asserting its
   specification's invariants rather than only the absence of a crash.
 - **A choice of seven licenses, including permissive ones,** in a field where the nearest Rust neighbour is
   AGPL and the mature options are JVM-based.

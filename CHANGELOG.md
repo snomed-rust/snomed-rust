@@ -22,6 +22,9 @@ because its dev-dependency on it must already be on crates.io), not independentl
 - `NecessaryNormalFormReport::incomplete` names the concepts whose form omits a
   concrete value or an unmodeled attribute (spec/14 rule 8). `snomed nnf` marks
   them.
+- Every crate carries its MIT and Apache license files. Release archives carry
+  every license text, the licenses of the external crates in the binary, and a
+  signed build provenance attestation (`spec/release-binaries`).
 - `snomed_cli::run_with_notes` and `run_binary`; the command line's promises are
   in `spec/16-cli.md`.
 

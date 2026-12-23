@@ -129,7 +129,14 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] A11: linear conjunction lookup, `!!>`/`!!<`, and duplicate removal
 - [x] A18: the smaller defects, each with a test or a sentence of
       documentation
-- [ ] A15, A16, A19
+- [x] A15: CI tests macOS and Windows as well as Linux; `INSTALL.md` claims no
+      more than that. Not run yet: neither job exists until this is pushed
+- [x] A16, in the repository: actions pinned by commit hash, a release only from
+      a commit that passed CI, build provenance, a weekly `cargo audit`
+- [ ] A16, on GitHub (maintainer): protect `main` and `v*` tags, turn on
+      secret-scanning push protection and immutable releases
+- [x] A19: licenses, fuzz seeds, and documentation corrected; rules that could
+      drift again are tested in `snomed/tests/workflows`
 
 ### Release 0.64.0 (2026-12-22)
 

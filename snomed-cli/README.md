@@ -57,7 +57,7 @@ snomed classify <RELEASE_DIR> [CONCEPT_ID] [--full]
 snomed nnf <RELEASE_DIR> [CONCEPT_ID] [--full]
 snomed fake <OUTPUT_DIR> [--seed N] [--concepts N] [--top-level N] [--attribute-types N]
               [--refsets N] [--attribute-percent P] [--defined-percent P]
-              [--first-item N] [--effective-time YYYYMMDD]
+              [--first-item N] [--effective-time YYYYMMDD] [--releases N]
 snomed help [SUBCOMMAND]
 ```
 
@@ -327,10 +327,10 @@ $ snomed fake ./release --concepts 300 --seed 9
 wrote 6 file(s) to ./release
   concepts:               328
   descriptions:           656
-  inferred relationships: 1519 (328 IS-A)
+  inferred relationships: 1239 (329 IS-A)
   OWL axioms:             327
   language members:       656
-  simple refset members:  145
+  simple refset members:  132
 ```
 
 (The counts above are real output for these options. The same options
@@ -342,9 +342,9 @@ hierarchy below them, attribute types, simple refsets, FSNs and synonyms, one
 OWL axiom per concept, and the inferred relationships. Those are the necessary
 normal form of the axioms, which is why there are more of them than stated
 attributes: inherited attributes are included. The release loads, validates
-and classifies cleanly. An existing file is never overwritten: a second run
-into the same directory fails and names the file. `snomed help fake` lists
-each option's default.
+and classifies cleanly. A second run into the same directory fails and names a
+file already there. `--releases N` writes N yearly versions, as Full, Snapshot,
+and Delta views. `snomed help fake` lists each option's default.
 
 ## Design
 

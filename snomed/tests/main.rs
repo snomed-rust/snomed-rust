@@ -15,3 +15,4 @@ mod features;
 #[cfg(feature = "store")]
 mod history;
 mod spec_citations;
+mod workflows;

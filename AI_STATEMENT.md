@@ -154,7 +154,7 @@ is a wish.
   Renumbering a spec cannot silently leave a stale or invented pointer behind
   — which is precisely the failure mode a plausible-sounding generated comment
   would otherwise produce.
-- **Property-asserting fuzz targets.** Thirteen libFuzzer targets in `fuzz/`,
+- **Property-asserting fuzz targets.** Fourteen libFuzzer targets in `fuzz/`,
   one per text input the workspace accepts plus two that generate RF2 rows,
   each asserting its specification's properties rather than merely the absence
   of a crash ([`spec/rust-fuzz.md`](spec/rust-fuzz.md)). CI builds every

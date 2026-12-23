@@ -105,8 +105,8 @@ categories of vulnerability therefore do not apply. What does apply:
 A reader doing supplier due diligence should have these without having to ask.
 Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
 
-- **Commit and tag signing is configured, and forge-verified on GitHub,
-  GitLab, and Codeberg.** New commits and tags are signed with a
+- **Commit and tag signing is configured, and forge-verified on GitHub and
+  GitLab.** New commits and tags are signed with a
   passphrase-protected SSH key, verifiable locally with `git log
   --show-signature`; history before this landed is unsigned and stays that
   way. See [MAINTAINERS.md](MAINTAINERS.md) for the full posture.

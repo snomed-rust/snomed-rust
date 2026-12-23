@@ -5,8 +5,12 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md.
 
+use std::collections::BTreeSet;
+
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
+use snomed_classify::necessary_normal_form;
+use snomed_core::constants;
 use snomed_core::time::EffectiveTime;
 use snomed_fake::{generate, FakeOptions, MAX_CONCEPTS, MAX_METADATA, MAX_RELEASES};
 use snomed_store::SnapshotStoreBuilder;
@@ -53,6 +57,38 @@ fuzz_target!(|input: Input| {
         return;
     };
     assert_eq!(generate(&options).ok().as_ref(), Some(&release));
+
+    // Rules 4 and 9: the active relationships are the normal form of the active
+    // axioms, in the latest version too.
+    let axioms: Vec<_> = release
+        .owl_members
+        .iter()
+        .filter(|m| m.core.active)
+        .map(|m| snomed_owl::parse(&m.owl_expression).expect("a generated axiom parses"))
+        .collect();
+    let mut expected = BTreeSet::new();
+    for (&source, form) in &necessary_normal_form(&axioms).forms {
+        expected.extend(form.is_a.iter().map(|&p| (source, 0, constants::IS_A, p)));
+        expected.extend(
+            form.attributes
+                .iter()
+                .map(|a| (source, a.group, a.type_id, a.destination_id)),
+        );
+    }
+    let actual: BTreeSet<_> = release
+        .relationships
+        .iter()
+        .filter(|r| r.active)
+        .map(|r| {
+            (
+                r.source_id,
+                r.relationship_group,
+                r.type_id,
+                r.destination_id,
+            )
+        })
+        .collect();
+    assert_eq!(actual, expected, "{options:?}");
 
     let mut builder = SnapshotStoreBuilder::new();
     builder.add_concepts(release.concepts.iter().cloned());

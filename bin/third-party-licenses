@@ -1,0 +1,22 @@
+#!/bin/sh
+# Copies the license files of every external crate the workspace builds with
+# into OUTPUT_DIR/<crate>-<version>/ (spec/release-binaries rule 4).
+#
+# Usage: bin/third-party-licenses OUTPUT_DIR
+set -eu
+
+out=${1:?usage: bin/third-party-licenses OUTPUT_DIR}
+cd "$(dirname "$0")/.."
+mkdir -p "$out"
+cargo metadata --format-version 1 |
+    jq -r '.packages[] | select(.source != null) | "\(.name)-\(.version)\t\(.manifest_path)"' |
+    while IFS="$(printf '\t')" read -r crate manifest; do
+        mkdir -p "$out/$crate"
+        find "$(dirname "$manifest")" -maxdepth 1 -type f \
+            \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'NOTICE*' -o -iname 'COPYING*' \) \
+            -exec cp {} "$out/$crate/" \;
+        if [ -z "$(ls -A "$out/$crate")" ]; then
+            echo "no license file in $crate" >&2
+            exit 1
+        fi
+    done

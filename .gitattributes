@@ -1,0 +1,4 @@
+# The same bytes on every platform: tests read source files and fixtures.
+* text=auto eol=lf
+# Fuzz seeds are exact inputs, line endings included.
+/fuzz/seeds/** -text
