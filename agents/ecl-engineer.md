@@ -137,6 +137,15 @@ same wrapper — nothing else here catches the omission, and `cargo +nightly
 fuzz run ecl_parse` (or a manual `"(".repeat(100_000)` input) is the only
 thing that will.
 
+**The tree has a depth limit too.** Dotted and `{{ }}` chains are parsed by
+loops, but each link nests its focus one level deeper, and `evaluate` recurses
+over the tree. The first version of the limit gave that depth back at every
+`)`, so a few KB of parenthesized chains built a tree thousands of levels deep
+and aborted the process. `Parser::measured` and `Parser::wrap_chain_link` now
+track tree height. A new loop that wraps its own result needs both. Keep each
+`evaluate` arm in its own function: in a debug build, one function's frame
+holds every arm's locals at every level.
+
 ## Extending the grammar
 
 1. Confirm the exact operator/keyword against the ABNF grammar (see above)

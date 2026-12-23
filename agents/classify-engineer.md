@@ -117,6 +117,15 @@ collect-then-apply shape; don't reach for `.cloned()` "to make the borrow
 checker happy" without checking whether a two-phase restructure avoids it
 instead.
 
+## Name each distinct expression once
+
+`normalize.rs` looks up `existentials` and `intersections` before it makes a
+fresh name (spec/13 rule 2). Without that, `N` concepts stating the same
+attribute value each become a subsumee of all `N` copies: 4,000 concepts took
+1.9 GB. The random-tree benchmark hid this because it rarely repeats a value, so
+`classify_shared_value` measures it separately. A new kind of nested expression
+needs the same lookup.
+
 ## Benchmark with a random tree, never a straight-line chain
 
 `examples/benchmark_synthetic_ontology.rs` generates a random-tree

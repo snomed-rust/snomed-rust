@@ -94,6 +94,17 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Release 0.64.1: audit fixes (2026-12-23)
+
+- [x] ECL depth limit covers the evaluated tree, across parentheses (spec/10
+      rule 19); `evaluate` split per operator to use less stack.
+- [x] Identical nested expressions share one fresh name in classification
+      (spec/13 rule 2), with a `classify_shared_value` benchmark.
+- [x] Normal-form group inheritance walks the hierarchy without recursion
+      (spec/14 rule 3).
+- [ ] Release 0.64.1, then work through
+      [the 2026-12-22 audit](docs/audits/2026-12-22.md).
+
 ### Release 0.64.0 (2026-12-22)
 
 - [x] Release binaries workflow (spec/release-binaries); four archives on the

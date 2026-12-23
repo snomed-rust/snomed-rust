@@ -63,6 +63,7 @@ pub fn parse(input: &str) -> Result<ExpressionConstraint, EclError> {
         lexer,
         current,
         depth: 0,
+        deepest: 0,
     };
     let expr = parser.parse_expression_constraint()?;
     parser.expect_eof()?;
@@ -76,6 +77,10 @@ struct Parser {
     current: Token,
     /// Shared recursive-descent nesting counter — see [`Parser::enter_nesting`].
     depth: u32,
+    /// The deepest level the tree built so far reaches, on the same scale as
+    /// `depth`. A chain nests its focus deeper without recursing here, so
+    /// `depth` alone would miss it — see [`Parser::measured`].
+    deepest: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,6 +102,10 @@ enum ConstraintOperator {
 /// nesting while staying well inside a thread's default stack budget even
 /// under the fuzz targets' AddressSanitizer instrumentation, which is what
 /// first caught the unbounded case (`fuzz/fuzz_targets/ecl_parse.rs`).
+///
+/// The same limit bounds the depth of the *tree*, because
+/// [`crate::evaluate`] recurses over it: a dotted or `{{ }}` chain is parsed
+/// by a loop but still nests its focus one level deeper per link.
 const MAX_NESTING_DEPTH: u32 = 100;
 
 impl Parser {
@@ -121,7 +130,39 @@ impl Parser {
         {
             self.depth += 1;
         }
+        self.deepest = self.deepest.max(self.depth);
         Ok(())
+    }
+
+    /// Runs `parse` and also returns the height of what it built: how many
+    /// levels below the current `depth` it reaches.
+    fn measured<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, EclError>,
+    ) -> Result<(T, u32), EclError> {
+        let outer = std::mem::replace(&mut self.deepest, self.depth);
+        let parsed = parse(self)?;
+        let height = self.deepest.abs_diff(self.depth);
+        self.deepest = self.deepest.max(outer);
+        Ok((parsed, height))
+    }
+
+    /// The height of a chain link wrapped around operands of at most
+    /// `operand_height`, or [`EclError::MaxNestingDepthExceeded`] when that
+    /// would put the operands past [`MAX_NESTING_DEPTH`] (spec/10 rule 19).
+    fn wrap_chain_link(&mut self, operand_height: u32) -> Result<u32, EclError> {
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: both terms are at most MAX_NESTING_DEPTH = 100"
+        )]
+        let (height, deepest) = (operand_height + 1, self.depth + operand_height + 1);
+        if deepest > MAX_NESTING_DEPTH {
+            return Err(EclError::MaxNestingDepthExceeded {
+                pos: self.peek().pos,
+            });
+        }
+        self.deepest = self.deepest.max(deepest);
+        Ok(height)
     }
 
     fn exit_nesting(&mut self) {
@@ -192,7 +233,7 @@ impl Parser {
     /// rule 5). `,` lexes as `AND` (an alternate spelling in the official
     /// grammar).
     fn parse_expression_constraint(&mut self) -> Result<ExpressionConstraint, EclError> {
-        let first = self.parse_sub_expression_constraint()?;
+        let (first, mut height) = self.measured(Self::parse_sub_expression_constraint)?;
 
         // `dottedExpressionConstraint = subExpressionConstraint
         // 1*(ws dottedExpressionAttribute)` — an alternative to
@@ -201,32 +242,17 @@ impl Parser {
         // falls out here as a leftover `AND` for `expect_eof` to name.
         if matches!(self.peek().kind, TokenKind::Dot) {
             let mut expr = first;
-            let saved_depth = self.depth;
-            let result = (|| {
-                while matches!(self.peek().kind, TokenKind::Dot) {
-                    // `parse_expression_constraint` only reaches this loop
-                    // after `first` succeeded at `self.depth + 1 <= MAX_NESTING_DEPTH`,
-                    // so `self.depth < MAX_NESTING_DEPTH` here and the
-                    // `parse_sub_expression_constraint()` call below enforces
-                    // the cap on every hop (spec/10 rule 19).
-                    #[expect(
-                        clippy::arithmetic_side_effects,
-                        reason = "RCA-EXC-2: self.depth < MAX_NESTING_DEPTH = 100 here"
-                    )]
-                    {
-                        self.depth += 1;
-                    }
-                    self.advance()?;
-                    let attribute = self.parse_sub_expression_constraint()?;
-                    expr = ExpressionConstraint::Dotted {
-                        focus: Box::new(expr),
-                        attribute: Box::new(attribute),
-                    };
-                }
-                Ok(expr)
-            })();
-            self.depth = saved_depth;
-            return result;
+            while matches!(self.peek().kind, TokenKind::Dot) {
+                self.advance()?;
+                let (attribute, attribute_height) =
+                    self.measured(Self::parse_sub_expression_constraint)?;
+                height = self.wrap_chain_link(height.max(attribute_height))?;
+                expr = ExpressionConstraint::Dotted {
+                    focus: Box::new(expr),
+                    attribute: Box::new(attribute),
+                };
+            }
+            return Ok(expr);
         }
 
         match &self.peek().kind {
@@ -308,37 +334,36 @@ impl Parser {
     }
 
     fn parse_sub_expression_constraint_inner(&mut self) -> Result<ExpressionConstraint, EclError> {
-        let (expr, allow_member_filter) = self.parse_operated_focus()?;
-        self.parse_sub_expression_constraint_tail(expr, allow_member_filter)
+        let ((expr, allow_member_filter), height) = self.measured(Self::parse_operated_focus)?;
+        self.parse_sub_expression_constraint_tail(expr, height, allow_member_filter)
     }
 
+    /// The filters and refinement after a focus of the given `height`.
     fn parse_sub_expression_constraint_tail(
         &mut self,
         mut expr: ExpressionConstraint,
+        mut height: u32,
         allow_member_filter: bool,
     ) -> Result<ExpressionConstraint, EclError> {
-        let saved_depth = self.depth;
-        let result = (|| {
-            // `*(ws (descriptionFilterConstraint / conceptFilterConstraint))`
-            // — filters apply to the focus concept itself, before any `:`
-            // refinement wraps the result (they're part of
-            // subExpressionConstraint, not eclRefinement).
-            while matches!(self.peek().kind, TokenKind::LBrace2) {
-                self.enter_nesting()?;
-                expr = self.parse_filter_constraint(expr, allow_member_filter)?;
-            }
-            if matches!(self.peek().kind, TokenKind::Colon) {
-                self.advance()?;
-                let refinement = self.parse_refinement()?;
-                return Ok(ExpressionConstraint::Refined {
-                    focus: Box::new(expr),
-                    refinement,
-                });
-            }
-            Ok(expr)
-        })();
-        self.depth = saved_depth;
-        result
+        // `*(ws (descriptionFilterConstraint / conceptFilterConstraint))`
+        // — filters apply to the focus concept itself, before any `:`
+        // refinement wraps the result (they're part of
+        // subExpressionConstraint, not eclRefinement).
+        while matches!(self.peek().kind, TokenKind::LBrace2) {
+            let (filtered, filter_height) =
+                self.measured(|parser| parser.parse_filter_constraint(expr, allow_member_filter))?;
+            expr = filtered;
+            height = self.wrap_chain_link(height.max(filter_height))?;
+        }
+        if matches!(self.peek().kind, TokenKind::Colon) {
+            self.advance()?;
+            let refinement = self.parse_refinement()?;
+            return Ok(ExpressionConstraint::Refined {
+                focus: Box::new(expr),
+                refinement,
+            });
+        }
+        Ok(expr)
     }
 
     /// `[constraintOperator ws] [refsetOperator ws] (eclFocusConcept /
@@ -1994,8 +2019,10 @@ impl Parser {
                             self.expect(TokenKind::RParen, "`)`")?;
                             Ok(AttributeComparison::String { negated, values })
                         } else {
-                            let value = self.parse_parenthesized_expression_constraint_tail()?;
-                            let value = self.parse_sub_expression_constraint_tail(value, false)?;
+                            let (value, height) = self
+                                .measured(Self::parse_parenthesized_expression_constraint_tail)?;
+                            let value =
+                                self.parse_sub_expression_constraint_tail(value, height, false)?;
                             Ok(AttributeComparison::Expression {
                                 negated,
                                 value: Box::new(value),
@@ -5094,6 +5121,7 @@ mod tests {
                 lexer,
                 current,
                 depth: 0,
+                deepest: 0,
             }
         }
 
@@ -5136,6 +5164,74 @@ mod tests {
             parse(&filtered),
             Err(EclError::MaxNestingDepthExceeded { .. })
         ));
+    }
+
+    /// Wraps a chain in parentheses at every level the parser allows, so
+    /// each level could once start a fresh chain on top of the last one.
+    fn parenthesized_chains(link: &str, levels: usize, links: usize) -> String {
+        (0..levels).fold("138875005".to_string(), |inner, _| {
+            format!("({inner}{})", link.repeat(links))
+        })
+    }
+
+    /// A chain nests its focus one level deeper per link, so closing a
+    /// parenthesis must not hand that depth back (spec/10 rule 19).
+    #[test]
+    fn a_parenthesized_chain_keeps_the_depth_it_used() {
+        for link in [
+            " . 138875005",
+            " {{ C active = true }}",
+            " {{ D active = true }}",
+            " {{ + HISTORY }}",
+        ] {
+            assert!(
+                matches!(
+                    parse(&parenthesized_chains(link, 10, 10)),
+                    Err(EclError::MaxNestingDepthExceeded { .. })
+                ),
+                "10 levels of 10 links of `{link}` nest more than 100 deep"
+            );
+            assert!(
+                parse(&parenthesized_chains(link, 5, 10)).is_ok(),
+                "5 levels of 10 links of `{link}` fit"
+            );
+        }
+    }
+
+    /// Depth hidden in a chain's operand counts too: in an attribute, in a
+    /// filter's own expression, and in a history supplement.
+    #[test]
+    fn a_chain_counts_the_depth_of_its_operands() {
+        let deep = parenthesized_chains(" . 138875005", 1, 96);
+        for template in [
+            "138875005 . @",
+            "138875005 {{ C moduleId = @ }}",
+            "138875005 {{ + HISTORY @ }}",
+        ] {
+            let fits = template.replace('@', &deep);
+            assert!(parse(&fits).is_ok(), "{template}: {:?}", parse(&fits));
+            let too_deep = format!("({fits}){}", " . 138875005".repeat(2));
+            assert!(
+                matches!(
+                    parse(&too_deep),
+                    Err(EclError::MaxNestingDepthExceeded { .. })
+                ),
+                "{template}"
+            );
+        }
+    }
+
+    /// The cap is on depth, not on how much a query says: siblings each
+    /// get the whole budget.
+    #[test]
+    fn sibling_chains_do_not_share_a_depth_budget() {
+        let chain = format!("(138875005{})", " . 138875005".repeat(60));
+        for operator in [" AND ", " OR ", " MINUS "] {
+            let siblings = [chain.as_str(), chain.as_str()].join(operator);
+            assert!(parse(&siblings).is_ok(), "{operator}");
+        }
+        let refined = format!("* : 363698007 = {chain}, 116676008 = {chain}");
+        assert!(parse(&refined).is_ok());
     }
 
     #[test]

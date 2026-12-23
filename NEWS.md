@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.64.0**, released 2026-12-22 |
+| Version | **0.64.1**, released 2026-12-23 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -19,11 +19,11 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
-0.64.0 renames `snomed-random` to `snomed-fake`, and `snomed random` to
-`snomed fake`, which can now write several versions of a fictional release
-with history. The `snomed` crate gains one feature per wrapped crate, and the
-command can be installed with Homebrew. See the [changelog](CHANGELOG.md) for
-details.
+0.64.1 is a security release, and every user should upgrade. A short ECL query
+could abort the process, a very deep hierarchy could do the same to normal form
+generation, and classification could use a disproportionate amount of memory
+when many concepts state the same attribute value. Results are unchanged. See
+the [changelog](CHANGELOG.md) for details.
 
 **Pre-1.0 caveat, stated up front because it affects anyone writing about
 adoption:** a minor version bump may include breaking API changes. The
@@ -92,6 +92,7 @@ project is young and says so.
 | 2026-12-20 | 0.62.1 — maintenance release: local CI optimization scripts, site Schema.org JSON-LD and FAQ section, dependency refreshes, and doc harmonization |
 | 2026-12-21 | 0.63.0 — `snomed-random` fictional releases, `snomed random`, clap-based CLI installed as `snomed` |
 | 2026-12-22 | 0.64.0 — `snomed-random` renamed `snomed-fake`, facade features, Homebrew formula |
+| 2026-12-23 | 0.64.1 — security release: bounded ECL depth, classification memory, and deep hierarchies |
 
 ## Following updates
 
@@ -177,7 +178,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.64.0, first published in August 2026, one
+- **Maturity.** Version 0.64.1, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.

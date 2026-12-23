@@ -394,3 +394,23 @@ pub fn synthetic_axioms(concept_count: u64) -> Vec<Axiom> {
 
     axioms
 }
+
+/// `concept_count` sibling concepts that all state the same role-grouped
+/// attribute value, as concepts sharing a finding site do.
+pub fn shared_value_axioms(concept_count: u64) -> Vec<Axiom> {
+    let attribute = SctId::compose(199_999, ComponentType::Concept, None).expect("valid item");
+    let value = SctId::compose(199_998, ComponentType::Concept, None).expect("valid item");
+    (0..concept_count)
+        .map(|i| {
+            let id = SctId::compose(200_000 + i, ComponentType::Concept, None).expect("valid item");
+            snomed_owl::parse(&format!(
+                "SubClassOf(:{id} ObjectIntersectionOf(:{root} \
+                 ObjectSomeValuesFrom(:{role_group} \
+                 ObjectSomeValuesFrom(:{attribute} :{value}))))",
+                root = constants::ROOT_CONCEPT,
+                role_group = constants::ROLE_GROUP,
+            ))
+            .expect("generated axiom parses")
+        })
+        .collect()
+}

@@ -464,23 +464,60 @@ fn combine_groups(
 ///
 /// Equivalent concepts are computed together as one class (spec/14 rule 3;
 /// spec/09 rule 5). Every proximal parent is strictly more general than
-/// the class, and strict subsumption is acyclic, so the recursion
-/// terminates without an in-progress guard.
+/// the class, and strict subsumption is acyclic, so the walk terminates
+/// without an in-progress guard. It keeps its own stack rather than
+/// recursing: hierarchy depth is input, and must not be able to overflow
+/// the call stack (spec/14 rule 3).
 fn groups_for(c: SctId, ctx: &mut Context<'_>) -> Vec<GroupCandidate> {
     if let Some(cached) = ctx.cache.get(&c) {
         return cached.clone();
     }
-    let class = equivalence_class(c, ctx.classification);
-    let parents = class_parents(&class, ctx.proximal);
-    let mut inherited = Vec::new();
-    for parent in parents {
-        inherited.extend(groups_for(parent, ctx));
-    }
-    let candidates = combine_groups(&class, inherited, ctx, None);
-    for member in class {
-        ctx.cache.insert(member, candidates.clone());
+    let mut candidates = Vec::new();
+    let mut stack = vec![PendingClass::new(c, ctx)];
+    while let Some(mut pending) = stack.pop() {
+        if let Some(parent) = pending.unvisited.pop() {
+            stack.push(pending);
+            if !ctx.cache.contains_key(&parent) {
+                stack.push(PendingClass::new(parent, ctx));
+            }
+            continue;
+        }
+        // Every parent is cached now. `c` is the bottom of the stack, so its
+        // class is the last one computed and the one returned.
+        let inherited = first_pass_groups(&pending.parents, ctx);
+        candidates = combine_groups(&pending.class, inherited, ctx, None);
+        for member in pending.class {
+            ctx.cache.insert(member, candidates.clone());
+        }
     }
     candidates
+}
+
+/// One equivalence class waiting in [`groups_for`] for its parents.
+struct PendingClass {
+    class: Vec<SctId>,
+    parents: Vec<SctId>,
+    unvisited: Vec<SctId>,
+}
+
+impl PendingClass {
+    fn new(c: SctId, ctx: &Context<'_>) -> Self {
+        let class = equivalence_class(c, ctx.classification);
+        let parents = class_parents(&class, ctx.proximal);
+        PendingClass {
+            class,
+            unvisited: parents.clone(),
+            parents,
+        }
+    }
+}
+
+/// The cached first-pass groups of every concept in `parents`, in order.
+fn first_pass_groups(parents: &[SctId], ctx: &Context<'_>) -> Vec<GroupCandidate> {
+    parents
+        .iter()
+        .flat_map(|parent| ctx.cache.get(parent).into_iter().flatten().cloned())
+        .collect()
 }
 
 /// Re-normalizes `c` during Pass 2 using the frozen first-pass cache for
@@ -493,9 +530,7 @@ fn recompute_groups(
 ) -> Vec<GroupCandidate> {
     let class = equivalence_class(c, ctx.classification);
     let parents = class_parents(&class, ctx.proximal);
-    let inherited = parents
-        .into_iter()
-        .flat_map(|parent| ctx.cache.get(&parent).into_iter().flatten().cloned());
+    let inherited = first_pass_groups(&parents, ctx);
     combine_groups(&class, inherited, ctx, Some(chains))
 }
 
@@ -743,6 +778,34 @@ mod tests {
 
     fn axioms(strs: &[String]) -> Vec<Axiom> {
         strs.iter().map(|s| ax(s)).collect()
+    }
+
+    /// Group inheritance walks the hierarchy with a heap-allocated stack, so
+    /// a chain far deeper than any real one cannot overflow the call stack
+    /// (spec/14 rule 3). Ids ascend toward the root, so the first concept
+    /// visited needs the whole chain. The thread is small to keep the chain
+    /// short: subsumption over a chain is inherently quadratic.
+    #[test]
+    fn a_deep_hierarchy_does_not_overflow_the_call_stack() {
+        const DEPTH: u64 = 400;
+        let mut axioms: Vec<Axiom> = (1000..1000 + DEPTH)
+            .map(|i| ax(&format!("SubClassOf(:{} :{})", id(i), id(i + 1))))
+            .collect();
+        axioms.push(ax(&format!(
+            "SubClassOf(:{} ObjectSomeValuesFrom(:{} :{}))",
+            id(1000 + DEPTH),
+            id(5000),
+            id(6000)
+        )));
+        let forms = std::thread::Builder::new()
+            .stack_size(128 * 1024)
+            .spawn(move || necessary_normal_form(&axioms).forms)
+            .unwrap()
+            .join()
+            .unwrap();
+        let bottom = forms.get(&id(1000)).unwrap();
+        assert_eq!(bottom.is_a, vec![id(1001)]);
+        assert_eq!(bottom.attributes.len(), 1, "inherited down the whole chain");
     }
 
     #[test]

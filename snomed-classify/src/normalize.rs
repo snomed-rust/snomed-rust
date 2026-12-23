@@ -47,6 +47,11 @@ struct Normalizer {
     /// One atom per distinct `DataHasValue(attribute, literal)` class, keyed
     /// by `(attribute, value, datatype)` exactly as written (spec/13).
     data_atoms: HashMap<(SctId, String, String), ConceptId>,
+    /// The fresh name of each distinct `∃attribute.filler` (spec/13 rule 2).
+    existentials: HashMap<(SctId, ConceptId), ConceptId>,
+    /// The fresh name of each distinct intersection, keyed by its sorted,
+    /// de-duplicated conjuncts (spec/13 rule 2).
+    intersections: HashMap<Vec<ConceptId>, ConceptId>,
 }
 
 pub(crate) fn normalize<'a>(axioms: impl IntoIterator<Item = &'a Axiom>) -> NormalizedTBox {
@@ -69,6 +74,8 @@ fn normalize_inner<'a>(
         next_fresh_concept: 0,
         next_fresh_role: 0,
         data_atoms: HashMap::new(),
+        existentials: HashMap::new(),
+        intersections: HashMap::new(),
     };
     for (index, axiom) in axioms.into_iter().enumerate() {
         n.add_axiom(index, axiom, probes);
@@ -248,7 +255,9 @@ impl Normalizer {
 
     /// Converts any class expression into a single concept id, defining
     /// a fresh name equivalent to it (in both directions) when it isn't
-    /// already a plain concept reference.
+    /// already a plain concept reference. Identical expressions share one
+    /// name: with one per occurrence, every concept stating a common
+    /// attribute value would be a subsumee of every copy (spec/13 rule 2).
     fn normalize_concept_to_id(&mut self, expr: &ClassExpression, depth: usize) -> ConceptId {
         if depth >= MAX_EXPRESSION_DEPTH {
             self.tbox.skipped.push(SkippedConstruct::ExcessiveNesting {
@@ -264,10 +273,12 @@ impl Normalizer {
         match expr {
             ClassExpression::Concept(id) => self.named(*id),
             ClassExpression::ObjectIntersectionOf(ops) => {
-                let conjuncts: Vec<ConceptId> = ops
+                let mut conjuncts: Vec<ConceptId> = ops
                     .iter()
                     .map(|op| self.normalize_concept_to_id(op, next_depth))
                     .collect();
+                conjuncts.sort_unstable();
+                conjuncts.dedup();
                 match conjuncts.as_slice() {
                     [] => {
                         // A hand-built empty intersection: an opaque atom.
@@ -276,7 +287,11 @@ impl Normalizer {
                     }
                     [single] => *single,
                     _ => {
+                        if let Some(&shared) = self.intersections.get(&conjuncts) {
+                            return shared;
+                        }
                         let fresh = self.fresh_concept();
+                        self.intersections.insert(conjuncts.clone(), fresh);
                         self.tbox.nf1.push((conjuncts.clone(), fresh)); // conjunction ⊑ F
                         for c in conjuncts {
                             self.tbox.nf1.push((vec![fresh], c)); // F ⊑ each conjunct
@@ -287,7 +302,11 @@ impl Normalizer {
             }
             ClassExpression::ObjectSomeValuesFrom { attribute, filler } => {
                 let filler_id = self.normalize_concept_to_id(filler, next_depth);
+                if let Some(&shared) = self.existentials.get(&(*attribute, filler_id)) {
+                    return shared;
+                }
                 let fresh = self.fresh_concept();
+                self.existentials.insert((*attribute, filler_id), fresh);
                 let role = RoleId::Named(*attribute);
                 self.tbox.nf2.push((fresh, role, filler_id)); // F ⊑ ∃r.D
                 self.tbox.nf3.push((role, filler_id, fresh)); // ∃r.D ⊑ F
@@ -369,6 +388,48 @@ mod tests {
                 datatype: "xsd:integer".to_string(),
             },
         }
+    }
+
+    /// Concepts that state the same nested expression share one fresh name
+    /// per distinct sub-expression. One name per occurrence would make every
+    /// concept a subsumee of every copy, which is quadratic (spec/13 rule 2).
+    #[test]
+    fn identical_nested_expressions_share_one_fresh_name() {
+        let named = |item| ClassExpression::Concept(id(item));
+        let some = |attribute, filler| ClassExpression::ObjectSomeValuesFrom {
+            attribute: id(attribute),
+            filler: Box::new(filler),
+        };
+        let both = |a, b| ClassExpression::ObjectIntersectionOf(vec![a, b]);
+        let site = || some(2001, named(3001));
+        let method = || some(2002, named(3002));
+        let fresh = |axioms: &[Axiom]| {
+            normalize(axioms)
+                .all_concepts
+                .iter()
+                .filter(|c| matches!(c, ConceptId::Fresh(_)))
+                .count()
+        };
+        let concepts = |filler: &dyn Fn(u64) -> ClassExpression| -> Vec<Axiom> {
+            (0..50)
+                .map(|i| Axiom::SubClassOf {
+                    sub: named(1000 + i),
+                    sup: some(2000, filler(i)),
+                })
+                .collect()
+        };
+
+        assert_eq!(fresh(&concepts(&|_| site())), 1);
+        // Two existentials and their intersection, whatever the operand order
+        // and however often an operand is repeated.
+        let grouped = concepts(&|i| match i % 3 {
+            0 => both(site(), method()),
+            1 => both(method(), site()),
+            _ => both(both(site(), site()), method()),
+        });
+        assert_eq!(fresh(&grouped), 3);
+        // A different value is a different expression.
+        assert_eq!(fresh(&concepts(&|i| some(2001, named(3000 + i)))), 50);
     }
 
     /// A hand-built empty `ObjectIntersectionOf` (owl:Thing) as a whole
