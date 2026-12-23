@@ -94,7 +94,7 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
-### Audit fixes for 0.64.1 (2026-12-23)
+### Release 0.64.1: audit fixes (2026-12-23)
 
 - [x] ECL depth limit covers the evaluated tree, across parentheses (spec/10
       rule 19); `evaluate` split per operator to use less stack.

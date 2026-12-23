@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.64.1] — 2026-12-23
+
 ### Security
 
 - **ECL:** a query of a few KB could overflow the stack and abort the process,
