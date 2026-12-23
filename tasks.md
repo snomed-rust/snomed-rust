@@ -146,8 +146,8 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 ### winget package (2026-12-23)
 
 - [x] Windows archives in the release workflow (spec/release-binaries rules 2
-      and 4); `packaging/winget/write-manifests` (rule 8). The Windows release
-      jobs have not run yet: they start with the next tag
+      and 4); `packaging/winget/write-manifests` (rule 8). CI builds the
+      Windows archive on every push; the release jobs start with the next tag
 - [ ] After the next release: submit `SnomedRust.Snomed` to
       `microsoft/winget-pkgs` (the maintainer signs Microsoft's CLA), then add
       the command to `INSTALL.md`

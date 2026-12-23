@@ -50,9 +50,6 @@ jobs:
     defaults:
       run:
         shell: bash
-    env:
-      # Windows only: no dependency on the Visual C++ Redistributable.
-      RUSTFLAGS: ${{ contains(matrix.target, 'windows') && '-C target-feature=+crt-static' || '' }}
     strategy:
       matrix:
         include:
@@ -68,34 +65,8 @@ jobs:
           ref: refs/tags/${{ env.TAG }}
           persist-credentials: false
 
-      # rust-toolchain.toml picks the toolchain. No --locked: the repository
-      # does not commit Cargo.lock.
-      - name: Add the target
-        run: rustup target add "${{ matrix.target }}"
-
-      - name: Build
-        run: cargo build --release -p snomed-cli --target "${{ matrix.target }}"
-
-      - name: Smoke test and package
-        run: |
-          set -eu
-          version="${TAG#v}"
-          exe=
-          if [ "$RUNNER_OS" = Windows ]; then exe=.exe; fi
-          bin="target/${{ matrix.target }}/release/snomed$exe"
-          test "$("$bin" --version)" = "snomed $version"
-          "$bin" fake "$RUNNER_TEMP/release" --concepts 200
-          "$bin" validate "$RUNNER_TEMP/release"
-          name="snomed-$version-${{ matrix.target }}"
-          mkdir -p "dist/$name"
-          cp "$bin" snomed-cli/README.md LICENSE.md LICENSE-MIT LICENSE-APACHE "dist/$name/"
-          cp -R LICENSES "dist/$name/"
-          bin/third-party-licenses "dist/$name/THIRD-PARTY"
-          if [ "$RUNNER_OS" = Windows ]; then
-            (cd dist && 7z a -bso0 "$name.zip" "$name")
-          else
-            tar -C dist -czf "dist/$name.tar.gz" "$name"
-          fi
+      - name: Build, smoke test, and package
+        run: bin/release-archive "${{ matrix.target }}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -94,7 +94,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, windows-2025]
+        include:
+          - { runner: macos-15, target: aarch64-apple-darwin }
+          - { runner: windows-2025, target: x86_64-pc-windows-msvc }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,6 +104,10 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+      - name: Build and try the release archive
+        shell: bash
+        run: bin/release-archive "${{ matrix.target }}"
 
   coverage:
     name: Exact production coverage (100% regions/functions/lines/branches)

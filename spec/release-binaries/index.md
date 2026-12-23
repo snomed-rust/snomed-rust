@@ -2,7 +2,8 @@
 
 Each release publishes prebuilt `snomed` binaries on its GitHub release, so
 that installing the command needs no Rust toolchain. Implemented by
-`.github/workflows/release.yml`.
+`.github/workflows/release.yml` and `bin/release-archive`, which CI also runs on
+macOS and Windows.
 
 1. A pushed `v*` tag MUST build from that tag, never from a branch. The
    workflow can also be run by hand for an existing tag.
