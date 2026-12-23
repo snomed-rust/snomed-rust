@@ -144,9 +144,9 @@ impl SctId {
             return Err(SctIdError::ZeroItemIdentifier);
         }
         let type_digit = match component {
-            ComponentType::Concept => 0,
-            ComponentType::Description => 1,
-            ComponentType::Relationship => 2,
+            ComponentType::Concept => 0_i32,
+            ComponentType::Description => 1_i32,
+            ComponentType::Relationship => 2_i32,
         };
         let payload = match namespace {
             None => format!("{item}0{type_digit}"),
@@ -342,6 +342,18 @@ mod tests {
         assert_eq!(id.component_type(), Some(ComponentType::Concept));
         // Round-trips through parse.
         assert_eq!(SctId::parse(&id.to_string()), Ok(id));
+    }
+
+    #[test]
+    fn accepts_the_shortest_long_format_id_and_the_largest_namespace() {
+        // One item digit, seven namespace, two partition, one check digit.
+        let id = SctId::compose(1, ComponentType::Concept, Some(9_999_999)).unwrap();
+        assert_eq!(id.to_string().len(), 11);
+        assert_eq!((id.item_identifier(), id.namespace()), (1, Some(9_999_999)));
+        assert_eq!(SctId::parse(&id.to_string()), Ok(id));
+        // Three digits are the fewest that hold a partition and a check digit.
+        assert_eq!(SctId::new_unchecked(100).partition(), 10);
+        assert_eq!(SctId::new_unchecked(99).partition(), 99);
     }
 
     #[test]

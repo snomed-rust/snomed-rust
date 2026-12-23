@@ -54,6 +54,12 @@ fn history_loads_into_a_history_store_and_matches_snapshot_and_delta() {
         assert_eq!(release.write_view(tmp.path(), view).unwrap().len(), 6);
     }
     assert!(!release.superseded.concepts.is_empty());
+    // Only defined concepts that share a normal form must stay active.
+    assert!(release
+        .superseded
+        .concepts
+        .iter()
+        .any(|c| c.definition_status_id == constants::DEFINED));
     assert!(!release.superseded.descriptions.is_empty());
     assert!(!release.superseded.relationships.is_empty());
     assert!(!release.superseded.owl_members.is_empty());
@@ -233,6 +239,35 @@ fn options(seed: u64, concepts: u64) -> FakeOptions {
 #[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
 fn release(seed: u64, concepts: u64) -> FakeRelease {
     generate(&options(seed, concepts)).unwrap()
+}
+
+/// spec/15 rule 1: the same options give the same bytes on every platform and
+/// in every later version. `golden.txt` is one small release with history. If
+/// this fails on purpose, say so in CHANGELOG.md and replace the file with the
+/// one the message names.
+#[test]
+fn a_release_is_the_recorded_one() {
+    let mut options = options(4, 24);
+    options.refsets = 1;
+    options.attribute_types = 2;
+    options.top_level = 2;
+    options.releases = 4;
+    let tmp = TempDir::new("golden");
+    let mut written = String::new();
+    for path in generate(&options)
+        .unwrap()
+        .write_view(tmp.path(), ReleaseType::Full)
+        .unwrap()
+    {
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let contents = fs::read_to_string(&path).unwrap();
+        written.push_str(&format!("== {name}\n{}", contents.replace("\r\n", "\n")));
+    }
+    if written != include_str!("golden.txt") {
+        let actual = Path::new(env!("CARGO_TARGET_TMPDIR")).join("golden.txt");
+        fs::write(&actual, &written).unwrap();
+        panic!("the release differs from golden.txt: {}", actual.display());
+    }
 }
 
 #[test]

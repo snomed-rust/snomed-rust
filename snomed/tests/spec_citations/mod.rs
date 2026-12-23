@@ -10,6 +10,11 @@
 //! It is a test rather than a script so `cargo test` runs it, needing no
 //! tool the workspace doesn't already require.
 
+#![expect(
+    clippy::string_slice,
+    reason = "RCA-EXC-5: test helpers that slice at offsets `find` returned"
+)]
+
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -121,7 +126,7 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
     let mut files = Vec::new();
     markdown_and_rust_files(&root, &mut files);
 
-    let mut checked = 0;
+    let mut checked = 0_i32;
     let mut problems = Vec::new();
     for file in &files {
         let text = fs::read_to_string(file).unwrap_or_default();
@@ -151,7 +156,7 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
             if window[..rule_at].contains("spec/") {
                 continue;
             }
-            checked += 1;
+            checked += 1_i32;
             match resolve(&token, &specs) {
                 None => problems.push(format!("{}: unknown spec `{token}`", file.display())),
                 // Rule 0 exists only in spec/10 and sorts before 1.
@@ -174,7 +179,7 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
     }
 
     assert!(
-        checked > 50,
+        checked > 50_i32,
         "expected the repository to cite many rules, found {checked}"
     );
     assert!(

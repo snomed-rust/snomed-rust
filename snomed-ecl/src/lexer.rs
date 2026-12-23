@@ -272,8 +272,12 @@ impl Lexer {
 
     /// A separator is whitespace or a comment skipped by `next_token`.
     pub(crate) fn has_separator_before(&self, pos: usize) -> bool {
-        let prefix = &self.chars[..pos];
-        matches!(prefix.last(), Some(' ' | '\t' | '\r' | '\n')) || prefix.ends_with(&['*', '/'])
+        let mut before = self.chars.iter().take(pos).rev();
+        match before.next() {
+            Some(' ' | '\t' | '\r' | '\n') => true,
+            Some('/') => before.next() == Some(&'*'),
+            _ => false,
+        }
     }
 
     #[expect(
@@ -281,7 +285,7 @@ impl Lexer {
         reason = "RCA-EXC-2: cursor self.pos < self.chars.len() <= isize::MAX"
     )]
     pub fn next_token(&mut self) -> Result<Token, EclError> {
-        loop {
+        let c = loop {
             match self.chars.get(self.pos) {
                 None => {
                     return Ok(Token {
@@ -294,22 +298,21 @@ impl Lexer {
                     let start = self.pos;
                     self.pos += 2;
                     loop {
-                        if self.pos + 1 >= self.chars.len() {
-                            return Err(EclError::UnterminatedComment { pos: start });
+                        match (self.chars.get(self.pos), self.chars.get(self.pos + 1)) {
+                            (_, None) => return Err(EclError::UnterminatedComment { pos: start }),
+                            (Some('*'), Some('/')) => {
+                                self.pos += 2;
+                                break;
+                            }
+                            _ => self.pos += 1,
                         }
-                        if self.chars[self.pos] == '*' && self.chars[self.pos + 1] == '/' {
-                            self.pos += 2;
-                            break;
-                        }
-                        self.pos += 1;
                     }
                 }
-                Some(_) => break,
+                Some(&c) => break c,
             }
-        }
+        };
 
         let start = self.pos;
-        let c = self.chars[self.pos];
         let kind = match c {
             '(' => {
                 self.pos += 1;
@@ -449,26 +452,23 @@ impl Lexer {
                             self.pos += 1;
                             break;
                         }
-                        Some('\\')
-                            if matches!(
-                                self.chars.get(self.pos + 1),
-                                Some('"') | Some('\\') | Some('*')
-                            ) =>
-                        {
+                        Some('\\') => match self.chars.get(self.pos + 1) {
                             // escapedChar = BS QM / BS BS, and escapedWildChar
                             // adds BS star. A `wild:` term, where an escaped
                             // star differs from a bare one, reads the source
                             // through `raw_string_body` instead.
-                            s.push(self.chars[self.pos + 1]);
-                            self.pos += 2;
-                        }
-                        // No other backslash is in the grammar.
-                        Some('\\') => {
-                            return Err(EclError::UnexpectedChar {
-                                pos: self.pos,
-                                ch: '\\',
-                            })
-                        }
+                            Some(&escaped @ ('"' | '\\' | '*')) => {
+                                s.push(escaped);
+                                self.pos += 2;
+                            }
+                            // No other backslash is in the grammar.
+                            _ => {
+                                return Err(EclError::UnexpectedChar {
+                                    pos: self.pos,
+                                    ch: '\\',
+                                })
+                            }
+                        },
                         Some(&c) => {
                             s.push(c);
                             self.pos += 1;
@@ -481,22 +481,20 @@ impl Lexer {
                 self.pos += 1;
                 let mut s = String::new();
                 loop {
-                    if self.pos >= self.chars.len() {
-                        return Err(EclError::UnterminatedTerm { pos: start });
-                    }
-                    if self.chars[self.pos] == '|' {
-                        self.pos += 1;
+                    let next = self.chars.get(self.pos);
+                    let &c = next.ok_or(EclError::UnterminatedTerm { pos: start })?;
+                    self.pos += 1;
+                    if c == '|' {
                         break;
                     }
-                    s.push(self.chars[self.pos]);
-                    self.pos += 1;
+                    s.push(c);
                 }
                 TokenKind::Term(s)
             }
             '0'..='9' => {
                 let mut s = String::new();
-                while self.pos < self.chars.len() && self.chars[self.pos].is_ascii_digit() {
-                    s.push(self.chars[self.pos]);
+                while let Some(c) = self.chars.get(self.pos).filter(|c| c.is_ascii_digit()) {
+                    s.push(*c);
                     self.pos += 1;
                 }
                 TokenKind::Digits(s)
@@ -512,10 +510,9 @@ impl Lexer {
                 // missing-whitespace runs like `OR404684003` are never split
                 // on a keyword prefix.
                 let mut s = String::new();
-                while self.pos < self.chars.len()
-                    && (self.chars[self.pos].is_ascii_alphanumeric() || self.chars[self.pos] == '-')
-                {
-                    s.push(self.chars[self.pos]);
+                let in_run = |c: &&char| c.is_ascii_alphanumeric() || **c == '-';
+                while let Some(c) = self.chars.get(self.pos).filter(in_run) {
+                    s.push(*c);
                     self.pos += 1;
                 }
                 if self.chars.get(self.pos) == Some(&'#') {
@@ -591,6 +588,102 @@ mod tests {
 
     fn kinds(input: &str) -> Vec<TokenKind> {
         lex(input).unwrap().into_iter().map(|t| t.kind).collect()
+    }
+
+    #[test]
+    fn a_token_is_described_as_it_is_written() {
+        for text in [
+            "<",
+            "<<",
+            "<!",
+            "<<!",
+            ">",
+            ">>",
+            ">!",
+            ">>!",
+            "^",
+            "*",
+            "(",
+            ")",
+            ":",
+            "{{",
+            "{",
+            "}",
+            "[",
+            "]",
+            "..",
+            ".",
+            "!!>",
+            "!!<",
+            "R",
+            "=",
+            "!=",
+            "<=",
+            ">=",
+            "#",
+            "-",
+            "+",
+            "42",
+            "|a term|",
+            "\"text\"",
+            "C",
+            "D",
+            "M",
+            "active",
+            "true",
+            "false",
+            "definitionStatus",
+            "definitionStatusId",
+            "primitive",
+            "defined",
+            "moduleId",
+            "effectiveTime",
+            "term",
+            "type",
+            "typeId",
+            "language",
+            "dialectId",
+            "dialect",
+            "preferred",
+            "acceptable",
+            "someWord",
+            "fsn",
+            "syn",
+            "def",
+        ] {
+            assert_eq!(describe(&kinds(text)[0]), format!("`{text}`"));
+        }
+        for (text, name) in [
+            ("AND", "AND"),
+            (",", "AND"),
+            ("OR", "OR"),
+            ("MINUS", "MINUS"),
+            ("", "end of input"),
+        ] {
+            assert_eq!(describe(&kinds(text)[0]), name);
+        }
+    }
+
+    #[test]
+    fn operators_need_every_one_of_their_characters() {
+        // One wrong character inside each run: the lexer must not take the
+        // whole run for the operator.
+        for (input, pos, ch) in [
+            ("!1>", 0, '!'),
+            ("!1<", 0, '!'),
+            ("!!1", 0, '!'),
+            ("!", 0, '!'),
+            ("<1!", 2, '!'),
+            (">1!", 2, '!'),
+        ] {
+            assert_eq!(
+                lex(input),
+                Err(EclError::UnexpectedChar { pos, ch }),
+                "{input}"
+            );
+        }
+        assert_eq!(kinds("!!>"), [TokenKind::Top, TokenKind::Eof]);
+        assert_eq!(kinds("!!<"), [TokenKind::Bottom, TokenKind::Eof]);
     }
 
     #[test]

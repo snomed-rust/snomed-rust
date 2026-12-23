@@ -21,7 +21,7 @@ pub struct HeaderVariant {
 
 /// A typed RF2 row. Implementors declare their exact header and how to build
 /// themselves from one row's tab-separated fields (already split;
-/// implementations validate `fields.len() == Self::HEADER.len()` so direct
+/// implementations check that there is one field per header column, so direct
 /// calls never panic).
 pub trait Rf2Record: Sized {
     /// The exact expected header columns, in order.
@@ -37,18 +37,17 @@ pub trait Rf2Record: Sized {
     fn parse_fields(fields: &[&str]) -> Result<Self, FieldError>;
 }
 
-/// Checks that a caller-supplied slice matches `expected` columns before
-/// indexing, so direct public calls to [`Rf2Record::parse_fields`] never
+/// The columns of a caller-supplied row as an array of the length the caller
+/// destructures, so direct public calls to [`Rf2Record::parse_fields`] never
 /// panic on short slices or silently drop trailing columns.
-pub(crate) fn check_field_count(fields: &[&str], expected: usize) -> Result<(), FieldError> {
-    if fields.len() == expected {
-        Ok(())
-    } else {
-        Err(FieldError::new(
-            "row",
-            format!("expected {expected} columns, found {}", fields.len()),
-        ))
-    }
+pub(crate) fn columns<'f, 'a, const N: usize>(
+    fields: &'f [&'a str],
+) -> Result<&'f [&'a str; N], FieldError> {
+    fields.try_into().map_err(|_| column_count(N, fields.len()))
+}
+
+pub(crate) fn column_count(expected: usize, found: usize) -> FieldError {
+    FieldError::new("row", format!("expected {expected} columns, found {found}"))
 }
 
 pub fn parse_sctid(value: &str, column: &'static str) -> Result<SctId, FieldError> {

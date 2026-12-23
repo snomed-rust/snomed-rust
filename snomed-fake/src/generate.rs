@@ -572,15 +572,15 @@ fn plan(rng: &mut Rng, options: &FakeOptions, counts: &Counts, ids: &[SctId]) ->
     // The generated ids are consumed in order: top-level hierarchies first,
     // then the concepts below them, then attribute types, then refsets.
     let mut ids = ids.iter().copied();
-    // (id, tag index) of every concept a generated concept may descend from.
+    // (id, tag) of every concept a generated concept may descend from.
     // It starts with the top-level hierarchies and grows by one per concept,
     // so a parent is always an earlier concept and the stated hierarchy is
     // acyclic by construction.
-    let mut pool: Vec<(SctId, usize)> = Vec::new();
-    for (id, (index, &tag)) in ids
+    let mut pool: Vec<(SctId, &'static str)> = Vec::new();
+    for (id, &tag) in ids
         .by_ref()
         .take(counts.top_level)
-        .zip(terms::TAGS.iter().enumerate().cycle())
+        .zip(terms::TAGS.iter().cycle())
     {
         planned.push(Planned {
             id,
@@ -589,7 +589,7 @@ fn plan(rng: &mut Rng, options: &FakeOptions, counts: &Counts, ids: &[SctId]) ->
             role: Role::Content,
             definition: Some(Definition::under(constants::ROOT_CONCEPT)),
         });
-        pool.push((id, index));
+        pool.push((id, tag));
     }
 
     let generated: Vec<SctId> = ids.by_ref().take(counts.concepts).collect();
@@ -597,11 +597,13 @@ fn plan(rng: &mut Rng, options: &FakeOptions, counts: &Counts, ids: &[SctId]) ->
     for id in generated {
         // The pool always holds the top-level hierarchies (Counts::new
         // refuses concepts without one), so the root fallback is never used.
-        let (parent, tag) = rng.pick(&pool).unwrap_or((constants::ROOT_CONCEPT, 0));
+        let (parent, tag) = rng
+            .pick(&pool)
+            .unwrap_or((constants::ROOT_CONCEPT, "finding"));
         let mut definition = Definition::under(parent);
         if rng.chance(options.attribute_percent) {
-            let group_size = if rng.chance(50) { 2 } else { 1 };
-            for _ in 0..group_size {
+            let group_size = if rng.chance(50) { 2_i32 } else { 1_i32 };
+            for _ in 0_i32..group_size {
                 if let Some(attribute) = rng.pick(&attribute_types) {
                     let value = rng.pick(&pool).map_or(parent, |(value, _)| value);
                     definition.attributes.push((attribute, value));
@@ -615,7 +617,7 @@ fn plan(rng: &mut Rng, options: &FakeOptions, counts: &Counts, ids: &[SctId]) ->
         planned.push(Planned {
             id,
             term: terms::clinical(rng, next_serial()),
-            tag: terms::TAGS[tag],
+            tag,
             role: Role::Content,
             definition: Some(definition),
         });

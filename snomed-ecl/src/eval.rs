@@ -1585,12 +1585,12 @@ fn wild_matches(term: &str, pattern: &[Option<char>]) -> bool {
         clippy::arithmetic_side_effects,
         reason = "RCA-EXC-2: t, resume < term.len() and p, s < pattern.len() <= isize::MAX"
     )]
-    while t < term.len() {
-        if p < pattern.len() && pattern[p].is_none() {
+    while let Some(&current) = term.get(t) {
+        if pattern.get(p) == Some(&None) {
             star = Some(p);
             resume = t;
             p += 1;
-        } else if p < pattern.len() && pattern[p] == Some(term[t]) {
+        } else if pattern.get(p) == Some(&Some(current)) {
             t += 1;
             p += 1;
         } else if let Some(s) = star {
@@ -1603,7 +1603,7 @@ fn wild_matches(term: &str, pattern: &[Option<char>]) -> bool {
             return false;
         }
     }
-    pattern[p..].iter().all(Option::is_none)
+    pattern.iter().skip(p).all(Option::is_none)
 }
 
 /// Reads a `wild:` pattern: `None` is a `*`, `Some` a literal character,
@@ -2010,10 +2010,9 @@ fn evaluate_attribute_constraint(
 /// other spelling (an exponent, `inf`, an empty part) is `None` — the
 /// grammar spec/10 and `ConcreteValue::parse` share admits nothing else.
 fn canonical_decimal(literal: &str) -> Option<(bool, &str, &str)> {
-    let (negative, unsigned) = match literal.as_bytes().first() {
-        Some(b'-') => (true, &literal[1..]),
-        Some(b'+') => (false, &literal[1..]),
-        _ => (false, literal),
+    let (negative, unsigned) = match literal.strip_prefix('-') {
+        Some(unsigned) => (true, unsigned),
+        None => (false, literal.strip_prefix('+').unwrap_or(literal)),
     };
     let (integer, fraction) = match unsigned.split_once('.') {
         Some((integer, fraction)) if !fraction.is_empty() => (integer, fraction),
@@ -2354,12 +2353,12 @@ mod tests {
         };
         let mut state = 1_u64;
         let mut below = |bound: u64| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
+            state ^= state << 13_i32;
+            state ^= state >> 7_i32;
+            state ^= state << 17_i32;
             state.checked_rem(bound).unwrap()
         };
-        for _ in 0..300 {
+        for _ in 0_i32..300_i32 {
             let size = below(8).saturating_add(2);
             let mut b = SnapshotStore::builder();
             b.add_concepts((0..size.saturating_sub(1)).map(|i| concept(id(i))));
@@ -9433,6 +9432,69 @@ mod tests {
     }
 
     #[test]
+    fn effective_time_comparisons_differ_exactly_at_the_boundary() {
+        let actual = EffectiveTime::new_unchecked(20190731);
+        // Results against the day before, the same day, and the day after.
+        for (op, expected) in [
+            (TimeComparisonOp::Eq, [false, true, false]),
+            (TimeComparisonOp::NotEq, [true, false, true]),
+            (TimeComparisonOp::Le, [false, true, true]),
+            (TimeComparisonOp::Lt, [false, false, true]),
+            (TimeComparisonOp::Ge, [true, true, false]),
+            (TimeComparisonOp::Gt, [true, false, false]),
+        ] {
+            let results = [20190730, 20190731, 20190801]
+                .map(|v| time_comparison_matches(op, actual, EffectiveTime::new_unchecked(v)));
+            assert_eq!(results, expected, "{op:?}");
+        }
+    }
+
+    #[test]
+    fn concrete_strings_match_only_inside_a_real_role_group() {
+        // spec/10: group 0 means "ungrouped", so `{ }` never matches it, and
+        // both attributes must hold in the same group.
+        let (a, b_type) = (constants::CORE_MODULE, constants::PRIMITIVE);
+        let mut b = SnapshotStore::builder();
+        let rows = [
+            // ROOT: both values, ungrouped.
+            (1, ROOT, 0, a, "x"),
+            (2, ROOT, 0, b_type, "y"),
+            // MI: both values, in one group.
+            (3, MI, 1, a, "x"),
+            (4, MI, 1, b_type, "y"),
+            // FINDING: the same values, in different groups.
+            (5, FINDING, 1, a, "x"),
+            (6, FINDING, 2, b_type, "y"),
+        ];
+        for c in [ROOT, MI, FINDING, a, b_type] {
+            b.add_concept(concept(c));
+        }
+        for (item, source_id, relationship_group, type_id, value) in rows {
+            b.add_relationship_concrete_value(RelationshipConcreteValue {
+                id: SctId::compose(9500 + item, ComponentType::Relationship, None).unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                source_id,
+                value: ConcreteValue::String(value.to_string()),
+                relationship_group,
+                type_id,
+                characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+                modifier_id: constants::EXISTENTIAL_MODIFIER,
+            });
+        }
+        let store = b.build();
+        assert_eq!(
+            eval(&format!("* : {{ {a} = \"x\", {b_type} = \"y\" }}"), &store),
+            HashSet::from([MI])
+        );
+        assert_eq!(
+            eval(&format!("* : {a} = \"x\", {b_type} = \"y\""), &store),
+            HashSet::from([ROOT, MI, FINDING])
+        );
+    }
+
+    #[test]
     fn stated_relationships_never_match_a_refinement() {
         // spec/10 rule 6: attribute matching uses active *inferred* rows
         // only. Stated axioms live in the OWL refset (spec/07), and a
@@ -9777,7 +9839,7 @@ mod tests {
         let attr = SctId::compose(1500, ComponentType::Concept, None).unwrap();
 
         let mut expr = format!("*: {attr} = *");
-        for _ in 0..10 {
+        for _ in 0_i32..10_i32 {
             expr = format!("{expr} : {attr} = *");
         }
         assert!(

@@ -30,6 +30,15 @@ const P: [[u8; 10]; 8] = [
 /// Multiplicative inverses in D5.
 const INV: [u8; 10] = [0, 4, 3, 2, 1, 5, 6, 7, 8, 9];
 
+/// Folds `digit`, at `position` from the right, into the running check `c`.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "RCA-EXC-2: callers pass digit < 10; c starts at 0 and is then an entry of D, all < 10"
+)]
+fn step(c: u8, position: usize, digit: u8) -> u8 {
+    D[usize::from(c)][usize::from(P[position % 8][usize::from(digit)])]
+}
+
 /// Returns true iff `digits` (an ASCII decimal string whose final digit is
 /// the check digit) passes Verhoeff validation. Returns false for empty
 /// input or any non-digit byte.
@@ -42,7 +51,7 @@ pub fn validate(digits: &str) -> bool {
         let Some(digit) = b.checked_sub(b'0').filter(|d| *d < 10) else {
             return false;
         };
-        c = D[usize::from(c)][usize::from(P[i % 8][usize::from(digit)])];
+        c = step(c, i, digit);
     }
     c == 0
 }
@@ -60,11 +69,13 @@ pub fn check_digit(payload: &str) -> Option<char> {
             clippy::arithmetic_side_effects,
             reason = "RCA-EXC-2: enumerate index i < isize::MAX, so i + 1 cannot overflow"
         )]
-        let slot = (i + 1) % 8;
-        c = D[usize::from(c)][usize::from(P[slot][usize::from(digit)])];
+        let position = i + 1;
+        c = step(c, position, digit);
     }
-    // `INV` holds the digits 0..=9, so `from_digit` always returns `Some`.
-    char::from_digit(u32::from(INV[usize::from(c)]), 10)
+    // `c` is an entry of `D` and `INV` holds the digits 0..=9, so this always
+    // returns `Some`.
+    INV.get(usize::from(c))
+        .and_then(|&inverse| char::from_digit(u32::from(inverse), 10))
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]
@@ -125,5 +136,11 @@ mod tests {
         assert!(!validate("12a45"));
         assert_eq!(check_digit(""), None);
         assert_eq!(check_digit("12x"), None);
+        // The bytes on either side of the digits: one past `9` would index
+        // past the end of the tables.
+        for outside in ["/", ":"] {
+            assert!(!validate(outside));
+            assert_eq!(check_digit(outside), None);
+        }
     }
 }

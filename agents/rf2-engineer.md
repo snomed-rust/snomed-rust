@@ -10,15 +10,17 @@ file/record types.
    Librarian flow done first.
 2. Define the struct with RF2 column names snake_cased, fields in file order.
 3. Implement `Rf2Record`: `HEADER` must match the release header byte-for-byte
-   (camelCase); `parse_fields` MUST call `check_field_count(f, Self::HEADER.len())?`
-   before indexing `f[i]`, because `parse_fields` is a public API and
-   direct callers can pass any slice length (`AGENTS.md` rule 9).
+   (camelCase); `parse_fields` MUST destructure the row, with
+   `let [id, …] = *columns(f)?`, because it is a public API and direct
+   callers can pass any slice length (`AGENTS.md` rule 9). Clippy denies
+   indexing.
 4. Use the helpers in `record.rs` (`parse_sctid`, `parse_active`,
    `parse_member_id`, …) so error messages stay uniform. Columns that may be empty
-   (e.g. ExtendedMap `mapRule`) take `f[i].to_string()` — document that in
+   (e.g. ExtendedMap `mapRule`) take `map_rule.to_string()` — document that in
    the struct.
 5. Refset types embed `RefsetMemberCore` as `core` and build headers with the
-   `common_then!` macro.
+   `common_then!` macro. They destructure with
+   `let (core, [target, …]) = RefsetMemberCore::split(f)?`.
 6. Tests: one happy-path row (real-looking data, valid SCTIDs/UUIDs), plus
    the failure modes the spec calls out. Generated ids come from
    `SctId::compose` with item ≥ 1000.
@@ -31,7 +33,7 @@ file/record types.
 - No external dependencies.
 - The reader validates the column count against `HEADER` before calling
   `parse_fields`, *and* every `parse_fields` implementation validates it
-  again via `check_field_count` — a public API must not panic on malformed
+  again via `columns` — a public API must not panic on malformed
   input (`AGENTS.md` ground rule 9).
 
 ## After a parser change

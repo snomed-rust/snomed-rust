@@ -50,14 +50,18 @@ pub(crate) fn stem(rng: &mut Rng, serial: u64) -> String {
     let mut word = String::new();
     let mut syllable = |rest: &mut u64| {
         let [low, ..] = rest.to_le_bytes();
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "RCA-EXC-2: the mask keeps the index below 16, the length of ONSETS"
+        )]
         word.push_str(ONSETS[usize::from(low & 0x0F)]);
         word.push_str(rng.pick(&VOWELS).unwrap_or("a"));
-        *rest >>= 4;
+        *rest >>= 4_i32;
     };
     let mut rest = serial;
     // Three syllables always, so even the first serials read as words;
     // then one more per remaining digit.
-    for _ in 0..3 {
+    for _ in 0_i32..3_i32 {
         syllable(&mut rest);
     }
     while rest != 0 {

@@ -34,9 +34,9 @@ struct Rng(u64);
 impl Rng {
     fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
+        x ^= x >> 12_i32;
+        x ^= x << 25_i32;
+        x ^= x >> 27_i32;
         self.0 = x;
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }

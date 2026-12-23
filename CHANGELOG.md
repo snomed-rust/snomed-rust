@@ -14,6 +14,12 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Changed
+
+- The library crates and the command line no longer index or slice in a way
+  that could panic, except where the bound is proven next to the code. Clippy
+  now denies it, with every lint in `spec/rust-checked-arithmetic` (RCA-ENF-1).
+
 ## [0.65.0] — 2026-12-23
 
 ### Added

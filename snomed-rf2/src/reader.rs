@@ -169,7 +169,7 @@ mod tests {
             Rf2Reader::<_, Concept>::new(endless),
             Err(Rf2Error::LineTooLong {
                 line: 1,
-                limit: MAX_LINE_BYTES
+                limit: 16_777_216 // 16 MiB, as documented
             })
         ));
 

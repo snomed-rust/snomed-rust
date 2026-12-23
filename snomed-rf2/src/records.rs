@@ -9,8 +9,8 @@ use snomed_core::sctid::ComponentType;
 
 use crate::error::FieldError;
 use crate::record::{
-    check_field_count, parse_active, parse_component_sctid, parse_concrete_value,
-    parse_effective_time, parse_nonempty, parse_sctid, parse_u32, HeaderVariant, Rf2Record,
+    columns, parse_active, parse_component_sctid, parse_concrete_value, parse_effective_time,
+    parse_nonempty, parse_sctid, parse_u32, HeaderVariant, Rf2Record,
 };
 
 impl Rf2Record for AlternateIdentifier {
@@ -37,14 +37,15 @@ impl Rf2Record for AlternateIdentifier {
     }];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let [alternate_identifier, effective_time, active, module_id, identifier_scheme_id, referenced_component_id] =
+            *columns(f)?;
         Ok(AlternateIdentifier {
-            alternate_identifier: parse_nonempty(f[0], "alternateIdentifier")?,
-            effective_time: parse_effective_time(f[1], "effectiveTime")?,
-            active: parse_active(f[2], "active")?,
-            module_id: parse_sctid(f[3], "moduleId")?,
-            identifier_scheme_id: parse_sctid(f[4], "identifierSchemeId")?,
-            referenced_component_id: parse_sctid(f[5], "referencedComponentId")?,
+            alternate_identifier: parse_nonempty(alternate_identifier, "alternateIdentifier")?,
+            effective_time: parse_effective_time(effective_time, "effectiveTime")?,
+            active: parse_active(active, "active")?,
+            module_id: parse_sctid(module_id, "moduleId")?,
+            identifier_scheme_id: parse_sctid(identifier_scheme_id, "identifierSchemeId")?,
+            referenced_component_id: parse_sctid(referenced_component_id, "referencedComponentId")?,
         })
     }
 }
@@ -59,13 +60,13 @@ impl Rf2Record for Concept {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let [id, effective_time, active, module_id, definition_status_id] = *columns(f)?;
         Ok(Concept {
-            id: parse_component_sctid(f[0], "id", ComponentType::Concept)?,
-            effective_time: parse_effective_time(f[1], "effectiveTime")?,
-            active: parse_active(f[2], "active")?,
-            module_id: parse_sctid(f[3], "moduleId")?,
-            definition_status_id: parse_sctid(f[4], "definitionStatusId")?,
+            id: parse_component_sctid(id, "id", ComponentType::Concept)?,
+            effective_time: parse_effective_time(effective_time, "effectiveTime")?,
+            active: parse_active(active, "active")?,
+            module_id: parse_sctid(module_id, "moduleId")?,
+            definition_status_id: parse_sctid(definition_status_id, "definitionStatusId")?,
         })
     }
 }
@@ -84,17 +85,18 @@ impl Rf2Record for Description {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let [id, effective_time, active, module_id, concept_id, language_code, type_id, term, case_significance_id] =
+            *columns(f)?;
         Ok(Description {
-            id: parse_component_sctid(f[0], "id", ComponentType::Description)?,
-            effective_time: parse_effective_time(f[1], "effectiveTime")?,
-            active: parse_active(f[2], "active")?,
-            module_id: parse_sctid(f[3], "moduleId")?,
-            concept_id: parse_sctid(f[4], "conceptId")?,
-            language_code: parse_nonempty(f[5], "languageCode")?,
-            type_id: parse_sctid(f[6], "typeId")?,
-            term: parse_nonempty(f[7], "term")?,
-            case_significance_id: parse_sctid(f[8], "caseSignificanceId")?,
+            id: parse_component_sctid(id, "id", ComponentType::Description)?,
+            effective_time: parse_effective_time(effective_time, "effectiveTime")?,
+            active: parse_active(active, "active")?,
+            module_id: parse_sctid(module_id, "moduleId")?,
+            concept_id: parse_sctid(concept_id, "conceptId")?,
+            language_code: parse_nonempty(language_code, "languageCode")?,
+            type_id: parse_sctid(type_id, "typeId")?,
+            term: parse_nonempty(term, "term")?,
+            case_significance_id: parse_sctid(case_significance_id, "caseSignificanceId")?,
         })
     }
 }
@@ -114,18 +116,19 @@ impl Rf2Record for Relationship {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let [id, effective_time, active, module_id, source_id, destination_id, relationship_group, type_id, characteristic_type_id, modifier_id] =
+            *columns(f)?;
         Ok(Relationship {
-            id: parse_component_sctid(f[0], "id", ComponentType::Relationship)?,
-            effective_time: parse_effective_time(f[1], "effectiveTime")?,
-            active: parse_active(f[2], "active")?,
-            module_id: parse_sctid(f[3], "moduleId")?,
-            source_id: parse_sctid(f[4], "sourceId")?,
-            destination_id: parse_sctid(f[5], "destinationId")?,
-            relationship_group: parse_u32(f[6], "relationshipGroup")?,
-            type_id: parse_sctid(f[7], "typeId")?,
-            characteristic_type_id: parse_sctid(f[8], "characteristicTypeId")?,
-            modifier_id: parse_sctid(f[9], "modifierId")?,
+            id: parse_component_sctid(id, "id", ComponentType::Relationship)?,
+            effective_time: parse_effective_time(effective_time, "effectiveTime")?,
+            active: parse_active(active, "active")?,
+            module_id: parse_sctid(module_id, "moduleId")?,
+            source_id: parse_sctid(source_id, "sourceId")?,
+            destination_id: parse_sctid(destination_id, "destinationId")?,
+            relationship_group: parse_u32(relationship_group, "relationshipGroup")?,
+            type_id: parse_sctid(type_id, "typeId")?,
+            characteristic_type_id: parse_sctid(characteristic_type_id, "characteristicTypeId")?,
+            modifier_id: parse_sctid(modifier_id, "modifierId")?,
         })
     }
 }
@@ -145,18 +148,19 @@ impl Rf2Record for RelationshipConcreteValue {
     ];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let [id, effective_time, active, module_id, source_id, value, relationship_group, type_id, characteristic_type_id, modifier_id] =
+            *columns(f)?;
         Ok(RelationshipConcreteValue {
-            id: parse_component_sctid(f[0], "id", ComponentType::Relationship)?,
-            effective_time: parse_effective_time(f[1], "effectiveTime")?,
-            active: parse_active(f[2], "active")?,
-            module_id: parse_sctid(f[3], "moduleId")?,
-            source_id: parse_sctid(f[4], "sourceId")?,
-            value: parse_concrete_value(f[5], "value")?,
-            relationship_group: parse_u32(f[6], "relationshipGroup")?,
-            type_id: parse_sctid(f[7], "typeId")?,
-            characteristic_type_id: parse_sctid(f[8], "characteristicTypeId")?,
-            modifier_id: parse_sctid(f[9], "modifierId")?,
+            id: parse_component_sctid(id, "id", ComponentType::Relationship)?,
+            effective_time: parse_effective_time(effective_time, "effectiveTime")?,
+            active: parse_active(active, "active")?,
+            module_id: parse_sctid(module_id, "moduleId")?,
+            source_id: parse_sctid(source_id, "sourceId")?,
+            value: parse_concrete_value(value, "value")?,
+            relationship_group: parse_u32(relationship_group, "relationshipGroup")?,
+            type_id: parse_sctid(type_id, "typeId")?,
+            characteristic_type_id: parse_sctid(characteristic_type_id, "characteristicTypeId")?,
+            modifier_id: parse_sctid(modifier_id, "modifierId")?,
         })
     }
 }

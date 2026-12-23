@@ -52,7 +52,7 @@ fn official_ecl_examples() -> Result<(), Box<dyn std::error::Error>> {
     let paths = git(&["ls-tree", "-r", "--name-only", REVISION, "--", "examples"])?;
     assert_eq!(paths.lines().count(), 121);
 
-    let mut accepted = 0;
+    let mut accepted = 0_i32;
     let mut mismatches = Vec::new();
     for path in paths.lines() {
         let input = std::fs::read_to_string(root.join(path))?;
@@ -95,7 +95,7 @@ fn official_ecl_examples() -> Result<(), Box<dyn std::error::Error>> {
             _ => result.is_ok(),
         };
         if result.is_ok() {
-            accepted += 1;
+            accepted += 1_i32;
         }
         if !expected {
             mismatches.push(format!("{path}: {:?}", result.err()));
@@ -106,6 +106,6 @@ fn official_ecl_examples() -> Result<(), Box<dyn std::error::Error>> {
         "unexpected results (None means accepted):\n{}",
         mismatches.join("\n")
     );
-    assert_eq!(accepted, 113);
+    assert_eq!(accepted, 113_i32);
     Ok(())
 }

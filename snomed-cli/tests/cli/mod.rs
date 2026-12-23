@@ -99,7 +99,7 @@ fn binary_reports_position_of_non_unicode_argument() {
         .arg(invalid)
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(1_i32));
     assert!(output.stdout.is_empty());
     assert_eq!(output.stderr, b"error: argument 2 is not valid Unicode\n");
 }
@@ -114,7 +114,7 @@ fn binary_entry_point_prints_success_and_error_results() {
         .contains("Usage: snomed [COMMAND]"));
 
     let error = Command::new(binary).arg("not-a-command").output().unwrap();
-    assert_eq!(error.status.code(), Some(1));
+    assert_eq!(error.status.code(), Some(1_i32));
     assert!(String::from_utf8(error.stderr).unwrap().contains("error:"));
 
     let sctid = Command::new(binary)
@@ -126,7 +126,7 @@ fn binary_entry_point_prints_success_and_error_results() {
         .args(["sctid", "138875005", "404684003"])
         .output()
         .unwrap();
-    assert_eq!(extra.status.code(), Some(1));
+    assert_eq!(extra.status.code(), Some(1_i32));
     assert!(extra.stdout.is_empty());
     let stderr = String::from_utf8(extra.stderr).unwrap();
     assert!(
@@ -240,6 +240,24 @@ fn ecl_rejects_malformed_expression() {
     ])
     .unwrap_err();
     assert!(!err.to_string().is_empty());
+}
+
+#[test]
+fn export_writes_every_column_of_the_core_files() {
+    let tmp = TempDir::new("export-core-files");
+    write_synthetic_release(tmp.path());
+    let dir = tmp.path().join("Snapshot/Terminology");
+    for name in [
+        "sct2_Concept_Snapshot_INT_20190731.txt",
+        "sct2_Description_Snapshot-en_INT_20190731.txt",
+        "sct2_Relationship_Snapshot_INT_20190731.txt",
+    ] {
+        let input = dir.join(name);
+        let text = fs::read_to_string(&input).unwrap();
+        let (header, rows) = text.split_once('\n').unwrap();
+        let expected: String = rows.lines().map(|row| expected_json(header, row)).collect();
+        assert_eq!(run(&["export", input.to_str().unwrap()]).unwrap(), expected);
+    }
 }
 
 #[test]
@@ -477,6 +495,25 @@ fn export_covers_the_mrcm_and_ordered_annotation_refset_types() {
     }
 }
 
+/// The one line of JSON `export` must write for `row`: every column under its
+/// RF2 name and in file order, flags as booleans, integers as numbers, and
+/// everything else as a string.
+fn expected_json(header: &str, row: &str) -> String {
+    let fields = header
+        .split('\t')
+        .zip(row.split('\t'))
+        .map(|(name, value)| {
+            let value = match name {
+                "active" | "grouped" => (value == "1").to_string(),
+                "relationshipGroup" | "mapGroup" | "mapPriority" | "attributeOrder"
+                | "descriptionLength" | "order" => value.to_string(),
+                _ => format!("\"{value}\""),
+            };
+            format!("\"{name}\":{value}")
+        });
+    format!("{{{}}}\n", fields.collect::<Vec<_>>().join(","))
+}
+
 #[test]
 fn export_covers_every_remaining_refset_shape() {
     let tmp = TempDir::new("export-all-refset-shapes");
@@ -486,101 +523,85 @@ fn export_covers_every_remaining_refset_shape() {
             "der2_Refset_SimpleSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId",
             COMMON.to_string(),
-            "\"referencedComponentId\":\"138875005\"",
         ),
         (
             "der2_cRefset_LanguageSnapshot-en_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tacceptabilityId",
             format!("{COMMON}\t900000000000548007"),
-            "\"acceptabilityId\":\"900000000000548007\"",
         ),
         (
             "der2_cRefset_AssociationSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\ttargetComponentId",
             format!("{COMMON}\t138875005"),
-            "\"targetComponentId\":\"138875005\"",
         ),
         (
             "der2_cRefset_AttributeValueSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tvalueId",
             format!("{COMMON}\t138875005"),
-            "\"valueId\":\"138875005\"",
         ),
         (
             "der2_sRefset_SimpleMapSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapTarget",
             format!("{COMMON}\tMAP-1"),
-            "\"mapTarget\":\"MAP-1\"",
         ),
         (
             "der2_iisssccRefset_ExtendedMapSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapGroup\tmapPriority\tmapRule\tmapAdvice\tmapTarget\tcorrelationId\tmapCategoryId",
             format!("{COMMON}\t1\t2\tRULE\tADVICE\tMAP-2\t138875005\t138875005"),
-            "\"mapPriority\":2",
         ),
         (
             "der2_sRefset_OWLExpressionSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression",
             format!("{COMMON}\tSubClassOf(:138875005 :138875005)"),
-            "\"owlExpression\":\"SubClassOf(:138875005 :138875005)\"",
         ),
         (
             "der2_ssRefset_ModuleDependencySnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tsourceEffectiveTime\ttargetEffectiveTime",
             format!("{COMMON}\t20190131\t20180731"),
-            "\"sourceEffectiveTime\":\"20190131\"",
         ),
         (
             "der2_cciRefset_RefsetDescriptorSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tattributeDescription\tattributeType\tattributeOrder",
             format!("{COMMON}\t138875005\t138875005\t3"),
-            "\"attributeOrder\":3",
         ),
         (
             "der2_ciRefset_DescriptionTypeSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tdescriptionFormat\tdescriptionLength",
             format!("{COMMON}\t138875005\t255"),
-            "\"descriptionLength\":255",
         ),
         (
             "der2_sssssssRefset_MRCMDomainSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tdomainConstraint\tparentDomain\tproximalPrimitiveConstraint\tproximalPrimitiveRefinement\tdomainTemplateForPrecoordination\tdomainTemplateForPostcoordination\tguideURL",
             format!("{COMMON}\t<< 138875005\tparent\tproximal\trefinement\tpre\tpost\thttps://example.test"),
-            "\"guideURL\":\"https://example.test\"",
         ),
         (
             "der2_cissccRefset_MRCMAttributeDomainSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tdomainId\tgrouped\tattributeCardinality\tattributeInGroupCardinality\truleStrengthId\tcontentTypeId",
             format!("{COMMON}\t138875005\t1\t0..*\t0..1\t138875005\t138875005"),
-            "\"grouped\":true",
         ),
         (
             "der2_ssccRefset_MRCMAttributeRangeSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\trangeConstraint\tattributeRule\truleStrengthId\tcontentTypeId",
             format!("{COMMON}\t<< 138875005\trule\t138875005\t138875005"),
-            "\"attributeRule\":\"rule\"",
         ),
         (
             "der2_scsRefset_ComponentAnnotationStringValueSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tlanguageDialectCode\ttypeId\tvalue",
             format!("{COMMON}\ten-GB\t138875005\tannotation"),
-            "\"languageDialectCode\":\"en-GB\"",
         ),
         (
             "der2_ciRefset_OrderedAssociationSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\ttargetComponentId\torder",
             format!("{COMMON}\t138875005\t1"),
-            "\"order\":1",
         ),
         (
             "der2_sscsRefset_MemberAnnotationStringValueSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\treferencedMemberId\tlanguageDialectCode\ttypeId\tvalue",
             format!("{COMMON}\t90000000-0000-4000-8000-000000000001\ten-GB\t138875005\tmember annotation"),
-            "\"referencedMemberId\":\"90000000-0000-4000-8000-000000000001\"",
         ),
     ];
 
-    for (name, header, row, expected) in cases {
+    for (name, header, row) in cases {
         let path = tmp.path().join(name);
         assert!(
             snomed_cli::run(&["export".to_string(), path.to_str().unwrap().to_string()]).is_err()
@@ -588,7 +609,7 @@ fn export_covers_every_remaining_refset_shape() {
         fs::write(&path, format!("{header}\n{row}\n")).unwrap();
         let out = snomed_cli::run(&["export".to_string(), path.to_str().unwrap().to_string()])
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert!(out.contains(expected), "{name}: {out}");
+        assert_eq!(out, expected_json(header, &row), "{name}");
         let invalid_fields = header
             .split('\t')
             .map(|_| "x")
@@ -626,7 +647,16 @@ fn export_covers_every_remaining_refset_shape() {
     .unwrap();
     let out =
         snomed_cli::run(&["export".to_string(), concrete.to_str().unwrap().to_string()]).unwrap();
-    assert!(out.contains("\"value\":\"1.50\""), "{out}");
+    // The value's type is not a column: `#` or quotes mark it in the file.
+    assert_eq!(
+        out,
+        format!(
+            "{{\"id\":\"{relationship_id}\",\"effectiveTime\":\"20190731\",\"active\":true,\
+             \"moduleId\":\"900000000000207008\",\"sourceId\":\"138875005\",\"valueType\":\"number\",\
+             \"value\":\"1.50\",\"relationshipGroup\":0,\"typeId\":\"138875005\",\
+             \"characteristicTypeId\":\"138875005\",\"modifierId\":\"138875005\"}}\n"
+        )
+    );
     let concrete_header = "id\teffectiveTime\tactive\tmoduleId\tsourceId\tvalue\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId";
     let invalid_fields = concrete_header
         .split('\t')
@@ -727,12 +757,12 @@ fn classification_summaries_cap_long_failure_and_skip_lists() {
     let mut contents = String::from(
         "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression\n",
     );
-    for index in 1..=6 {
+    for index in 1_i32..=6_i32 {
         contents.push_str(&format!(
             "80000000-0000-4000-8000-{index:012}\t20190731\t1\t900000000000207008\t733073007\t138875005\tSubClassOf(:138875005 ObjectUnionOf(:138875005 :138875005))\n"
         ));
     }
-    for index in 7..=12 {
+    for index in 7_i32..=12_i32 {
         contents.push_str(&format!(
             "80000000-0000-4000-8000-{index:012}\t20190731\t1\t900000000000207008\t733073007\t138875005\tReflexiveObjectProperty(:116680003)\n"
         ));
@@ -1126,7 +1156,7 @@ fn validate_binary_exits_non_zero_on_findings_and_prints_the_report() {
         .args(["validate", tmp.path().to_str().unwrap()])
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(1_i32));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("nothing to validate"), "{stdout}");
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -1315,6 +1345,33 @@ fn export_errors_name_the_file() {
 }
 
 #[test]
+fn classification_summaries_add_up_every_concept() {
+    let tmp = TempDir::new("classification-totals");
+    write_synthetic_release(tmp.path());
+    // Two parents and two attributes on one concept, one parent on another.
+    write_owl_axioms(
+        tmp.path(),
+        &[
+            "SubClassOf(:404684003 ObjectIntersectionOf(:138875005 :64572001 \
+             ObjectSomeValuesFrom(:116676008 :55641003) ObjectSomeValuesFrom(:363698007 :55641003)))",
+            "SubClassOf(:22298006 :138875005)",
+        ],
+    );
+    let dir = tmp.path().to_str().unwrap();
+    let summary = run(&["nnf", dir]).unwrap();
+    assert!(
+        summary.contains(" 3 proximal parent(s), 2 attribute(s) total"),
+        "{summary}"
+    );
+    // A concept is not counted as its own supertype.
+    let summary = run(&["classify", dir]).unwrap();
+    assert!(
+        summary.contains("5 concept(s) classified, 3 entailed subsumption pair(s) total"),
+        "{summary}"
+    );
+}
+
+#[test]
 fn nnf_marks_forms_that_omit_part_of_a_definition() {
     // spec/14 rule 8.
     let tmp = TempDir::new("nnf-incomplete");
@@ -1349,7 +1406,7 @@ fn validate_binary_reports_dangling_sources_when_no_concepts_were_loaded() {
         .arg(tmp.path())
         .output()
         .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.status.code(), Some(1_i32));
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("1 issue(s) found"), "{stdout}");
     assert!(

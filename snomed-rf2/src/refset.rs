@@ -6,8 +6,8 @@ use snomed_core::time::EffectiveTime;
 
 use crate::error::FieldError;
 use crate::record::{
-    check_field_count, parse_active, parse_effective_time, parse_member_id, parse_nonempty,
-    parse_sctid, parse_u32, HeaderVariant, Rf2Record,
+    column_count, parse_active, parse_effective_time, parse_member_id, parse_nonempty, parse_sctid,
+    parse_u32, HeaderVariant, Rf2Record,
 };
 
 /// The six columns every refset member starts with.
@@ -23,15 +23,25 @@ pub struct RefsetMemberCore {
 }
 
 impl RefsetMemberCore {
-    fn parse(f: &[&str]) -> Result<Self, FieldError> {
-        Ok(RefsetMemberCore {
-            id: parse_member_id(f[0], "id")?,
-            effective_time: parse_effective_time(f[1], "effectiveTime")?,
-            active: parse_active(f[2], "active")?,
-            module_id: parse_sctid(f[3], "moduleId")?,
-            refset_id: parse_sctid(f[4], "refsetId")?,
-            referenced_component_id: parse_sctid(f[5], "referencedComponentId")?,
-        })
+    /// Splits a row into the columns every member shares and the `N` that
+    /// follow them, checking the total.
+    fn split<'a, const N: usize>(f: &[&'a str]) -> Result<(Self, [&'a str; N]), FieldError> {
+        let split = f
+            .split_first_chunk()
+            .and_then(|(common, extra)| Some((common, <[&str; N]>::try_from(extra).ok()?)));
+        let Some((common, extra)) = split else {
+            return Err(column_count(const { COMMON.len() + N }, f.len()));
+        };
+        let [id, effective_time, active, module_id, refset_id, referenced_component_id] = *common;
+        let core = RefsetMemberCore {
+            id: parse_member_id(id, "id")?,
+            effective_time: parse_effective_time(effective_time, "effectiveTime")?,
+            active: parse_active(active, "active")?,
+            module_id: parse_sctid(module_id, "moduleId")?,
+            refset_id: parse_sctid(refset_id, "refsetId")?,
+            referenced_component_id: parse_sctid(referenced_component_id, "referencedComponentId")?,
+        };
+        Ok((core, extra))
     }
 }
 
@@ -80,10 +90,8 @@ impl Rf2Record for SimpleRefsetMember {
     const HEADER: &'static [&'static str] = common_then!();
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
-        Ok(SimpleRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-        })
+        let (core, []) = RefsetMemberCore::split(f)?;
+        Ok(SimpleRefsetMember { core })
     }
 }
 
@@ -106,10 +114,10 @@ impl Rf2Record for LanguageRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("acceptabilityId");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [acceptability_id]) = RefsetMemberCore::split(f)?;
         Ok(LanguageRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            acceptability_id: parse_sctid(f[6], "acceptabilityId")?,
+            core,
+            acceptability_id: parse_sctid(acceptability_id, "acceptabilityId")?,
         })
     }
 }
@@ -126,10 +134,10 @@ impl Rf2Record for AssociationRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("targetComponentId");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [target_component_id]) = RefsetMemberCore::split(f)?;
         Ok(AssociationRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            target_component_id: parse_sctid(f[6], "targetComponentId")?,
+            core,
+            target_component_id: parse_sctid(target_component_id, "targetComponentId")?,
         })
     }
 }
@@ -146,10 +154,10 @@ impl Rf2Record for AttributeValueRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("valueId");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [value_id]) = RefsetMemberCore::split(f)?;
         Ok(AttributeValueRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            value_id: parse_sctid(f[6], "valueId")?,
+            core,
+            value_id: parse_sctid(value_id, "valueId")?,
         })
     }
 }
@@ -166,10 +174,10 @@ impl Rf2Record for SimpleMapRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("mapTarget");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [map_target]) = RefsetMemberCore::split(f)?;
         Ok(SimpleMapRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            map_target: parse_nonempty(f[6], "mapTarget")?,
+            core,
+            map_target: parse_nonempty(map_target, "mapTarget")?,
         })
     }
 }
@@ -200,16 +208,19 @@ impl Rf2Record for ExtendedMapRefsetMember {
     );
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (
+            core,
+            [map_group, map_priority, map_rule, map_advice, map_target, correlation_id, map_category_id],
+        ) = RefsetMemberCore::split(f)?;
         Ok(ExtendedMapRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            map_group: parse_u32(f[6], "mapGroup")?,
-            map_priority: parse_u32(f[7], "mapPriority")?,
-            map_rule: f[8].to_string(),
-            map_advice: f[9].to_string(),
-            map_target: f[10].to_string(),
-            correlation_id: parse_sctid(f[11], "correlationId")?,
-            map_category_id: parse_sctid(f[12], "mapCategoryId")?,
+            core,
+            map_group: parse_u32(map_group, "mapGroup")?,
+            map_priority: parse_u32(map_priority, "mapPriority")?,
+            map_rule: map_rule.to_string(),
+            map_advice: map_advice.to_string(),
+            map_target: map_target.to_string(),
+            correlation_id: parse_sctid(correlation_id, "correlationId")?,
+            map_category_id: parse_sctid(map_category_id, "mapCategoryId")?,
         })
     }
 }
@@ -227,10 +238,10 @@ impl Rf2Record for OwlExpressionRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("owlExpression");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [owl_expression]) = RefsetMemberCore::split(f)?;
         Ok(OwlExpressionRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            owl_expression: parse_nonempty(f[6], "owlExpression")?,
+            core,
+            owl_expression: parse_nonempty(owl_expression, "owlExpression")?,
         })
     }
 }
@@ -248,11 +259,17 @@ impl Rf2Record for ModuleDependencyRefsetMember {
         common_then!("sourceEffectiveTime", "targetEffectiveTime");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [source_effective_time, target_effective_time]) = RefsetMemberCore::split(f)?;
         Ok(ModuleDependencyRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            source_effective_time: parse_effective_time(f[6], "sourceEffectiveTime")?,
-            target_effective_time: parse_effective_time(f[7], "targetEffectiveTime")?,
+            core,
+            source_effective_time: parse_effective_time(
+                source_effective_time,
+                "sourceEffectiveTime",
+            )?,
+            target_effective_time: parse_effective_time(
+                target_effective_time,
+                "targetEffectiveTime",
+            )?,
         })
     }
 }
@@ -273,12 +290,16 @@ impl Rf2Record for RefsetDescriptorRefsetMember {
         common_then!("attributeDescription", "attributeType", "attributeOrder");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [attribute_description_id, attribute_type_id, attribute_order]) =
+            RefsetMemberCore::split(f)?;
         Ok(RefsetDescriptorRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            attribute_description_id: parse_sctid(f[6], "attributeDescription")?,
-            attribute_type_id: parse_sctid(f[7], "attributeType")?,
-            attribute_order: parse_u32(f[8], "attributeOrder")?,
+            core,
+            attribute_description_id: parse_sctid(
+                attribute_description_id,
+                "attributeDescription",
+            )?,
+            attribute_type_id: parse_sctid(attribute_type_id, "attributeType")?,
+            attribute_order: parse_u32(attribute_order, "attributeOrder")?,
         })
     }
 }
@@ -298,11 +319,11 @@ impl Rf2Record for DescriptionTypeRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("descriptionFormat", "descriptionLength");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [description_format_id, description_length]) = RefsetMemberCore::split(f)?;
         Ok(DescriptionTypeRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            description_format_id: parse_sctid(f[6], "descriptionFormat")?,
-            description_length: parse_u32(f[7], "descriptionLength")?,
+            core,
+            description_format_id: parse_sctid(description_format_id, "descriptionFormat")?,
+            description_length: parse_u32(description_length, "descriptionLength")?,
         })
     }
 }
@@ -337,16 +358,19 @@ impl Rf2Record for MrcmDomainRefsetMember {
     );
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (
+            core,
+            [domain_constraint, parent_domain, proximal_primitive_constraint, proximal_primitive_refinement, domain_template_for_precoordination, domain_template_for_postcoordination, guide_url],
+        ) = RefsetMemberCore::split(f)?;
         Ok(MrcmDomainRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            domain_constraint: f[6].to_string(),
-            parent_domain: f[7].to_string(),
-            proximal_primitive_constraint: f[8].to_string(),
-            proximal_primitive_refinement: f[9].to_string(),
-            domain_template_for_precoordination: f[10].to_string(),
-            domain_template_for_postcoordination: f[11].to_string(),
-            guide_url: f[12].to_string(),
+            core,
+            domain_constraint: domain_constraint.to_string(),
+            parent_domain: parent_domain.to_string(),
+            proximal_primitive_constraint: proximal_primitive_constraint.to_string(),
+            proximal_primitive_refinement: proximal_primitive_refinement.to_string(),
+            domain_template_for_precoordination: domain_template_for_precoordination.to_string(),
+            domain_template_for_postcoordination: domain_template_for_postcoordination.to_string(),
+            guide_url: guide_url.to_string(),
         })
     }
 }
@@ -378,15 +402,18 @@ impl Rf2Record for MrcmAttributeDomainRefsetMember {
     );
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (
+            core,
+            [domain_id, grouped, attribute_cardinality, attribute_in_group_cardinality, rule_strength_id, content_type_id],
+        ) = RefsetMemberCore::split(f)?;
         Ok(MrcmAttributeDomainRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            domain_id: parse_sctid(f[6], "domainId")?,
-            grouped: parse_active(f[7], "grouped")?,
-            attribute_cardinality: f[8].to_string(),
-            attribute_in_group_cardinality: f[9].to_string(),
-            rule_strength_id: parse_sctid(f[10], "ruleStrengthId")?,
-            content_type_id: parse_sctid(f[11], "contentTypeId")?,
+            core,
+            domain_id: parse_sctid(domain_id, "domainId")?,
+            grouped: parse_active(grouped, "grouped")?,
+            attribute_cardinality: attribute_cardinality.to_string(),
+            attribute_in_group_cardinality: attribute_in_group_cardinality.to_string(),
+            rule_strength_id: parse_sctid(rule_strength_id, "ruleStrengthId")?,
+            content_type_id: parse_sctid(content_type_id, "contentTypeId")?,
         })
     }
 }
@@ -412,13 +439,14 @@ impl Rf2Record for MrcmAttributeRangeRefsetMember {
     );
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [range_constraint, attribute_rule, rule_strength_id, content_type_id]) =
+            RefsetMemberCore::split(f)?;
         Ok(MrcmAttributeRangeRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            range_constraint: f[6].to_string(),
-            attribute_rule: f[7].to_string(),
-            rule_strength_id: parse_sctid(f[8], "ruleStrengthId")?,
-            content_type_id: parse_sctid(f[9], "contentTypeId")?,
+            core,
+            range_constraint: range_constraint.to_string(),
+            attribute_rule: attribute_rule.to_string(),
+            rule_strength_id: parse_sctid(rule_strength_id, "ruleStrengthId")?,
+            content_type_id: parse_sctid(content_type_id, "contentTypeId")?,
         })
     }
 }
@@ -439,10 +467,10 @@ impl Rf2Record for MrcmModuleScopeRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("mrcmRuleRefsetId");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [mrcm_rule_refset_id]) = RefsetMemberCore::split(f)?;
         Ok(MrcmModuleScopeRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            mrcm_rule_refset_id: parse_sctid(f[6], "mrcmRuleRefsetId")?,
+            core,
+            mrcm_rule_refset_id: parse_sctid(mrcm_rule_refset_id, "mrcmRuleRefsetId")?,
         })
     }
 }
@@ -465,10 +493,10 @@ impl Rf2Record for OrderedComponentRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("order");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [order]) = RefsetMemberCore::split(f)?;
         Ok(OrderedComponentRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            order: parse_u32(f[6], "order")?,
+            core,
+            order: parse_u32(order, "order")?,
         })
     }
 }
@@ -488,11 +516,11 @@ impl Rf2Record for OrderedAssociationRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("targetComponentId", "order");
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [target_component_id, order]) = RefsetMemberCore::split(f)?;
         Ok(OrderedAssociationRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            target_component_id: parse_sctid(f[6], "targetComponentId")?,
-            order: parse_u32(f[7], "order")?,
+            core,
+            target_component_id: parse_sctid(target_component_id, "targetComponentId")?,
+            order: parse_u32(order, "order")?,
         })
     }
 }
@@ -525,12 +553,12 @@ impl Rf2Record for ComponentAnnotationRefsetMember {
     }];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [language_dialect_code, type_id, value]) = RefsetMemberCore::split(f)?;
         Ok(ComponentAnnotationRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            language_dialect_code: f[6].to_string(),
-            type_id: parse_sctid(f[7], "typeId")?,
-            value: parse_nonempty(f[8], "value")?,
+            core,
+            language_dialect_code: language_dialect_code.to_string(),
+            type_id: parse_sctid(type_id, "typeId")?,
+            value: parse_nonempty(value, "value")?,
         })
     }
 }
@@ -565,13 +593,14 @@ impl Rf2Record for MemberAnnotationRefsetMember {
     }];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
-        check_field_count(f, Self::HEADER.len())?;
+        let (core, [referenced_member_id, language_dialect_code, type_id, value]) =
+            RefsetMemberCore::split(f)?;
         Ok(MemberAnnotationRefsetMember {
-            core: RefsetMemberCore::parse(f)?,
-            referenced_member_id: parse_member_id(f[6], "referencedMemberId")?,
-            language_dialect_code: f[7].to_string(),
-            type_id: parse_sctid(f[8], "typeId")?,
-            value: parse_nonempty(f[9], "value")?,
+            core,
+            referenced_member_id: parse_member_id(referenced_member_id, "referencedMemberId")?,
+            language_dialect_code: language_dialect_code.to_string(),
+            type_id: parse_sctid(type_id, "typeId")?,
+            value: parse_nonempty(value, "value")?,
         })
     }
 }
@@ -635,8 +664,11 @@ mod tests {
         for index in 0..core.len() {
             let mut malformed = core;
             malformed[index] = "";
-            assert!(RefsetMemberCore::parse(&malformed).is_err());
+            assert!(RefsetMemberCore::split::<0>(&malformed).is_err());
         }
+        // Too few or too many columns: the message counts all of them.
+        let error = LanguageRefsetMember::parse_fields(&core).unwrap_err();
+        assert_eq!(error.message, "expected 7 columns, found 6");
 
         macro_rules! check {
             ($ty:ty, [$($extra:expr),* $(,)?], [$($index:expr),* $(,)?]) => {{
@@ -728,6 +760,9 @@ mod tests {
         let m = &members[0];
         assert_eq!(m.core.refset_id, constants::US_ENGLISH_LANGUAGE_REFSET);
         assert!(m.is_preferred());
+        let mut acceptable = m.clone();
+        acceptable.acceptability_id = constants::ACCEPTABLE;
+        assert!(!acceptable.is_preferred());
     }
 
     #[test]

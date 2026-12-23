@@ -67,7 +67,7 @@ and saturation never are.
   it as a fallback and write `checked_*` plus `unwrap_or(BOUND)` (RCA-NONE-2). Or compare the checked result with the
   bound and refuse or report. Either way the bound is visible, cited and tested. An *input* outside its range is never
   bounded. It is rejected (RCA-IN-2).
-- **RCA-EXC-5. Tests.** Test code MAY use plain operators, `unwrap` and `expect`.
+- **RCA-EXC-5. Tests.** Test code MAY use plain operators, `unwrap`, `expect`, and indexing or slicing.
 - **RCA-EXC-6. Recording.** Each exception in production code MUST use `#[expect(lint, reason = "RCA-EXC-n: ...")]`
   rather than `#[allow]`, so that the exception is reported when it is no longer needed. Exceptions MUST NOT be applied
   to a whole module or crate.

@@ -1342,10 +1342,9 @@ impl SnapshotStore {
         // group, by member UUID — so callers that report or cap results
         // (e.g. the CLI's `classify`/`nnf` parse-failure list) see the same
         // rows in the same order on every run (spec/09 rule 6).
-        let mut keys: Vec<&(SctId, SctId)> = self.owl_expression_members.keys().collect();
-        keys.sort_unstable();
-        keys.into_iter()
-            .flat_map(|key| self.owl_expression_members[key].iter())
+        let mut groups: Vec<_> = self.owl_expression_members.iter().collect();
+        groups.sort_unstable_by_key(|&(key, _)| key);
+        groups.into_iter().flat_map(|(_, members)| members)
     }
 
     /// Active ModuleDependency refset members for `module_id` in
@@ -2326,6 +2325,88 @@ mod tests {
             store.acceptability(constants::GB_ENGLISH_LANGUAGE_REFSET, fsn_id),
             None
         );
+    }
+
+    #[test]
+    fn preferred_term_is_the_preferred_active_synonym() {
+        let us = constants::US_ENGLISH_LANGUAGE_REFSET;
+        let mut b = SnapshotStore::builder();
+        // (item, type, active, acceptability): only the last one qualifies,
+        // and each of the others fails exactly one condition.
+        for (item, type_id, active, acceptability_id) in [
+            (
+                1001,
+                constants::FULLY_SPECIFIED_NAME,
+                true,
+                constants::PREFERRED,
+            ),
+            (1002, constants::SYNONYM, false, constants::PREFERRED),
+            (1003, constants::SYNONYM, true, constants::ACCEPTABLE),
+            (1004, constants::SYNONYM, true, constants::PREFERRED),
+        ] {
+            let id = SctId::compose(item, ComponentType::Description, None).unwrap();
+            b.add_description(Description {
+                id,
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active,
+                module_id: constants::CORE_MODULE,
+                concept_id: MI,
+                language_code: "en".to_string(),
+                type_id,
+                term: format!("Term {item}"),
+                case_significance_id: constants::CASE_INSENSITIVE,
+            });
+            b.add_language_member(LanguageRefsetMember {
+                core: core(MemberId::from_u128(item.into()), 20190731, true, us, id),
+                acceptability_id,
+            });
+        }
+        let store = b.build();
+        let term = |refset| store.preferred_term(MI, refset).map(|d| d.term.as_str());
+        assert_eq!(term(us), Some("Term 1004"));
+        assert_eq!(term(constants::GB_ENGLISH_LANGUAGE_REFSET), None);
+        assert_eq!(store.preferred_term(ROOT, us), None);
+    }
+
+    #[test]
+    fn typed_member_accessors_return_the_rows_of_one_refset_and_component() {
+        let refset = SctId::compose(9101, ComponentType::Concept, None).unwrap();
+        let row =
+            |n: u128, component| core(MemberId::from_u128(n), 20190731, true, refset, component);
+        let time = EffectiveTime::new_unchecked(20190731);
+        let mut b = SnapshotStore::builder();
+        for (n, component) in [(1, MI), (2, FINDING)] {
+            b.add_attribute_value_member(AttributeValueRefsetMember {
+                core: row(n, component),
+                value_id: ROOT,
+            });
+            b.add_simple_map_member(SimpleMapRefsetMember {
+                core: row(10 + n, component),
+                map_target: "I21.9".to_string(),
+            });
+            b.add_owl_expression_member(OwlExpressionRefsetMember {
+                core: row(20 + n, component),
+                owl_expression: "SubClassOf(:22298006 :64572001)".to_string(),
+            });
+            b.add_module_dependency_member(ModuleDependencyRefsetMember {
+                core: row(30 + n, component),
+                source_effective_time: time,
+                target_effective_time: time,
+            });
+        }
+        let store = b.build();
+        macro_rules! check {
+            ($accessor:ident, $member:expr) => {
+                let members = store.$accessor(refset, MI);
+                assert_eq!(members.len(), 1);
+                assert_eq!(members[0].core, row($member, MI));
+                assert!(store.$accessor(refset, ROOT).is_empty());
+            };
+        }
+        check!(attribute_value_members, 1);
+        check!(simple_map_members, 11);
+        check!(owl_expression_members, 21);
+        check!(module_dependency_members, 31);
     }
 
     #[test]

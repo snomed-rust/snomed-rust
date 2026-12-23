@@ -44,9 +44,9 @@ impl Rng {
 
     fn next_u64(&mut self) -> u64 {
         let mut x = self.0;
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
+        x ^= x >> 12_i32;
+        x ^= x << 25_i32;
+        x ^= x >> 27_i32;
         self.0 = x;
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
@@ -83,7 +83,7 @@ impl Drop for TempDir {
 }
 
 fn synthetic_uuid(n: u64) -> String {
-    let high = u32::try_from(n >> 32).unwrap_or(0);
+    let high = u32::try_from(n >> 32_i32).unwrap_or(0);
     format!("{high:08x}-0000-4000-8000-{:012x}", n & 0xFFFF_FFFF_FFFF)
 }
 
@@ -195,7 +195,7 @@ fn generate_release(root: &Path, concept_count: u64) -> Result<GeneratedStats, B
 
         if i > 0 {
             let parent_index = usize::try_from(rng.below(i))?;
-            let parent_id = concept_ids[parent_index];
+            let parent_id = concept_ids.get(parent_index).ok_or("no parent concept")?;
             relationship_item = relationship_item
                 .checked_add(1)
                 .ok_or("relationship item counter overflow")?;
@@ -325,9 +325,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut sample = Vec::with_capacity(sample_len);
     for _ in 0..sample_len {
         let index = usize::try_from(rng.below(bound))?;
-        sample.push(stats.concept_ids[index]);
+        sample.extend(stats.concept_ids.get(index));
     }
-    let root_id = stats.concept_ids[0];
+    let root_id = *stats.concept_ids.first().ok_or("no concepts")?;
 
     println!("\nQuery benchmarks ({sample_len} random concepts):");
     time_query("ancestors()", &sample, |id| store.ancestors(id).len());

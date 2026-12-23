@@ -154,13 +154,9 @@ impl Normalizer {
                 // A cycle of pairwise SubClassOf axioms is sufficient for
                 // full mutual subsumption — the completion algorithm's
                 // own transitive rule-firing does the rest (spec/13).
-                for i in 0..ops.len() {
-                    #[expect(
-                        clippy::arithmetic_side_effects,
-                        reason = "RCA-EXC-2: i < ops.len() <= isize::MAX and ops.len() >= 1 inside loop"
-                    )]
-                    let j = (i + 1) % ops.len();
-                    self.add_subclass_of(&ops[i], &ops[j], probes.get(&(axiom_index, i)).copied());
+                let next = ops.iter().cycle().skip(1);
+                for (i, (sub, sup)) in ops.iter().zip(next).enumerate() {
+                    self.add_subclass_of(sub, sup, probes.get(&(axiom_index, i)).copied());
                 }
             }
             Axiom::SubObjectPropertyOf { sub, sup } => match sub {

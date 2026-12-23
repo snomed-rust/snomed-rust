@@ -1505,7 +1505,7 @@ fn reject_input_as_output<'a>(
 fn resolve_new_target(destination: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let mut target = destination.to_path_buf();
     // The usual platform limit on links followed in one path.
-    for _ in 0..40 {
+    for _ in 0_i32..40_i32 {
         let Ok(next) = fs::read_link(&target) else {
             return Ok(target);
         };
@@ -1933,7 +1933,7 @@ mod tests {
         write_ids(&mut out, "roots", &[id]);
         assert!(out.contains("roots (1)"));
 
-        let values = [1, 2, 3, 4, 5, 6];
+        let values = [1_i32, 2_i32, 3_i32, 4_i32, 5_i32, 6_i32];
         write_capped(&mut out, &values, |out, value| {
             let _ = writeln!(out, "  {value}");
         });

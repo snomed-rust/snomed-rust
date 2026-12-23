@@ -50,10 +50,16 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map(|r| r.type_id)
         .ok_or("no attribute relationships")?;
 
+    let refset = release
+        .simple_members
+        .first()
+        .map(|member| member.core.refset_id)
+        .ok_or("no simple refset members")?;
+
     for expression in [
         format!("<< {top}"),
         format!("< {top} : {attribute} = *"),
-        format!("^ {}", release.simple_members[0].core.refset_id),
+        format!("^ {refset}"),
     ] {
         let parsed = snomed_ecl::parse(&expression)?;
         let matches = snomed_ecl::evaluate(&parsed, &store);
