@@ -149,8 +149,8 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       and 4); `packaging/winget/write-manifests` (rule 8). CI builds the
       Windows archive on every push; the release jobs start with the next tag
 - [ ] After the next release: submit `SnomedRust.Snomed` to
-      `microsoft/winget-pkgs` (the maintainer signs Microsoft's CLA), then add
-      the command to `INSTALL.md`
+      `microsoft/winget-pkgs` (the maintainer signs Microsoft's CLA), then drop
+      the not-available notes (`packaging/winget/README.md`)
 
 ### Release 0.64.0 (2026-12-22)
 

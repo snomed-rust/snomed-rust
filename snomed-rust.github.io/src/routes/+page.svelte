@@ -37,8 +37,9 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 }`;
 
 	const install = `# The snomed command
-brew install snomed-rust/tap/snomed
-cargo install snomed-cli
+brew install snomed-rust/tap/snomed   # macOS, Linux
+winget install snomed                 # Windows
+cargo install snomed-cli              # any system with Rust
 
 # The libraries: everything, or only the layers you need
 cargo add snomed
@@ -134,6 +135,11 @@ cargo add snomed --no-default-features --features ecl`;
 		<div class="container">
 			<h2 id="install-heading">Install</h2>
 			<pre class="code-block" role="region" aria-label="Install commands"><code>{install}</code></pre>
+			<p>
+				The winget package is waiting for Microsoft's acceptance. Until then, Windows users can
+				download an archive from the
+				<a href="https://github.com/snomed-rust/snomed-rust/releases">releases page</a>.
+			</p>
 			<p>
 				On Debian or Ubuntu, you can
 				<a href="https://github.com/snomed-rust/snomed-rust/tree/main/packaging/debian">build a

@@ -7,8 +7,9 @@ prebuilt Windows archives on the GitHub release
 ([spec/release-binaries](../../spec/release-binaries/index.md)), for x86-64 and
 ARM. The package identifier is `SnomedRust.Snomed`.
 
-**Not published yet:** the first release with Windows archives is 0.65.0. Until [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs)
-accepts the package, `winget install` does not find it.
+**Not published yet:** the first release with Windows archives is 0.65.0. Until
+[`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) accepts the
+package, `winget install` does not find it.
 
 ## Submit a release
 
@@ -36,11 +37,12 @@ open a pull request there, one version per pull request, titled
 Contributor License Agreement, which the maintainer signs. Microsoft tests the
 package and a moderator reviews it.
 
-When the first version is accepted, add the command to
-[`INSTALL.md`](../../INSTALL.md):
+When the first version is accepted, remove the notes that say it is not
+available: `git grep -n "winget install snomed"` finds the places, and both
+`llms.json` files have `"available": false`. Users then run:
 
 ```powershell
-winget install SnomedRust.Snomed
+winget install snomed
 ```
 
 ## Trademarks

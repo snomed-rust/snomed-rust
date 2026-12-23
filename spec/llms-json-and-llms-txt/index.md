@@ -9,6 +9,10 @@ Purpose: Provide AI tools with a clean, curated map of its most important conten
 
 Help large language models (LLMs) read, understand, and cite a site's documentation or resources without getting bogged down 
 
+Install commands: both files list how to install the `snomed` command with
+Homebrew, winget, and cargo, and the libraries with cargo. A command that does
+not work yet is marked as not available.
+
 File size:  < 40k bytes.
 
 Link targets: the workspace-root `llms.txt`/`llms.json` use repo-relative

@@ -28,7 +28,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
   every license text, the licenses of the external crates in the binary, and a
   signed build provenance attestation (`spec/release-binaries`).
 - Prebuilt `snomed` binaries for Windows, on x86-64 and ARM, and a script that
-  writes their winget manifests (`packaging/winget/`).
+  writes their winget manifests (`packaging/winget/`). The install directions
+  cover Homebrew, winget, and cargo.
 - `snomed_cli::run_with_notes` and `run_binary`; the command line's promises are
   in `spec/16-cli.md`.
 

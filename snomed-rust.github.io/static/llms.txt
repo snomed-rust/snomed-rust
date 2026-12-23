@@ -29,6 +29,18 @@ links, lives at the project repository's own
 - [docs/tutorial.md](https://github.com/snomed-rust/snomed-rust/blob/main/docs/tutorial.md): guided, runnable, six-step walkthrough
 - [snomed-rust.github.io](https://snomed-rust.github.io/): project homepage (this site)
 
+## Install
+
+The `snomed` command:
+
+- macOS, Linux: `brew install snomed-rust/tap/snomed`
+- Windows: `winget install snomed` (identifier `SnomedRust.Snomed`). Not available until Microsoft accepts the package; until then, download the Windows archive from the [releases page](https://github.com/snomed-rust/snomed-rust/releases)
+- Any system with Rust: `cargo install snomed-cli`
+
+The Rust libraries: `cargo add snomed`, or a single layer such as `cargo add snomed-ecl`.
+
+Details, upgrading, and uninstalling: [INSTALL.md](https://github.com/snomed-rust/snomed-rust/blob/main/INSTALL.md)
+
 ## Specification (normative single source of truth)
 
 - [spec/README.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/README.md): index of every spec and project policy
