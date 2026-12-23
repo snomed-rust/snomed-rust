@@ -41,7 +41,9 @@
 //! crates and every line of the command definition runs under test (the
 //! exact-coverage gate, `spec/rust-coverage.md`).
 //!
-//! [`run`] is the single entry point. It returns the formatted output as a
+//! The output streams, failures and exit status follow spec/16.
+//!
+//! [`run`] is the entry point. It returns the formatted output as a
 //! `String` instead of printing, so every subcommand is testable without
 //! spawning the binary:
 //!
@@ -73,6 +75,7 @@
 mod json;
 
 use std::error::Error;
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter};
@@ -97,7 +100,7 @@ use snomed_rf2::refset::{
     RefsetDescriptorRefsetMember, SimpleMapRefsetMember, SimpleRefsetMember,
 };
 use snomed_rf2::release_type::ReleaseType;
-use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
+use snomed_store::{LoadReport, SnapshotStore, SnapshotStoreBuilder};
 
 use clap::error::ErrorKind;
 use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
@@ -113,8 +116,15 @@ use snomed_owl::Axiom;
 struct Subcommand {
     name: &'static str,
     define: fn() -> Command,
-    run: fn(&ArgMatches) -> Result<String, Box<dyn Error>>,
+    run: Run,
 }
+
+/// Runs a subcommand on its matched arguments and returns its answer.
+type Run = fn(&ArgMatches, Notes<'_>) -> Result<String, Box<dyn Error>>;
+
+/// Receives one line at a time of what is worth knowing but is not the
+/// answer, such as skipped files and elapsed time (spec/16 rules 1 and 2).
+type Notes<'a> = &'a mut dyn FnMut(&str);
 
 /// Every subcommand, in `--help` order. The command line is built from this
 /// table and dispatched through it, so the two cannot disagree.
@@ -131,7 +141,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("The SCTID to check"),
                 )
         },
-        run: |m| cmd_sctid(text(m, "id")),
+        run: |m, _| cmd_sctid(text(m, "id")),
     },
     Subcommand {
         name: "load",
@@ -141,7 +151,13 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 .arg(release_dir())
                 .arg(full())
         },
-        run: |m| cmd_load(text(m, "release_dir"), release_type(m.get_flag("full"))),
+        run: |m, notes| {
+            cmd_load(
+                text(m, "release_dir"),
+                release_type(m.get_flag("full")),
+                notes,
+            )
+        },
     },
     Subcommand {
         name: "lookup",
@@ -156,7 +172,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("The concept SCTID"),
                 )
         },
-        run: |m| cmd_lookup(text(m, "release_dir"), text(m, "id")),
+        run: |m, notes| cmd_lookup(text(m, "release_dir"), text(m, "id"), notes),
     },
     Subcommand {
         name: "ecl",
@@ -171,7 +187,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("The ECL expression, as one argument"),
                 )
         },
-        run: |m| cmd_ecl(text(m, "release_dir"), text(m, "expression")),
+        run: |m, notes| cmd_ecl(text(m, "release_dir"), text(m, "expression"), notes),
     },
     Subcommand {
         name: "export",
@@ -194,7 +210,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 )
                 .arg(full())
         },
-        run: |m| {
+        run: |m, _| {
             cmd_export(
                 text(m, "input"),
                 optional_text(m, "output"),
@@ -217,7 +233,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("An authoritative module version, repeatable"),
                 )
         },
-        run: |m| {
+        run: |m, notes| {
             let flags: Vec<String> = m
                 .get_many::<String>("module_version")
                 .into_iter()
@@ -228,6 +244,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 text(m, "release_dir"),
                 release_type(m.get_flag("full")),
                 &flags,
+                notes,
             )
         },
     },
@@ -243,11 +260,12 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 .arg(concept_id())
                 .arg(full())
         },
-        run: |m| {
+        run: |m, notes| {
             cmd_classify(
                 text(m, "release_dir"),
                 optional_text(m, "concept_id"),
                 release_type(m.get_flag("full")),
+                notes,
             )
         },
     },
@@ -263,18 +281,19 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 .arg(concept_id())
                 .arg(full())
         },
-        run: |m| {
+        run: |m, notes| {
             cmd_nnf(
                 text(m, "release_dir"),
                 optional_text(m, "concept_id"),
                 release_type(m.get_flag("full")),
+                notes,
             )
         },
     },
     Subcommand {
         name: "fake",
         define: fake_command,
-        run: cmd_fake,
+        run: |m, _| cmd_fake(m),
     },
 ];
 
@@ -451,6 +470,20 @@ impl Error for UsageError {}
 /// # std::fs::remove_dir_all(&dir).unwrap();
 /// ```
 pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
+    run_with_notes(args, &mut |_| {})
+}
+
+/// [`run`], passing each note to `notes` as it arises, without a line ending:
+/// the files a release directory's loader skipped, and elapsed time. The
+/// binary prints them to standard error (spec/16 rules 1 and 2).
+///
+/// # Errors
+///
+/// As for [`run`].
+pub fn run_with_notes(
+    args: &[String],
+    notes: &mut dyn FnMut(&str),
+) -> Result<String, Box<dyn Error>> {
     let argv = std::iter::once("snomed").chain(args.iter().map(String::as_str));
     let matches = match command().try_get_matches_from(argv) {
         Ok(matches) => matches,
@@ -465,7 +498,53 @@ pub fn run(args: &[String]) -> Result<String, Box<dyn Error>> {
     SUBCOMMANDS
         .iter()
         .find(|subcommand| subcommand.name == name)
-        .map_or(help, |subcommand| (subcommand.run)(sub_matches))
+        .map_or(help, |subcommand| (subcommand.run)(sub_matches, notes))
+}
+
+/// The whole `snomed` binary except the process around it: runs `args`,
+/// writes the answer to `out` and notes and errors to `err`, and returns the
+/// exit status (spec/16).
+pub fn run_binary(
+    args: impl IntoIterator<Item = OsString>,
+    out: &mut dyn io::Write,
+    err: &mut dyn io::Write,
+) -> u8 {
+    // Nothing useful can be done when standard error itself fails.
+    let result = unicode_args(args).and_then(|args| {
+        run_with_notes(&args, &mut |note| {
+            let _ = writeln!(err, "{note}");
+        })
+    });
+    let (answer, mut failure) = match result {
+        Ok(answer) => (answer, None),
+        Err(error) => {
+            let report = error.downcast_ref::<ValidationFailed>();
+            let report = report.map_or(String::new(), |failed| failed.report.clone());
+            (report, Some(error.to_string()))
+        }
+    };
+    if let Err(error) = out.write_all(answer.as_bytes()).and_then(|()| out.flush()) {
+        if error.kind() != io::ErrorKind::BrokenPipe {
+            failure = Some(format!("cannot write the output: {error}"));
+        }
+    }
+    match failure {
+        Some(message) => {
+            let _ = writeln!(err, "error: {message}");
+            1
+        }
+        None => 0,
+    }
+}
+
+fn unicode_args(args: impl IntoIterator<Item = OsString>) -> Result<Vec<String>, Box<dyn Error>> {
+    args.into_iter()
+        .zip(1u64..)
+        .map(|(arg, position)| {
+            arg.into_string()
+                .map_err(|_| format!("argument {position} is not valid Unicode").into())
+        })
+        .collect()
 }
 
 /// Help and version requests are output; every other parse failure is a
@@ -524,35 +603,71 @@ fn component_type_label(id: SctId) -> String {
     }
 }
 
-fn load(dir: &str, release_type: ReleaseType) -> Result<(SnapshotStore, String), Box<dyn Error>> {
+/// Loads `dir`, noting how long it took.
+fn load(
+    dir: &str,
+    release_type: ReleaseType,
+    notes: Notes<'_>,
+) -> Result<(SnapshotStore, LoadReport), Box<dyn Error>> {
     let start = Instant::now();
     let mut builder = SnapshotStoreBuilder::new();
     let report = builder.load_release_dir(Path::new(dir), release_type)?;
-    let elapsed = start.elapsed();
+    let store = builder.build();
+    notes(&format!("read {dir} in {:.2?}", start.elapsed()));
+    Ok((store, report))
+}
 
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "loaded {} file(s), skipped {} in {elapsed:.2?}",
+/// What was loaded and what was skipped, and why.
+fn load_summary(report: &LoadReport) -> String {
+    let mut out = format!(
+        "loaded {} file(s), skipped {}",
         report.loaded.len(),
         report.skipped.len()
     );
     for (path, reason) in &report.skipped {
-        let _ = writeln!(out, "  skipped {}: {reason}", path.display());
+        let _ = write!(out, "\n  skipped {}: {reason}", path.display());
     }
-    let store = builder.build();
-    Ok((store, out))
+    out
 }
 
-fn cmd_load(dir: &str, release_type: ReleaseType) -> Result<String, Box<dyn Error>> {
-    let (store, mut out) = load(dir, release_type)?;
-    let _ = writeln!(
-        out,
-        "concepts: {} ({} active)",
+/// [`load`] for commands whose answer is not about the files themselves: the
+/// summary is a note (spec/16 rule 2).
+fn load_quietly(
+    dir: &str,
+    release_type: ReleaseType,
+    notes: Notes<'_>,
+) -> Result<(SnapshotStore, LoadReport), Box<dyn Error>> {
+    let (store, report) = load(dir, release_type, notes)?;
+    notes(&load_summary(&report));
+    Ok((store, report))
+}
+
+/// The Snapshot of `dir`, or an error if it holds no concepts to query
+/// (spec/16 rule 3).
+fn load_concepts(dir: &str, notes: Notes<'_>) -> Result<SnapshotStore, Box<dyn Error>> {
+    let (store, _) = load_quietly(dir, ReleaseType::Snapshot, notes)?;
+    if store.concept_count() == 0 {
+        return Err(format!("no concepts loaded from {dir}: nothing to query").into());
+    }
+    Ok(store)
+}
+
+fn cmd_load(
+    dir: &str,
+    release_type: ReleaseType,
+    notes: Notes<'_>,
+) -> Result<String, Box<dyn Error>> {
+    let (store, report) = load(dir, release_type, notes)?;
+    let summary = load_summary(&report);
+    if report.loaded.is_empty() {
+        notes(&summary);
+        return Err(format!("no {release_type} release files loaded from {dir}").into());
+    }
+    Ok(format!(
+        "{summary}\nconcepts: {} ({} active)\n",
         store.concept_count(),
         store.active_concepts().count()
-    );
-    Ok(out)
+    ))
 }
 
 /// `validate` found issues, or found nothing to check: the complete report
@@ -587,12 +702,15 @@ fn cmd_validate(
     dir: &str,
     release_type: ReleaseType,
     module_version_flags: &[String],
+    notes: Notes<'_>,
 ) -> Result<String, Box<dyn Error>> {
     let module_versions = module_version_flags
         .iter()
         .map(|flag| parse_module_version_flag(flag))
         .collect::<Result<Vec<_>, _>>()?;
-    let (store, mut out) = load(dir, release_type)?;
+    let (store, files) = load_quietly(dir, release_type, notes)?;
+    let mut out = String::new();
+    write_unchecked_files(&mut out, &files);
     let report = store.validate_with_module_versions(module_versions);
 
     if report.is_clean() {
@@ -657,6 +775,27 @@ fn cmd_validate(
     Err(Box::new(ValidationFailed { report: out }))
 }
 
+/// Lists the skipped files that are release files by name: a clean report says
+/// nothing about them (spec/16 rule 4).
+fn write_unchecked_files(out: &mut String, files: &LoadReport) {
+    let unchecked: Vec<_> = files
+        .skipped
+        .iter()
+        .filter(|(path, _)| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| ReleaseFileName::parse(name).is_ok())
+        })
+        .collect();
+    if unchecked.is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "{} release file(s) not checked:", unchecked.len());
+    for (path, reason) in unchecked {
+        let _ = writeln!(out, "  {}: {reason}", path.display());
+    }
+}
+
 fn write_ids(out: &mut String, label: &str, ids: &[SctId]) {
     if ids.is_empty() {
         return;
@@ -678,11 +817,13 @@ fn cmd_classify(
     dir: &str,
     concept_id: Option<&str>,
     release_type: ReleaseType,
+    notes: Notes<'_>,
 ) -> Result<String, Box<dyn Error>> {
     let concept_id = concept_id.map(SctId::parse).transpose()?;
 
-    let (store, mut out) = load(dir, release_type)?;
-    let axioms = load_owl_axioms(&store, &mut out);
+    let (store, _) = load_quietly(dir, release_type, notes)?;
+    let mut out = String::new();
+    let axioms = load_owl_axioms(&store, &mut out)?;
 
     let report = snomed_classify::classify(&axioms);
     if !report.skipped.is_empty() {
@@ -736,7 +877,10 @@ fn cmd_classify(
 /// skipped and reported, not a hard error, same philosophy as
 /// `load`/`validate`. Shared by `classify` and `nnf`, the two subcommands
 /// that both start from "every OWL axiom in this release".
-fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Vec<Axiom> {
+///
+/// No axiom rows at all is an error: there is nothing to reason about
+/// (spec/16 rule 3).
+fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Result<Vec<Axiom>, Box<dyn Error>> {
     let mut axioms = Vec::new();
     let mut parse_failures: Vec<(SctId, String)> = Vec::new();
     for member in store.all_owl_expression_members() {
@@ -751,6 +895,9 @@ fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Vec<Axiom> {
             Err(e) => parse_failures.push((member.core.referenced_component_id, e.to_string())),
         }
     }
+    if axioms.is_empty() && parse_failures.is_empty() {
+        return Err("no OWL axioms loaded: nothing to classify".into());
+    }
     let _ = writeln!(
         out,
         "OWL axioms: {} parsed, {} failed to parse",
@@ -758,7 +905,7 @@ fn load_owl_axioms(store: &SnapshotStore, out: &mut String) -> Vec<Axiom> {
         parse_failures.len()
     );
     write_capped(out, &parse_failures, write_parse_failure);
-    axioms
+    Ok(axioms)
 }
 
 /// Computes the necessary normal form (spec/14) of the release's OWL
@@ -770,11 +917,13 @@ fn cmd_nnf(
     dir: &str,
     concept_id: Option<&str>,
     release_type: ReleaseType,
+    notes: Notes<'_>,
 ) -> Result<String, Box<dyn Error>> {
     let concept_id = concept_id.map(SctId::parse).transpose()?;
 
-    let (store, mut out) = load(dir, release_type)?;
-    let axioms = load_owl_axioms(&store, &mut out);
+    let (store, _) = load_quietly(dir, release_type, notes)?;
+    let mut out = String::new();
+    let axioms = load_owl_axioms(&store, &mut out)?;
 
     let report = snomed_classify::necessary_normal_form(&axioms);
     if !report.skipped.is_empty() {
@@ -806,6 +955,12 @@ fn cmd_nnf(
                         concept_name(&store, attr.destination_id)
                     );
                 }
+                if report.incomplete.contains(&id) {
+                    let _ = writeln!(
+                        out,
+                        "  incomplete: this form omits a concrete value or an unmodeled attribute"
+                    );
+                }
             }
             None => {
                 let _ = writeln!(
@@ -833,6 +988,13 @@ fn cmd_nnf(
                 "{concept_count} concept(s), {total_parents} proximal parent(s), \
                  {total_attributes} attribute(s) total"
             );
+            if !report.incomplete.is_empty() {
+                let _ = writeln!(
+                    out,
+                    "{} form(s) omit a concrete value or an unmodeled attribute",
+                    report.incomplete.len()
+                );
+            }
         }
     }
     Ok(out)
@@ -934,14 +1096,13 @@ fn cmd_fake(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
     Ok(out)
 }
 
-fn cmd_lookup(dir: &str, id_raw: &str) -> Result<String, Box<dyn Error>> {
+fn cmd_lookup(dir: &str, id_raw: &str, notes: Notes<'_>) -> Result<String, Box<dyn Error>> {
     let id = SctId::parse(id_raw)?;
-    let (store, _) = load(dir, ReleaseType::Snapshot)?;
+    let store = load_concepts(dir, notes)?;
 
     let mut out = String::new();
     let Some(concept) = store.concept(id) else {
-        let _ = writeln!(out, "{id}: not found in this snapshot");
-        return Ok(out);
+        return Err(format!("{id}: not found in this snapshot").into());
     };
     let _ = writeln!(
         out,
@@ -972,9 +1133,9 @@ fn write_related(out: &mut String, label: &str, ids: &[SctId], store: &SnapshotS
     }
 }
 
-fn cmd_ecl(dir: &str, expr_str: &str) -> Result<String, Box<dyn Error>> {
+fn cmd_ecl(dir: &str, expr_str: &str, notes: Notes<'_>) -> Result<String, Box<dyn Error>> {
     let expr = snomed_ecl::parse(expr_str)?;
-    let (store, _) = load(dir, ReleaseType::Snapshot)?;
+    let store = load_concepts(dir, notes)?;
     let matches = snomed_ecl::evaluate(&expr, &store);
     let mut sorted: Vec<SctId> = matches.into_iter().collect();
     sorted.sort();
@@ -988,12 +1149,47 @@ fn cmd_ecl(dir: &str, expr_str: &str) -> Result<String, Box<dyn Error>> {
     Ok(out)
 }
 
+/// An export that failed, naming the file being read (spec/16 rule 5).
+#[derive(Debug)]
+struct ExportError {
+    path: PathBuf,
+    source: Box<dyn Error>,
+}
+
+impl ExportError {
+    fn new(path: &Path, source: Box<dyn Error>) -> Self {
+        ExportError {
+            path: path.to_path_buf(),
+            source,
+        }
+    }
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "exporting {}: {}", self.path.display(), self.source)
+    }
+}
+
+impl Error for ExportError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
 /// Dispatches to single-file mode (`export <rf2-file> [output-file]`) or
 /// whole-release-directory mode (`export <release-dir> <output-dir>
 /// [--full]`), auto-detected by whether the first argument is a directory —
 /// so the common single-file shape needs no extra flag.
 fn cmd_export(input: &str, output: Option<&str>, full: bool) -> Result<String, Box<dyn Error>> {
-    if Path::new(input).is_dir() || full {
+    let is_dir = Path::new(input).is_dir();
+    if full && !is_dir {
+        return Err(format!(
+            "{input} is not a directory: `--full` is for exporting a release directory"
+        )
+        .into());
+    }
+    if is_dir {
         let out_dir = output.ok_or("usage: snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]")?;
         cmd_export_dir(input, out_dir, release_type(full))
     } else {
@@ -1013,12 +1209,14 @@ fn cmd_export_file(input: &str, output: Option<&str>) -> Result<String, Box<dyn 
     match output {
         Some(out_path) => {
             reject_input_as_output([path], Path::new(out_path))?;
-            let line_count = export(path, ExportTarget::File(Path::new(out_path)))?;
+            let line_count = export(path, ExportTarget::File(Path::new(out_path)))
+                .map_err(|source| ExportError::new(path, source))?;
             Ok(format!("wrote {line_count} line(s) to {out_path}\n"))
         }
         None => {
             let mut ndjson = String::new();
-            export(path, ExportTarget::Buffer(&mut ndjson))?;
+            export(path, ExportTarget::Buffer(&mut ndjson))
+                .map_err(|source| ExportError::new(path, source))?;
             Ok(ndjson)
         }
     }
@@ -1073,6 +1271,10 @@ fn cmd_export_dir(
         jobs.push((path, destination, export));
     }
 
+    if jobs.is_empty() {
+        return Err(format!("no exportable {release_type} release files in {dir}").into());
+    }
+
     // Every destination is checked before any is written: reject inputs across
     // all release views and refuse distinct outputs whose resolved publication
     // paths target the same file (spec/02-release-types.md, "Exporting").
@@ -1094,7 +1296,8 @@ fn cmd_export_dir(
     fs::create_dir_all(out_dir)?;
     let exported = jobs.len();
     for (path, destination, export) in jobs {
-        export(path, ExportTarget::File(&destination))?;
+        export(path, ExportTarget::File(&destination))
+            .map_err(|source| ExportError::new(path, source))?;
     }
 
     let mut out = String::new();
@@ -1505,7 +1708,7 @@ mod tests {
         );
         let error = run(&args(&["export", "one", "--full"])).unwrap_err();
         assert!(
-            error.to_string().contains("usage: snomed export"),
+            error.to_string().contains("one is not a directory"),
             "{error}"
         );
     }

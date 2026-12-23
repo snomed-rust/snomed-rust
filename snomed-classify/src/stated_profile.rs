@@ -24,12 +24,13 @@ pub(crate) type Attribute = (SctId, SctId);
 /// directly.
 #[derive(Debug, Default, Clone)]
 pub(crate) struct StatedProfile {
-    pub(crate) parents: Vec<SctId>,
     /// Attributes stated outside a `609096000` existential
     /// (`relationshipGroup 0`).
     pub(crate) ungrouped: Vec<Attribute>,
     /// Each inner `Vec` is one role group's attributes.
     pub(crate) groups: Vec<Vec<Attribute>>,
+    /// Something the axioms state is missing here (and is in `skipped`).
+    pub(crate) incomplete: bool,
 }
 
 /// Attributes concluded by one general concept inclusion step, attached to
@@ -42,6 +43,8 @@ pub(crate) struct GciProfile {
     pub(crate) ungrouped: Vec<Attribute>,
     /// Each inner `Vec` is one role group's attributes.
     pub(crate) groups: Vec<Vec<Attribute>>,
+    /// Something the axiom concludes is missing here.
+    pub(crate) incomplete: bool,
 }
 
 pub(crate) fn extract_stated_profiles(
@@ -119,7 +122,9 @@ fn record_gci(
         target,
         ungrouped: Vec::new(),
         groups: Vec::new(),
+        incomplete: false,
     };
+    let already_skipped = skipped.len();
     let mut pending = vec![conclusion];
     while let Some(expr) = pending.pop() {
         match expr {
@@ -138,12 +143,14 @@ fn record_gci(
                     attribute: *attribute,
                 }),
             },
-            // Named classes arrive via subsumption; concrete values are
-            // already reported by classification.
-            ClassExpression::Concept(_) | ClassExpression::DataHasValue { .. } => {}
+            // Classification already reports concrete values.
+            ClassExpression::DataHasValue { .. } => gci.incomplete = true,
+            // Named classes arrive via subsumption.
+            ClassExpression::Concept(_) => {}
         }
     }
-    if !gci.ungrouped.is_empty() || !gci.groups.is_empty() {
+    gci.incomplete |= skipped.len() != already_skipped;
+    if gci.incomplete || !gci.ungrouped.is_empty() || !gci.groups.is_empty() {
         gci_profiles.push(gci);
     }
 }
@@ -190,6 +197,7 @@ fn add_conjuncts(
     profiles: &mut HashMap<SctId, StatedProfile>,
     skipped: &mut Vec<SkippedConstruct>,
 ) {
+    let already_skipped = skipped.len();
     match expr {
         ClassExpression::ObjectIntersectionOf(ops) => {
             for op in ops {
@@ -197,6 +205,9 @@ fn add_conjuncts(
             }
         }
         other => add_conjunct(concept, other, profiles, skipped),
+    }
+    if skipped.len() != already_skipped {
+        profiles.entry(concept).or_default().incomplete = true;
     }
 }
 
@@ -206,9 +217,9 @@ fn add_conjunct(
     profiles: &mut HashMap<SctId, StatedProfile>,
     skipped: &mut Vec<SkippedConstruct>,
 ) {
-    let profile = profiles.entry(concept).or_default();
     match expr {
-        ClassExpression::Concept(parent) => profile.parents.push(*parent),
+        // Parents come from classification, not from here (spec/14 rule 1).
+        ClassExpression::Concept(_) => {}
         ClassExpression::ObjectSomeValuesFrom { attribute, filler } if *attribute == ROLE_GROUP => {
             match extract_group_attributes(filler, skipped) {
                 Some(attrs) => profiles.entry(concept).or_default().groups.push(attrs),

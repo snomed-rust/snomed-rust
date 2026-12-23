@@ -19,12 +19,14 @@ never be the only place a piece of behavior exists.
 ## Structure
 
 - `src/lib.rs` — all real logic. [`run(args)`](../snomed-cli/src/lib.rs)
-  is the single entry point; it returns the formatted output as a `String`
+  is the entry point for embedding and tests; it returns the formatted output as a `String`
   rather than printing directly. This is what makes subcommands testable
   without spawning the compiled binary — call `snomed_cli::run(&[...])`
   from a test and assert on the returned string (or the `Err`).
-- `src/main.rs` — deliberately trivial: collect `args`, call `run`, print
-  the result or the error, set the exit code. Never add logic here; if
+  `run_with_notes` also passes on what belongs on standard error, and
+  `run_binary` is the whole binary over two writers (spec/16).
+- `src/main.rs` — deliberately trivial: pass the arguments and the two output
+  streams to `run_binary`, return its exit status. Never add logic here; if
   `main.rs` grows past ~10 lines, something drifted into the wrong place.
 
 ## Adding a subcommand
@@ -41,7 +43,10 @@ never be the only place a piece of behavior exists.
    it touches a release directory, an integration test in `tests/cli/mod.rs`.
    `snomed fake` writes a realistic release for that, and
    `write_synthetic_release` writes a tiny hand-made one.
-4. Output must be **byte-identical between runs** on the same input. Sort
+4. Follow spec/16: the returned `String` is the answer; skipped files and
+   timing go through `notes`; with no data to answer from, return an error.
+   Load with `load_quietly`, or `load_concepts` for a query.
+5. Output must be **byte-identical between runs** on the same input. Sort
    anything that came from a set or a map before printing (spec/09
    rule 6). Every store accessor that yields a sequence is already sorted,
    so the usual failure is a `HashSet` collected in the subcommand itself.

@@ -120,6 +120,11 @@ above).
   rejected with `FhirError::MissingClassification`, distinct from
   `UnsupportedProperty`: the property genuinely *is* implemented, this
   particular call just didn't supply what it needs.
+- A concept in `nnf_report.incomplete` (spec/14 rule 8) is rejected with
+  `FhirError::IncompleteNormalForm`: necessary normal forms leave out
+  concrete values, so two drugs that differ only in strength would render
+  the same expression. The concrete values themselves are available as
+  concept model attribute properties, below.
 - A concept absent from `nnf_report.forms` (never named by the
   classified axioms) renders as an empty expression (`""`), not an
   error — the same "legitimate absence of data" treatment as `display:

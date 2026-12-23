@@ -148,7 +148,8 @@ const DEFAULT_PROPERTIES: [&str; 3] = ["inactive", "moduleId", "sufficientlyDefi
 /// `nnf_report: None` is rejected with
 /// [`FhirError::MissingClassification`], distinct from
 /// `UnsupportedProperty`: the property *is* supported, this call just
-/// didn't supply what it needs. A concept absent from
+/// didn't supply what it needs. A concept whose form omits part of its
+/// definition is rejected with [`FhirError::IncompleteNormalForm`]. A concept absent from
 /// `nnf_report.forms` (never named in the classified axioms) renders as
 /// an empty expression, not an error — mirroring `display: None` for a
 /// description-less concept: a legitimate absence of data, not a
@@ -292,7 +293,8 @@ fn concept_model_attributes(
 
 /// Renders `code`'s necessary normal form as compositional grammar text
 /// (`crate::normal_form`), or rejects with
-/// [`FhirError::MissingClassification`] if `nnf_report` wasn't supplied.
+/// [`FhirError::MissingClassification`] if `nnf_report` wasn't supplied, and
+/// with [`FhirError::IncompleteNormalForm`] if the form omits something.
 /// A concept `nnf_report` never named (no entry in `forms`) renders as
 /// an empty `NecessaryNormalForm` — see `lookup`'s own doc comment for
 /// why that's not an error.
@@ -306,6 +308,9 @@ fn normal_form_property(
 ) -> Result<String, FhirError> {
     let report =
         nnf_report.ok_or_else(|| FhirError::MissingClassification(property_name.to_string()))?;
+    if report.incomplete.contains(&code) {
+        return Err(FhirError::IncompleteNormalForm(code));
+    }
     let empty = NecessaryNormalForm::default();
     let nnf = report.forms.get(&code).unwrap_or(&empty);
     Ok(normal_form::render(store, language_refset, nnf, terse))
@@ -723,9 +728,10 @@ mod tests {
                 attributes: vec![],
             },
         );
-        let report = NecessaryNormalFormReport {
+        let mut report = NecessaryNormalFormReport {
             forms,
             skipped: Vec::new(),
+            incomplete: HashSet::new(),
         };
 
         let result = lookup(
@@ -745,6 +751,23 @@ mod tests {
                 LookupProperty::NormalFormTerse(parent.to_string()),
             ]
         );
+
+        // A form that omits something is refused by name (spec/11).
+        report.incomplete.insert(FINDING);
+        for name in ["normalForm", "normalFormTerse"] {
+            assert_eq!(
+                lookup(
+                    &store,
+                    SNOMED_CT_SYSTEM,
+                    FINDING,
+                    None,
+                    None,
+                    &[name],
+                    Some(&report),
+                ),
+                Err(FhirError::IncompleteNormalForm(FINDING))
+            );
+        }
 
         // A concept the report never named renders as an empty
         // expression, not an error.

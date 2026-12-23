@@ -63,6 +63,7 @@ Official sources:
 | [13-classification.md](13-classification.md) | EL-profile subsumption classification (completion algorithm) | `snomed-classify` |
 | [14-necessary-normal-form.md](14-necessary-normal-form.md) | Necessary normal form: RF2 relationship generation from a classification | `snomed-classify` |
 | [15-fake.md](15-fake.md) | Fake synthetic releases: determinism, fictional content, structural validity, inferred = normal form of stated | `snomed-fake`, `snomed-cli` |
+| [16-cli.md](16-cli.md) | The `snomed` command line: output streams, skipped files, exit status | `snomed-cli` |
 
 Project policy documents (not distillations of an external specification, but
 binding on this workspace in the same way):

@@ -118,7 +118,9 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] A4 and A17: a chain never removes an attribute whose witness leads back
       to its subject (spec/14 rule 6); `snomed-classify/tests/oracle` checks
       classification and normal forms against a slow independent reasoner
-- [ ] A6, A5, A10, A9
+- [x] A5, A6: incomplete normal forms are marked and `$lookup` refuses them
+      (spec/14 rule 8, spec/11); the command line's promises (spec/16)
+- [ ] A10, A9
 - [ ] A7, A8: spec decisions, then code
 - [ ] A15, A16, A11, A18, A19
 

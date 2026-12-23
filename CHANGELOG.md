@@ -19,8 +19,30 @@ because its dev-dependency on it must already be on crates.io), not independentl
 - `ReleaseFileName::refset_kind` and `RefsetKind` name the reference set type
   a file holds (spec/08). `Rf2Record::HEADER_VARIANTS` lists other headers a
   record type accepts.
+- `NecessaryNormalFormReport::incomplete` names the concepts whose form omits a
+  concrete value or an unmodeled attribute (spec/14 rule 8). `snomed nnf` marks
+  them.
+- `snomed_cli::run_with_notes` and `run_binary`; the command line's promises are
+  in `spec/16-cli.md`.
+
+### Changed
+
+- **Breaking:** `NecessaryNormalFormReport` has the new public field
+  `incomplete`, so code that builds one must set it.
+- **Breaking:** `$lookup` returns `FhirError::IncompleteNormalForm` for
+  `normalForm` and `normalFormTerse` of such a concept. Two drugs that differ
+  only in strength used to get the same expression.
+- **Breaking:** `snomed` commands with nothing to answer from now exit 1: no
+  release files, no concepts, no OWL axioms, or an unknown concept for
+  `lookup`. They used to print an empty answer and exit 0.
+- `snomed` prints elapsed time, and (except for `load`) the loaded and skipped
+  files, on standard error, so standard output is the same on every run.
+  `lookup` and `ecl` used to say nothing about skipped files.
 
 ### Fixed
+
+- **CLI:** `validate` lists release files it did not read, `export` errors name
+  the file, and a closed pipe (`snomed ecl … | head`) no longer panics.
 
 - **Loading and export:** reference set files whose summary carries an edition
   tag, such as `LanguageUKPC`, are recognized. They were skipped, so whole

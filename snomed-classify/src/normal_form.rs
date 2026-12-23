@@ -42,6 +42,11 @@ pub struct NecessaryNormalForm {
 pub struct NecessaryNormalFormReport {
     pub forms: HashMap<SctId, NecessaryNormalForm>,
     pub skipped: Vec<SkippedConstruct>,
+    /// Concepts whose form omits something the axioms say about them, stated
+    /// or inherited: a concrete value, or an attribute of an unmodeled shape
+    /// (spec/14 rule 8). Two such concepts can differ while their forms are
+    /// equal.
+    pub incomplete: HashSet<SctId>,
 }
 
 /// Computes the necessary normal form of every concept `axioms` mention,
@@ -125,7 +130,26 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
         }
     }
 
-    NecessaryNormalFormReport { forms, skipped }
+    let omits = |c: SctId| {
+        profiles.get(&c).is_some_and(|profile| profile.incomplete)
+            || matched_probes
+                .get(&c)
+                .into_iter()
+                .flatten()
+                .filter_map(|&probe| gci_profiles.get(probe))
+                .any(|gci| gci.incomplete)
+    };
+    let incomplete = concepts
+        .iter()
+        .copied()
+        .filter(|&c| omits(c) || classification.subsumers(c).any(omits))
+        .collect();
+
+    NecessaryNormalFormReport {
+        forms,
+        skipped,
+        incomplete,
+    }
 }
 
 /// Stores `c`'s form, or, when its groups could not be numbered, removes
@@ -1252,6 +1276,47 @@ mod tests {
             .map(|a| a.destination_id)
             .collect();
         assert_eq!(parts, vec![hand]);
+    }
+
+    #[test]
+    fn forms_that_omit_something_are_marked_with_their_descendants() {
+        // spec/14 rule 8.
+        let (drug, strong, stronger, plain) = (id(1250), id(1251), id(1252), id(1253));
+        let (strength, ingredient, value) = (id(1254), id(1255), id(1256));
+        let (by_rule, by_shape) = (id(1257), id(1258));
+        let axioms = [
+            ax(&format!(
+                "SubClassOf(:{strong} ObjectIntersectionOf(:{drug} \
+                 ObjectSomeValuesFrom(:609096000 ObjectIntersectionOf( \
+                 ObjectSomeValuesFrom(:{ingredient} :{value}) \
+                 DataHasValue(:{strength} \"5\"^^xsd:decimal)))))"
+            )),
+            ax(&format!("SubClassOf(:{stronger} :{strong})")),
+            ax(&format!(
+                "SubClassOf(:{plain} ObjectIntersectionOf(:{drug} \
+                 ObjectSomeValuesFrom(:{ingredient} :{value})))"
+            )),
+            // Concluded from a compound premise that `by_rule` satisfies.
+            ax(&format!(
+                "SubClassOf(ObjectIntersectionOf(:{drug} \
+                 ObjectSomeValuesFrom(:{ingredient} :{by_shape})) \
+                 DataHasValue(:{strength} \"7\"^^xsd:decimal))"
+            )),
+            ax(&format!(
+                "SubClassOf(:{by_rule} ObjectIntersectionOf(:{drug} \
+                 ObjectSomeValuesFrom(:{ingredient} :{by_shape})))"
+            )),
+            ax(&format!(
+                "SubClassOf(:{by_shape} ObjectSomeValuesFrom(:{ingredient} \
+                 ObjectSomeValuesFrom(:{ingredient} :{value})))"
+            )),
+        ];
+        let report = necessary_normal_form(&axioms);
+        assert_eq!(
+            report.incomplete,
+            HashSet::from([strong, stronger, by_rule, by_shape])
+        );
+        assert!(report.forms.contains_key(&plain));
     }
 
     #[test]

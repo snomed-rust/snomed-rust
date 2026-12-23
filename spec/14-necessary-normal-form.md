@@ -305,3 +305,9 @@ normalization) and classify each:
    entailed to satisfy the premise before Pass 1's `NodeGraph` construction,
    while unmodeled existential conclusions on compound premises MUST be
    reported via `SkippedConstruct::GeneralInclusionAttribute`.
+8. `NecessaryNormalFormReport::incomplete` MUST name every concept whose
+   form omits something the axioms say about it: a `DataHasValue`, or an
+   attribute of an unmodeled shape, stated on the concept, concluded by a
+   general inclusion it satisfies, or inherited from any concept that
+   subsumes it. Otherwise two concepts that differ only in a strength would
+   have equal forms and nothing would say so.
