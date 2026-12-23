@@ -102,7 +102,12 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       (spec/13 rule 2), with a `classify_shared_value` benchmark.
 - [x] Normal-form group inheritance walks the hierarchy without recursion
       (spec/14 rule 3).
-- [ ] Release 0.64.1
+- [x] Release 0.64.1: CI green on `0d16a9e`; signed tag `v0.64.1`; ten crates
+      on crates.io (with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
+      before); four archives on the GitHub release, after requeues for lack of a
+      macOS ARM runner. Codeberg still returns repository-not-found.
+- [x] Homebrew formula in `packaging/homebrew/` at 0.64.1
+- [x] Copy the formula to `snomed-rust/homebrew-tap`
 
 ### Audit findings (from 2026-12-23)
 
