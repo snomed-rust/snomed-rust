@@ -8,6 +8,17 @@ use snomed_core::time::EffectiveTime;
 
 use crate::error::FieldError;
 
+/// Another header that published editions use for a record type's columns
+/// (spec/01, "File format rules").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeaderVariant {
+    /// The header columns, in file order.
+    pub header: &'static [&'static str],
+    /// For each column of [`Rf2Record::HEADER`], in order, its position in
+    /// `header`.
+    pub order: &'static [usize],
+}
+
 /// A typed RF2 row. Implementors declare their exact header and how to build
 /// themselves from one row's tab-separated fields (already split;
 /// implementations validate `fields.len() == Self::HEADER.len()` so direct
@@ -15,6 +26,11 @@ use crate::error::FieldError;
 pub trait Rf2Record: Sized {
     /// The exact expected header columns, in order.
     const HEADER: &'static [&'static str];
+
+    /// Other headers accepted for the same columns. [`crate::Rf2Reader`]
+    /// puts each row into [`Self::HEADER`] order before
+    /// [`Self::parse_fields`] sees it.
+    const HEADER_VARIANTS: &'static [HeaderVariant] = &[];
 
     /// Parses one data row. Returns [`FieldError`] rather than panicking
     /// if `fields.len() != Self::HEADER.len()` or any column fails validation.

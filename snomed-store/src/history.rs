@@ -11,7 +11,7 @@ use snomed_core::components::{
 use snomed_core::member_id::MemberId;
 use snomed_core::sctid::SctId;
 use snomed_core::time::EffectiveTime;
-use snomed_rf2::filename::ReleaseFileName;
+use snomed_rf2::filename::{RefsetKind, ReleaseFileName};
 use snomed_rf2::refset::*;
 use snomed_rf2::release_type::ReleaseType;
 
@@ -164,60 +164,60 @@ impl HistoryStoreBuilder {
                 load!(RelationshipConcreteValue, add_relationship_concrete_value)
             }
             ("Identifier", _) => load!(AlternateIdentifier, add_alternate_identifier),
-            // Refset files are classified by `load::refset_kind`, the one
-            // place that knows RF2's file-naming heuristics — this match
+            // Refset files are classified by `ReleaseFileName::refset_kind`, the
+            // one place that knows RF2's file naming (spec/08); this match
             // only names the row type each kind loads.
-            (content_type, summary) => match crate::load::refset_kind(content_type, summary) {
-                Some(crate::load::RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member),
-                Some(crate::load::RefsetKind::Language) => {
+            (content_type, summary) => match f.refset_kind() {
+                Some(RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member),
+                Some(RefsetKind::Language) => {
                     load!(LanguageRefsetMember, add_language_member)
                 }
-                Some(crate::load::RefsetKind::Association) => {
+                Some(RefsetKind::Association) => {
                     load!(AssociationRefsetMember, add_association_member)
                 }
-                Some(crate::load::RefsetKind::AttributeValue) => {
+                Some(RefsetKind::AttributeValue) => {
                     load!(AttributeValueRefsetMember, add_attribute_value_member)
                 }
-                Some(crate::load::RefsetKind::SimpleMap) => {
+                Some(RefsetKind::SimpleMap) => {
                     load!(SimpleMapRefsetMember, add_simple_map_member)
                 }
-                Some(crate::load::RefsetKind::ExtendedMap) => {
+                Some(RefsetKind::ExtendedMap) => {
                     load!(ExtendedMapRefsetMember, add_extended_map_member)
                 }
-                Some(crate::load::RefsetKind::OwlExpression) => {
+                Some(RefsetKind::OwlExpression) => {
                     load!(OwlExpressionRefsetMember, add_owl_expression_member)
                 }
-                Some(crate::load::RefsetKind::ModuleDependency) => {
+                Some(RefsetKind::ModuleDependency) => {
                     load!(ModuleDependencyRefsetMember, add_module_dependency_member)
                 }
-                Some(crate::load::RefsetKind::RefsetDescriptor) => {
+                Some(RefsetKind::RefsetDescriptor) => {
                     load!(RefsetDescriptorRefsetMember, add_refset_descriptor_member)
                 }
-                Some(crate::load::RefsetKind::DescriptionType) => {
+                Some(RefsetKind::DescriptionType) => {
                     load!(DescriptionTypeRefsetMember, add_description_type_member)
                 }
-                Some(crate::load::RefsetKind::MrcmDomain) => {
+                Some(RefsetKind::MrcmDomain) => {
                     load!(MrcmDomainRefsetMember, add_mrcm_domain_member)
                 }
-                Some(crate::load::RefsetKind::MrcmAttributeDomain) => {
+                Some(RefsetKind::MrcmAttributeDomain) => {
                     load!(MrcmAttributeDomainRefsetMember, add_mrcm_attribute_domain_member)
                 }
-                Some(crate::load::RefsetKind::MrcmAttributeRange) => {
+                Some(RefsetKind::MrcmAttributeRange) => {
                     load!(MrcmAttributeRangeRefsetMember, add_mrcm_attribute_range_member)
                 }
-                Some(crate::load::RefsetKind::MrcmModuleScope) => {
+                Some(RefsetKind::MrcmModuleScope) => {
                     load!(MrcmModuleScopeRefsetMember, add_mrcm_module_scope_member)
                 }
-                Some(crate::load::RefsetKind::OrderedComponent) => {
+                Some(RefsetKind::OrderedComponent) => {
                     load!(OrderedComponentRefsetMember, add_ordered_component_member)
                 }
-                Some(crate::load::RefsetKind::OrderedAssociation) => {
+                Some(RefsetKind::OrderedAssociation) => {
                     load!(OrderedAssociationRefsetMember, add_ordered_association_member)
                 }
-                Some(crate::load::RefsetKind::ComponentAnnotation) => {
+                Some(RefsetKind::ComponentAnnotation) => {
                     load!(ComponentAnnotationRefsetMember, add_component_annotation_member)
                 }
-                Some(crate::load::RefsetKind::MemberAnnotation) => {
+                Some(RefsetKind::MemberAnnotation) => {
                     load!(MemberAnnotationRefsetMember, add_member_annotation_member)
                 }
                 None => {

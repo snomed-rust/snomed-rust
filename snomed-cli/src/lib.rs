@@ -85,7 +85,7 @@ use snomed_core::components::{
 };
 use snomed_core::sctid::SctId;
 use snomed_core::time::EffectiveTime;
-use snomed_rf2::filename::ReleaseFileName;
+use snomed_rf2::filename::{RefsetKind, ReleaseFileName};
 use snomed_rf2::reader::Rf2Reader;
 use snomed_rf2::record::Rf2Record;
 use snomed_rf2::refset::{
@@ -1133,93 +1133,99 @@ fn exporter_for(f: &ReleaseFileName) -> Result<Exporter, String> {
             Ok(|path, target| export_rows::<$record, _>(path, target, $to_json))
         };
     }
-    match (f.content_type.as_str(), f.summary.as_str()) {
-        ("Concept", _) => export!(Concept, json::concept_to_json),
-        ("Description", _) | ("TextDefinition", _) => {
+    match f.content_type.as_str() {
+        "Concept" => export!(Concept, json::concept_to_json),
+        "Description" | "TextDefinition" => {
             export!(Description, json::description_to_json)
         }
-        ("Relationship", _) | ("StatedRelationship", _) => {
+        "Relationship" | "StatedRelationship" => {
             export!(Relationship, json::relationship_to_json)
         }
-        ("RelationshipConcreteValues", _) => export!(
+        "RelationshipConcreteValues" => export!(
             RelationshipConcreteValue,
             json::relationship_concrete_value_to_json
         ),
-        ("Identifier", _) => export!(AlternateIdentifier, json::alternate_identifier_to_json),
-        ("Refset", _) => export!(SimpleRefsetMember, json::simple_refset_to_json),
-        ("cRefset", "Language") => export!(LanguageRefsetMember, json::language_refset_to_json),
-        ("cRefset", summary) if summary.contains("Association") => {
-            export!(AssociationRefsetMember, json::association_refset_to_json)
-        }
-        ("cRefset", summary) if summary.contains("AttributeValue") => {
-            export!(
-                AttributeValueRefsetMember,
-                json::attribute_value_refset_to_json
-            )
-        }
-        ("sRefset", "SimpleMap") => export!(SimpleMapRefsetMember, json::simple_map_refset_to_json),
-        ("sRefset", "OWLExpression") => {
-            export!(
-                OwlExpressionRefsetMember,
-                json::owl_expression_refset_to_json
-            )
-        }
-        ("iisssccRefset", _) => {
-            export!(ExtendedMapRefsetMember, json::extended_map_refset_to_json)
-        }
-        ("ssRefset", "ModuleDependency") => export!(
-            ModuleDependencyRefsetMember,
-            json::module_dependency_refset_to_json
-        ),
-        ("cciRefset", "RefsetDescriptor") => export!(
-            RefsetDescriptorRefsetMember,
-            json::refset_descriptor_refset_to_json
-        ),
-        ("ciRefset", "DescriptionType") => export!(
-            DescriptionTypeRefsetMember,
-            json::description_type_refset_to_json
-        ),
-        ("cRefset", "MRCMModuleScope") => export!(
-            MrcmModuleScopeRefsetMember,
-            json::mrcm_module_scope_refset_to_json
-        ),
-        ("sssssssRefset", "MRCMDomain") => {
-            export!(MrcmDomainRefsetMember, json::mrcm_domain_refset_to_json)
-        }
-        ("cissccRefset", "MRCMAttributeDomain") => {
-            export!(
-                MrcmAttributeDomainRefsetMember,
-                json::mrcm_attribute_domain_refset_to_json
-            )
-        }
-        ("ssccRefset", "MRCMAttributeRange") => export!(
-            MrcmAttributeRangeRefsetMember,
-            json::mrcm_attribute_range_refset_to_json
-        ),
-        ("iRefset", "OrderedComponent") => export!(
-            OrderedComponentRefsetMember,
-            json::ordered_component_refset_to_json
-        ),
-        ("ciRefset", "OrderedAssociation") => export!(
-            OrderedAssociationRefsetMember,
-            json::ordered_association_refset_to_json
-        ),
-        ("scsRefset", "ComponentAnnotationStringValue") => {
-            export!(
-                ComponentAnnotationRefsetMember,
-                json::component_annotation_refset_to_json
-            )
-        }
-        ("sscsRefset", "MemberAnnotationStringValue") => {
-            export!(
-                MemberAnnotationRefsetMember,
-                json::member_annotation_refset_to_json
-            )
-        }
-        (_, _) => Err(format!(
-            "content type `{}` (summary `{}`) is not yet exportable",
-            f.content_type, f.summary
-        )),
+        "Identifier" => export!(AlternateIdentifier, json::alternate_identifier_to_json),
+        _ => match f.refset_kind() {
+            Some(RefsetKind::Simple) => export!(SimpleRefsetMember, json::simple_refset_to_json),
+            Some(RefsetKind::Language) => {
+                export!(LanguageRefsetMember, json::language_refset_to_json)
+            }
+            Some(RefsetKind::Association) => {
+                export!(AssociationRefsetMember, json::association_refset_to_json)
+            }
+            Some(RefsetKind::AttributeValue) => {
+                export!(
+                    AttributeValueRefsetMember,
+                    json::attribute_value_refset_to_json
+                )
+            }
+            Some(RefsetKind::SimpleMap) => {
+                export!(SimpleMapRefsetMember, json::simple_map_refset_to_json)
+            }
+            Some(RefsetKind::OwlExpression) => {
+                export!(
+                    OwlExpressionRefsetMember,
+                    json::owl_expression_refset_to_json
+                )
+            }
+            Some(RefsetKind::ExtendedMap) => {
+                export!(ExtendedMapRefsetMember, json::extended_map_refset_to_json)
+            }
+            Some(RefsetKind::ModuleDependency) => export!(
+                ModuleDependencyRefsetMember,
+                json::module_dependency_refset_to_json
+            ),
+            Some(RefsetKind::RefsetDescriptor) => export!(
+                RefsetDescriptorRefsetMember,
+                json::refset_descriptor_refset_to_json
+            ),
+            Some(RefsetKind::DescriptionType) => export!(
+                DescriptionTypeRefsetMember,
+                json::description_type_refset_to_json
+            ),
+            Some(RefsetKind::MrcmModuleScope) => export!(
+                MrcmModuleScopeRefsetMember,
+                json::mrcm_module_scope_refset_to_json
+            ),
+            Some(RefsetKind::MrcmDomain) => {
+                export!(MrcmDomainRefsetMember, json::mrcm_domain_refset_to_json)
+            }
+            Some(RefsetKind::MrcmAttributeDomain) => {
+                export!(
+                    MrcmAttributeDomainRefsetMember,
+                    json::mrcm_attribute_domain_refset_to_json
+                )
+            }
+            Some(RefsetKind::MrcmAttributeRange) => export!(
+                MrcmAttributeRangeRefsetMember,
+                json::mrcm_attribute_range_refset_to_json
+            ),
+            Some(RefsetKind::OrderedComponent) => export!(
+                OrderedComponentRefsetMember,
+                json::ordered_component_refset_to_json
+            ),
+            Some(RefsetKind::OrderedAssociation) => export!(
+                OrderedAssociationRefsetMember,
+                json::ordered_association_refset_to_json
+            ),
+            Some(RefsetKind::ComponentAnnotation) => {
+                export!(
+                    ComponentAnnotationRefsetMember,
+                    json::component_annotation_refset_to_json
+                )
+            }
+            Some(RefsetKind::MemberAnnotation) => {
+                export!(
+                    MemberAnnotationRefsetMember,
+                    json::member_annotation_refset_to_json
+                )
+            }
+            None => Err(format!(
+                "content type `{}` (summary `{}`) is not yet exportable",
+                f.content_type, f.summary
+            )),
+        },
     }
 }
 

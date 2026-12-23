@@ -34,6 +34,32 @@ impl FileType {
     }
 }
 
+/// Which reference set member type a release file holds, decided from its name
+/// ([`ReleaseFileName::refset_kind`], spec/08). One variant per type in
+/// [`crate::refset`]. Exhaustive on purpose (spec/rust-api-stability.md): a
+/// new kind must fail the build of every loader until it is handled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RefsetKind {
+    Simple,
+    Language,
+    Association,
+    AttributeValue,
+    SimpleMap,
+    ExtendedMap,
+    OwlExpression,
+    ModuleDependency,
+    RefsetDescriptor,
+    DescriptionType,
+    MrcmDomain,
+    MrcmAttributeDomain,
+    MrcmAttributeRange,
+    MrcmModuleScope,
+    OrderedComponent,
+    OrderedAssociation,
+    ComponentAnnotation,
+    MemberAnnotation,
+}
+
 /// Errors from parsing a release file name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -143,6 +169,61 @@ impl ReleaseFileName {
             language_code,
             country_namespace: country_namespace.to_string(),
             version_date,
+        })
+    }
+
+    /// The reference set member type this file holds, or `None` when the name
+    /// matches no type this workspace reads (spec/08, "Recognizing a refset
+    /// file by name"). Editions append a tag to the summary, so most types
+    /// match by prefix.
+    ///
+    /// ```
+    /// use snomed_rf2::filename::{RefsetKind, ReleaseFileName};
+    ///
+    /// let name = "der2_cRefset_LanguageUKPCSnapshot-en_1000230_20251211.txt";
+    /// let file = ReleaseFileName::parse(name).unwrap();
+    /// assert_eq!(file.refset_kind(), Some(RefsetKind::Language));
+    /// ```
+    pub fn refset_kind(&self) -> Option<RefsetKind> {
+        let summary = self.summary.as_str();
+        let by_prefix: &[(&str, RefsetKind)] = match self.content_type.as_str() {
+            "Refset" => return Some(RefsetKind::Simple),
+            "iisssccRefset" => return Some(RefsetKind::ExtendedMap),
+            "cRefset" => &[
+                ("Language", RefsetKind::Language),
+                ("MRCMModuleScope", RefsetKind::MrcmModuleScope),
+            ],
+            "sRefset" => &[
+                ("SimpleMap", RefsetKind::SimpleMap),
+                ("OWLExpression", RefsetKind::OwlExpression),
+            ],
+            "ssRefset" => &[("ModuleDependency", RefsetKind::ModuleDependency)],
+            "cciRefset" => &[("RefsetDescriptor", RefsetKind::RefsetDescriptor)],
+            "ciRefset" => &[
+                ("DescriptionType", RefsetKind::DescriptionType),
+                ("OrderedAssociation", RefsetKind::OrderedAssociation),
+            ],
+            "sssssssRefset" => &[("MRCMDomain", RefsetKind::MrcmDomain)],
+            "cissccRefset" => &[("MRCMAttributeDomain", RefsetKind::MrcmAttributeDomain)],
+            "ssccRefset" => &[("MRCMAttributeRange", RefsetKind::MrcmAttributeRange)],
+            "iRefset" => &[("OrderedComponent", RefsetKind::OrderedComponent)],
+            "scsRefset" => &[(
+                "ComponentAnnotationStringValue",
+                RefsetKind::ComponentAnnotation,
+            )],
+            "sscsRefset" => &[("MemberAnnotationStringValue", RefsetKind::MemberAnnotation)],
+            _ => return None,
+        };
+        let prefixed = by_prefix
+            .iter()
+            .find(|(prefix, _)| summary.starts_with(prefix))
+            .map(|&(_, kind)| kind);
+        // Releases name these two variously ("HistoricalAssociation"), so
+        // they match anywhere in the summary.
+        prefixed.or(match self.content_type.as_str() {
+            "cRefset" if summary.contains("Association") => Some(RefsetKind::Association),
+            "cRefset" if summary.contains("AttributeValue") => Some(RefsetKind::AttributeValue),
+            _ => None,
         })
     }
 
@@ -268,6 +349,75 @@ mod tests {
             ReleaseFileName::parse("sct2_Concept_Full_INT_20230229.txt"),
             Err(FileNameError::VersionDate("20230229".to_string()))
         );
+    }
+
+    #[test]
+    fn recognizes_every_refset_kind_with_and_without_an_edition_tag() {
+        for (pattern, summary, kind) in [
+            ("Refset", "Simple", RefsetKind::Simple),
+            ("cRefset", "Language", RefsetKind::Language),
+            ("cRefset", "Association", RefsetKind::Association),
+            ("cRefset", "AttributeValue", RefsetKind::AttributeValue),
+            ("sRefset", "SimpleMap", RefsetKind::SimpleMap),
+            ("iisssccRefset", "ExtendedMap", RefsetKind::ExtendedMap),
+            ("sRefset", "OWLExpression", RefsetKind::OwlExpression),
+            ("ssRefset", "ModuleDependency", RefsetKind::ModuleDependency),
+            (
+                "cciRefset",
+                "RefsetDescriptor",
+                RefsetKind::RefsetDescriptor,
+            ),
+            ("ciRefset", "DescriptionType", RefsetKind::DescriptionType),
+            ("sssssssRefset", "MRCMDomain", RefsetKind::MrcmDomain),
+            (
+                "cissccRefset",
+                "MRCMAttributeDomain",
+                RefsetKind::MrcmAttributeDomain,
+            ),
+            (
+                "ssccRefset",
+                "MRCMAttributeRange",
+                RefsetKind::MrcmAttributeRange,
+            ),
+            ("cRefset", "MRCMModuleScope", RefsetKind::MrcmModuleScope),
+            ("iRefset", "OrderedComponent", RefsetKind::OrderedComponent),
+            (
+                "ciRefset",
+                "OrderedAssociation",
+                RefsetKind::OrderedAssociation,
+            ),
+            (
+                "scsRefset",
+                "ComponentAnnotationStringValue",
+                RefsetKind::ComponentAnnotation,
+            ),
+            (
+                "sscsRefset",
+                "MemberAnnotationStringValue",
+                RefsetKind::MemberAnnotation,
+            ),
+        ] {
+            for tag in ["", "UKPC", "UKCL"] {
+                let name = format!("der2_{pattern}_{summary}{tag}Snapshot_1000230_20251211.txt");
+                let file = ReleaseFileName::parse(&name).unwrap();
+                assert_eq!(file.refset_kind(), Some(kind), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn leaves_unknown_refset_names_unrecognized() {
+        for name in [
+            "sct2_Concept_Snapshot_INT_20190731.txt",
+            "der2_cRefset_OrderedComponentSnapshot_INT_20190731.txt",
+            "der2_cRefset_UKLanguageSnapshot_INT_20190731.txt",
+            "der2_sRefset_OWLOntologySnapshot_INT_20190731.txt",
+            "der2_sRefset_AssociationSnapshot_INT_20190731.txt",
+            "der2_iisssciRefset_ExtendedMapSnapshot_INT_20190731.txt",
+        ] {
+            let file = ReleaseFileName::parse(name).unwrap();
+            assert_eq!(file.refset_kind(), None, "{name}");
+        }
     }
 
     #[test]

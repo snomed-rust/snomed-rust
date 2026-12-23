@@ -26,7 +26,10 @@ row is an immutable *version* stamped with an `effectiveTime`.
 - Encoding: UTF-8, no BOM required (parsers SHOULD tolerate a leading BOM).
 - Field separator: single tab (U+0009). Fields never contain tabs.
 - Row terminator: CRLF or LF (parsers MUST accept both).
-- First row is a header naming each column exactly (camelCase).
+- First row is a header naming each column exactly (camelCase). Where
+  published editions are known to use another header for the same columns,
+  the file's own spec lists it, and parsers MUST accept it and map columns by
+  name. Any other header is an error.
 - Empty trailing lines are permitted and ignored.
 - Row diagnostics count physical lines from one, including the header,
   blank lines, and lines containing invalid UTF-8. A caller that continues

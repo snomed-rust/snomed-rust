@@ -10,7 +10,7 @@ use snomed_core::sctid::ComponentType;
 use crate::error::FieldError;
 use crate::record::{
     check_field_count, parse_active, parse_component_sctid, parse_concrete_value,
-    parse_effective_time, parse_nonempty, parse_sctid, parse_u32, Rf2Record,
+    parse_effective_time, parse_nonempty, parse_sctid, parse_u32, HeaderVariant, Rf2Record,
 };
 
 impl Rf2Record for AlternateIdentifier {
@@ -22,6 +22,19 @@ impl Rf2Record for AlternateIdentifier {
         "identifierSchemeId",
         "referencedComponentId",
     ];
+
+    // The order older releases use (spec/07-identifier-file.md).
+    const HEADER_VARIANTS: &'static [HeaderVariant] = &[HeaderVariant {
+        header: &[
+            "identifierSchemeId",
+            "alternateIdentifier",
+            "effectiveTime",
+            "active",
+            "moduleId",
+            "referencedComponentId",
+        ],
+        order: &[1, 2, 3, 4, 0, 5],
+    }];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
         check_field_count(f, Self::HEADER.len())?;

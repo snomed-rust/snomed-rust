@@ -102,8 +102,23 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       (spec/13 rule 2), with a `classify_shared_value` benchmark.
 - [x] Normal-form group inheritance walks the hierarchy without recursion
       (spec/14 rule 3).
-- [ ] Release 0.64.1, then work through
-      [the 2026-12-22 audit](docs/audits/2026-12-22.md).
+- [ ] Release 0.64.1
+
+### Audit findings (from 2026-12-23)
+
+From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
+
+- [x] A1-A3: edition-tagged file names, the older Identifier column order and
+      the US annotation header load (spec/01, spec/07-identifier-file, spec/08)
+- [x] A12-A14: `ci-local --changed` fails when its classifier does; gates pick
+      their toolchain with `bin/with-toolchain`; `bin/test-ci-local` needs no
+      signing key and runs in CI
+- [x] Restore `docs/changelog-archive.md` (0.11.1-0.35.0), emptied by
+      `043e3c0`; `bin/check-docs` rejects empty documents
+- [ ] A4 with the A17 oracle
+- [ ] A6, A5, A10, A9
+- [ ] A7, A8: spec decisions, then code
+- [ ] A15, A16, A11, A18, A19
 
 ### Release 0.64.0 (2026-12-22)
 

@@ -14,7 +14,8 @@ const MAX_LINE_BYTES_PLUS_ONE: u64 = 16 * 1024 * 1024 + 1;
 
 /// Streams `T` records from an RF2 file.
 ///
-/// - Validates the header row against `T::HEADER` on construction.
+/// - Validates the header row against `T::HEADER`, then
+///   `T::HEADER_VARIANTS`, on construction.
 /// - Accepts LF or CRLF line endings and a leading UTF-8 BOM.
 /// - Skips empty lines.
 /// - Reports invalid UTF-8 as an I/O error of kind `InvalidData` with the
@@ -28,6 +29,8 @@ pub struct Rf2Reader<R: BufRead, T: Rf2Record> {
     line_no: u64,
     /// Set after an over-long line, whose remainder is never read.
     stopped: bool,
+    /// Where each `T::HEADER` column sits in this file, if not in place.
+    order: Option<&'static [usize]>,
     _marker: PhantomData<T>,
 }
 
@@ -39,16 +42,20 @@ impl<R: BufRead, T: Rf2Record> Rf2Reader<R, T> {
             buffer: Vec::new(),
             line_no: 0,
             stopped: false,
+            order: None,
             _marker: PhantomData,
         };
         let (_, header) = rows.read_line()?.ok_or(Rf2Error::MissingHeader)?;
         let header = header.strip_prefix('\u{feff}').unwrap_or(header);
         let found: Vec<&str> = header.split('\t').collect();
         if found != T::HEADER {
-            return Err(Rf2Error::Header {
-                expected: T::HEADER.join("\t"),
-                found: found.join("\t"),
-            });
+            let Some(variant) = T::HEADER_VARIANTS.iter().find(|v| found == v.header) else {
+                return Err(Rf2Error::Header {
+                    expected: T::HEADER.join("\t"),
+                    found: found.join("\t"),
+                });
+            };
+            rows.order = Some(variant.order);
         }
         Ok(rows)
     }
@@ -99,6 +106,7 @@ impl<R: BufRead, T: Rf2Record> Iterator for Rf2Reader<R, T> {
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
+            let order = self.order;
             let (line_no, line) = match self.read_line().transpose()? {
                 Ok(row) => row,
                 Err(error) => return Some(Err(error)),
@@ -106,13 +114,19 @@ impl<R: BufRead, T: Rf2Record> Iterator for Rf2Reader<R, T> {
             if line.is_empty() {
                 continue;
             }
-            let fields: Vec<&str> = line.split('\t').collect();
+            let mut fields: Vec<&str> = line.split('\t').collect();
             if fields.len() != T::HEADER.len() {
                 return Some(Err(Rf2Error::ColumnCount {
                     line: line_no,
                     expected: T::HEADER.len(),
                     found: fields.len(),
                 }));
+            }
+            if let Some(order) = order {
+                fields = order
+                    .iter()
+                    .filter_map(|&column| fields.get(column).copied())
+                    .collect();
             }
             return Some(match T::parse_fields(&fields) {
                 Ok(record) => Ok(record),
@@ -135,6 +149,7 @@ pub fn read_all<R: BufRead, T: Rf2Record>(reader: R) -> Result<Vec<T>, Rf2Error>
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::refset::{ComponentAnnotationRefsetMember, MemberAnnotationRefsetMember};
     use snomed_core::components::{AlternateIdentifier, Concept, RelationshipConcreteValue};
     use snomed_core::concrete_value::ConcreteValue;
     use snomed_core::sctid::{ComponentType, SctId};
@@ -243,6 +258,56 @@ mod tests {
         let data = "id\teffectiveTime\tactive\tmoduleId\twrongColumn\n";
         let err = read_all::<_, Concept>(data.as_bytes()).unwrap_err();
         assert!(matches!(err, Rf2Error::Header { .. }), "{err}");
+    }
+
+    #[test]
+    fn maps_an_older_identifier_header_by_column_name() {
+        // spec/07-identifier-file.md rule 1.
+        let row = "900000000000294009\tabc-1\t20130731\t1\t900000000000207008\t138875005";
+        let data = format!(
+            "identifierSchemeId\talternateIdentifier\teffectiveTime\tactive\tmoduleId\t\
+             referencedComponentId\r\n{row}\r\n{row}\textra\r\n"
+        );
+        let mut rows = Rf2Reader::<_, AlternateIdentifier>::new(data.as_bytes()).unwrap();
+        let first = rows.next().unwrap().unwrap();
+        assert_eq!(first.alternate_identifier, "abc-1");
+        assert_eq!(first.effective_time.as_u32(), 20130731);
+        assert!(first.active);
+        assert_eq!(first.module_id.as_u64(), 900000000000207008);
+        assert_eq!(first.identifier_scheme_id.as_u64(), 900000000000294009);
+        assert_eq!(first.referenced_component_id.as_u64(), 138875005);
+        // The column count is still that of the file.
+        assert!(matches!(
+            rows.next(),
+            Some(Err(Rf2Error::ColumnCount {
+                line: 3,
+                found: 7,
+                ..
+            }))
+        ));
+    }
+
+    #[test]
+    fn every_header_variant_is_a_reordering_of_the_header() {
+        fn check<T: Rf2Record>(variants: usize) {
+            assert_eq!(T::HEADER_VARIANTS.len(), variants);
+            for variant in T::HEADER_VARIANTS {
+                let mut order = variant.order.to_vec();
+                order.sort_unstable();
+                assert!(order.into_iter().eq(0..T::HEADER.len()));
+                for (name, &column) in T::HEADER.iter().zip(variant.order) {
+                    let found = variant.header[column];
+                    let renamed = (*name, found) == ("languageDialectCode", "languageCode");
+                    assert!(*name == found || renamed, "{name} is read from {found}");
+                }
+                let header = variant.header.join("\t");
+                assert!(Rf2Reader::<_, T>::new(header.as_bytes()).is_ok());
+            }
+        }
+        check::<Concept>(0);
+        check::<AlternateIdentifier>(1);
+        check::<ComponentAnnotationRefsetMember>(1);
+        check::<MemberAnnotationRefsetMember>(1);
     }
 
     #[test]

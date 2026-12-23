@@ -7,7 +7,7 @@ use snomed_core::time::EffectiveTime;
 use crate::error::FieldError;
 use crate::record::{
     check_field_count, parse_active, parse_effective_time, parse_member_id, parse_nonempty,
-    parse_sctid, parse_u32, Rf2Record,
+    parse_sctid, parse_u32, HeaderVariant, Rf2Record,
 };
 
 /// The six columns every refset member starts with.
@@ -518,6 +518,12 @@ pub struct ComponentAnnotationRefsetMember {
 impl Rf2Record for ComponentAnnotationRefsetMember {
     const HEADER: &'static [&'static str] = common_then!("languageDialectCode", "typeId", "value");
 
+    // As a public copy of the 2024-03-01 US Edition names it (spec/08).
+    const HEADER_VARIANTS: &'static [HeaderVariant] = &[HeaderVariant {
+        header: common_then!("languageCode", "typeId", "value"),
+        order: &[0, 1, 2, 3, 4, 5, 6, 7, 8],
+    }];
+
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
         check_field_count(f, Self::HEADER.len())?;
         Ok(ComponentAnnotationRefsetMember {
@@ -551,6 +557,12 @@ impl Rf2Record for MemberAnnotationRefsetMember {
         "typeId",
         "value"
     );
+
+    // As a public copy of the 2024-03-01 US Edition names it (spec/08).
+    const HEADER_VARIANTS: &'static [HeaderVariant] = &[HeaderVariant {
+        header: common_then!("referencedMemberId", "languageCode", "typeId", "value"),
+        order: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    }];
 
     fn parse_fields(f: &[&str]) -> Result<Self, FieldError> {
         check_field_count(f, Self::HEADER.len())?;

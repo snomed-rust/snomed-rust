@@ -14,6 +14,21 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Added
+
+- `ReleaseFileName::refset_kind` and `RefsetKind` name the reference set type
+  a file holds (spec/08). `Rf2Record::HEADER_VARIANTS` lists other headers a
+  record type accepts.
+
+### Fixed
+
+- **Loading and export:** reference set files whose summary carries an edition
+  tag, such as `LanguageUKPC`, are recognized. They were skipped, so whole
+  reference sets went missing.
+- **Loading and export:** the Identifier column order of older releases, and
+  `languageCode` for `languageDialectCode` in annotation files, are accepted.
+  Either one aborted the load.
+
 ## [0.64.1] — 2026-12-23
 
 ### Security

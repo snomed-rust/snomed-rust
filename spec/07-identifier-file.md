@@ -25,9 +25,15 @@ Official sources:
 The logical identity is the pair `(identifierSchemeId,
 alternateIdentifier)`. The code alone is not globally unique across schemes.
 
+Older releases (International Edition copies from 2013 to 2016, and the UK
+Primary Care package of 2025-12-11) carry the same columns in this order:
+`identifierSchemeId`, `alternateIdentifier`, `effectiveTime`, `active`,
+`moduleId`, `referencedComponentId`.
+
 ## Rules
 
-1. Parsing MUST require the exact six-column header above, a non-empty
+1. Parsing MUST accept both six-column headers above and no other, mapping
+   each value by its column name, and MUST require a non-empty
    `alternateIdentifier`, a valid `effectiveTime`, `active` equal to `0` or
    `1`, and valid SCTIDs in all three SCTID columns.
 2. Snapshot construction MUST retain exactly the latest row for each
