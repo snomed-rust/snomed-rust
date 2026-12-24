@@ -11,13 +11,17 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.66.0**, released 2026-12-24 |
+| Version | **0.66.1**, released 2026-12-24 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.66.1 accepts ECL attribute names in parentheses, as in
+`<< 404684003 : (363698007 OR 116676008) = *`, and classifies long part-of
+chains much faster.
 
 0.66.0 gives each `snomed fake` run a random seed, which it prints; the same
 options with `--seed` and that number write the same release again.
@@ -107,6 +111,7 @@ project is young and says so.
 | 2026-12-24 | 0.65.1 — maintenance release: checked indexing, and tests for results nothing had checked |
 | 2026-12-24 | 0.65.2 — classification no longer slows down when most concepts share one attribute type |
 | 2026-12-24 | 0.66.0 — `snomed fake` picks and prints a random seed; faster classification |
+| 2026-12-24 | 0.66.1 — ECL attribute names in parentheses; faster classification of long part-of chains |
 
 ## Following updates
 
@@ -192,7 +197,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.66.0, first published in August 2026, one
+- **Maturity.** Version 0.66.1, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.
