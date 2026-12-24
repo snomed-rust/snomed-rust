@@ -14,6 +14,23 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Fixed
+
+- ECL accepts an attribute name in parentheses at the start of a constraint:
+  `<< 404684003 : (363698007 OR 116676008) = *`. It was a parse error, unless a
+  cardinality or `R` came first.
+
+### Changed
+
+- Classification is much faster for long chains of a transitive attribute, such
+  as part-of (spec/13 rule 4), and normal forms are faster for concepts with
+  many supertypes or attributes. The results are the same.
+
+### Added
+
+- A test that compares ECL answers with an independent, slow evaluator on random
+  releases and queries (`snomed-ecl/tests/oracle`).
+
 ## [0.66.0] — 2026-12-24
 
 ### Changed

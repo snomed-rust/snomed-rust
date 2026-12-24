@@ -23,6 +23,11 @@ the same level as `AND`/`OR`/`MINUS`.
   relationships whose `typeId` is *any* concept in that evaluated set.
   Evaluation computes that set once per constraint and checks `type_id`
   membership in it, with no special case for a single id.
+- An attribute name may be a parenthesized expression: `focus : (a OR b) = x`.
+  A `(` where a constraint can start is ambiguous, because a refinement may
+  also be in parentheses. The parser MUST decide by what follows the matching
+  `)`: a comparison operator or a filter means an attribute name, and anything
+  else a refinement.
 - `=` : the concept MUST satisfy `attributeId`'s cardinality (see below) by
   active **inferred** relationships (spec/07's hierarchy-view convention,
   extended here) whose `typeId` is in `attributeId`'s evaluated set and
