@@ -97,10 +97,10 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 ### Classification worst case (found by CI fuzzing, 2026-12-23)
 
 - [x] `fake_generate` timed out on 184 concepts, all defined through one
-      attribute type; v0.65.0 is as slow. The target now generates at most 99;
-      the input is a seed, and `BENCHMARKS.md` states the cubic cost
-- [ ] Look for a cheaper join in rule CR3 (`snomed-classify/src/complete.rs`)
-      for that shape
+      attribute type; the input is a seed
+- [x] Completion no longer repeats links (spec/13 rule 3), so that shape costs
+      about as much as its answer is large; `classify_one_attribute` benchmark;
+      the fuzz target is back to at most 199 concepts
 
 ### Audit findings (from 2026-12-23)
 

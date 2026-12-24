@@ -99,7 +99,8 @@ pub(crate) struct CompletionState {
 }
 
 enum Event {
-    Subsumer(ConceptId, ConceptId),
+    /// `S(X)` gained `A`, and whether CR3 was the rule that added it.
+    Subsumer(ConceptId, ConceptId, bool),
     RolePair(RoleId, ConceptId, ConceptId),
 }
 
@@ -115,7 +116,7 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
 
     for &c in &tbox.all_concepts {
         state.subsumers.entry(c).or_default().insert(c);
-        queue.push_back(Event::Subsumer(c, c));
+        queue.push_back(Event::Subsumer(c, c, false));
     }
 
     // Every branch below follows the same two-phase shape: scan the
@@ -136,10 +137,10 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
     // shape) complexity promises. Don't reintroduce `.cloned()` here.
     while let Some(event) = queue.pop_front() {
         match event {
-            Event::Subsumer(x, a) => {
+            Event::Subsumer(x, a, by_cr3) => {
                 // CR1
                 for &b in indices.nf1_by_only.get(&a).into_iter().flatten() {
-                    add_subsumer(&mut state, &mut queue, x, b);
+                    add_subsumer(&mut state, &mut queue, x, b, false);
                 }
                 if let (Some(partners), Some(sx)) =
                     (indices.nf1_by_pair.get(&a), state.subsumers.get(&x))
@@ -159,12 +160,18 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
                         .map(|&(_, b)| b)
                         .collect();
                     for b in newly_entailed {
-                        add_subsumer(&mut state, &mut queue, x, b);
+                        add_subsumer(&mut state, &mut queue, x, b, false);
                     }
                 }
-                // CR2
+                // CR2, unless `x` has a witness (spec/13 rule 3): CR3 adds `a`,
+                // the name of `∃r.b`, because some `(x,y) ∈ R(r)` has
+                // `b ∈ S(y)`, and that `y` already satisfies `a ⊑ ∃r.b`.
                 if let Some(list) = indices.nf2_by_source.get(&a) {
-                    for &(r, b) in list {
+                    let names_it = |rule| {
+                        let names = indices.nf3_by_role_filler.get(rule);
+                        names.is_some_and(|names| names.contains(&a))
+                    };
+                    for &(r, b) in list.iter().filter(|rule| !(by_cr3 && names_it(rule))) {
                         add_role_pair(&mut state, &mut queue, &mut role_pairs_seen, r, x, b);
                     }
                 }
@@ -179,7 +186,7 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
                         .flat_map(|(w, cs)| cs.iter().map(move |&c| (w, c)))
                         .collect();
                     for (w, c) in newly_entailed {
-                        add_subsumer(&mut state, &mut queue, w, c);
+                        add_subsumer(&mut state, &mut queue, w, c, true);
                     }
                 }
             }
@@ -194,7 +201,7 @@ pub(crate) fn saturate(tbox: &NormalizedTBox) -> CompletionState {
                     .copied()
                     .collect();
                 for c in newly_entailed {
-                    add_subsumer(&mut state, &mut queue, x, c);
+                    add_subsumer(&mut state, &mut queue, x, c, true);
                 }
                 // CR5: role hierarchy.
                 if let Some(supers) = indices.role_hierarchy.get(&r) {
@@ -246,9 +253,10 @@ fn add_subsumer(
     queue: &mut VecDeque<Event>,
     x: ConceptId,
     a: ConceptId,
+    by_cr3: bool,
 ) {
     if state.subsumers.entry(x).or_default().insert(a) {
-        queue.push_back(Event::Subsumer(x, a));
+        queue.push_back(Event::Subsumer(x, a, by_cr3));
     }
 }
 
@@ -264,5 +272,47 @@ fn add_role_pair(
         state.successors.entry(x).or_default().push((r, y));
         state.predecessors.entry(y).or_default().push((r, x));
         queue.push_back(Event::RolePair(r, x, y));
+    }
+}
+
+#[cfg_attr(coverage_nightly, coverage(off))]
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use snomed_core::sctid::{ComponentType, SctId};
+    use snomed_owl::{Axiom, ClassExpression};
+
+    /// Each concept is defined by a value that is the concept before it, so
+    /// each is also every earlier one. The links stay one per definition and
+    /// one per name; repeating them for every subsumer made classification
+    /// cubic for concepts defined through one attribute (spec/13 rule 3).
+    #[test]
+    fn inherited_definitions_add_no_links() {
+        const CONCEPTS: usize = 40;
+        let id = |item| SctId::compose(item, ComponentType::Concept, None).unwrap();
+        let root = ClassExpression::Concept(id(1000));
+        let mut axioms = Vec::new();
+        let mut value = root.clone();
+        for item in (1001..).take(CONCEPTS) {
+            let concept = ClassExpression::Concept(id(item));
+            let restriction = ClassExpression::ObjectSomeValuesFrom {
+                attribute: id(2000),
+                filler: Box::new(value),
+            };
+            axioms.push(Axiom::EquivalentClasses(vec![
+                concept.clone(),
+                ClassExpression::ObjectIntersectionOf(vec![root.clone(), restriction]),
+            ]));
+            value = concept;
+        }
+
+        let state = saturate(&crate::normalize::normalize(&axioms));
+
+        let last = ConceptId::Named(id(1040));
+        for item in (1000..).take(CONCEPTS) {
+            assert!(state.subsumers[&last].contains(&ConceptId::Named(id(item))));
+        }
+        let links = state.successors.values().flatten().count();
+        assert!(links <= 2 * CONCEPTS, "{links} links");
     }
 }

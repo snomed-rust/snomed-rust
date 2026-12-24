@@ -128,6 +128,16 @@ attribute value each become a subsumee of all `N` copies: 4,000 concepts took
 `classify_shared_value` measures it separately. A new kind of nested expression
 needs the same lookup.
 
+## Never add a link that repeats a fact
+
+The number of links in `R(r)` decides what CR3 costs, because each link is
+checked against every subsumer of its target. spec/13 rule 3 keeps them few:
+CR2 skips a name that CR3 has just derived, and `normalize.rs` states
+`A ⊑ ∃r.B` through the name of `∃r.B` when there is one. Both halves are
+needed; `inherited_definitions_add_no_links` counts links and fails without
+either. The rule depends on each NF3 rule having a fresh name of its own on the
+right, so a new source of NF3 rules must keep that true.
+
 ## Benchmark with a random tree, never a straight-line chain
 
 `examples/benchmark_synthetic_ontology.rs` generates a random-tree

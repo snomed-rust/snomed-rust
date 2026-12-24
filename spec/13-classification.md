@@ -94,7 +94,7 @@ named-or-fresh concepts `X` is subsumed by, seeded with `S(X) ∋ X`) and
 - **CR1**: if `{A1,...,An} ⊆ S(X)` and `A1⊓...⊓An ⊑ B` is an NF1 rule,
   add `B` to `S(X)`.
 - **CR2**: if `A ∈ S(X)` and `A ⊑ ∃r.B` is an NF2 rule, add `(X,B)` to
-  `R(r)`.
+  `R(r)`, unless rule 3 below says `X` needs no such link.
 - **CR3**: if `(X,Y) ∈ R(r)` and `B ∈ S(Y)` and `∃r.B ⊑ C` is an NF3
   rule, add `C` to `S(X)`.
 - **CR4**: if `(X,Y) ∈ R(r)` and `(Y,Z) ∈ R(s)` and `r∘s ⊑ t` is a role
@@ -136,6 +136,20 @@ like every other spec file's rules list.
    subsumed by all `N` equivalent copies, so `S(X)` holds `N²` facts.
    Sharing changes no entailment, because both names have the same
    definition.
+3. Completion MUST NOT add a link that only repeats a fact. When CR3 adds
+   `F`, the fresh name of `∃r.B`, to `S(X)`, some `(X,Y) ∈ R(r)` already
+   has `B ∈ S(Y)`, so CR2 does not also add `(X,B)` for `F ⊑ ∃r.B`. For
+   this to cover stated existentials too, normalization states `A ⊑ ∃r.B` as
+   `A ⊑ F` whenever `∃r.B` has a fresh name `F`. Without this, `N`
+   concepts defined through one attribute type gain `N²` links, each checked
+   against up to `N` subsumers.
+
+   No entailment is lost. Read the finished sets as an interpretation: its
+   elements are the concepts, `X` is an instance of every `A ∈ S(X)`, and
+   `r` relates the pairs in `R(r)`. Every normalized axiom holds in it: the
+   other rules ran to a fixpoint, and `F ⊑ ∃r.B` holds at `X` through `Y`.
+   `X` is an instance of itself, so `X ⊑ A` being entailed puts `A` in
+   `S(X)`.
 
 ## Scope
 

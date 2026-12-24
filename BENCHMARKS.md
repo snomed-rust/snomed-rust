@@ -237,12 +237,23 @@ three points: they establish that the growth is superlinear, not the exact
 curve. Normal form generation costs about the same as classification because
 it runs classification first and then a second pass over the result.
 
-The worst shape costs far more. When every concept is defined through one
-attribute type, most concepts subsume each other and the time grows with the
-cube of their number: 200, 400, and 800 such concepts took 0.22 s, 1.7 s, and
-13.5 s (0.65.1, 23 December 2026, one run on a loaded machine). The same
-800 concepts with twelve attribute types and 30% defined took 6 ms. Limit the
-input size, or the time allowed, before classifying axioms you do not trust.
+The shape matters as much as the size. When every concept is defined through
+one attribute type, most concepts subsume each other, so the answer itself
+grows with the square of their number. Up to 0.65.1 the time grew with the
+cube; completion no longer repeats links it does not need (spec/13 rule 3).
+`snomed-fake` axioms, one run each on a loaded machine, 24 December 2026:
+
+| Concepts | Subsumptions | `classify` 0.65.1 | after |
+|---|---:|---:|---:|
+| 200 | 21,938 | 0.24 s | 0.02 s |
+| 400 | 86,818 | 1.8 s | 0.11 s |
+| 800 | 344,464 | 14 s | 0.5 s |
+
+The same 800 concepts with twelve attribute types and 30% defined take 6 ms.
+The `classify_one_attribute` benchmark covers a similar shape. Very deep input
+still costs more than its answer: a chain of 3,200 concepts, each stating a
+value from a second chain as long, took 16 s. Limit the input size, or the time
+allowed, before classifying axioms you do not trust.
 
 The table predates 0.64.1, which names each distinct nested expression once
 (spec/13 rule 2). On 23 December 2026 the same axiom sets ran through both

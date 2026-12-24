@@ -395,6 +395,32 @@ pub fn synthetic_axioms(concept_count: u64) -> Vec<Axiom> {
     axioms
 }
 
+/// `concept_count` concepts, each fully defined by one role-grouped value of
+/// one attribute, with an earlier concept as the value. Most turn out to
+/// subsume many others, so the answer itself is large.
+pub fn one_attribute_axioms(concept_count: u64) -> Vec<Axiom> {
+    let mut rng = Rng::new(0xc1a5_51f1_c1a5_51f1);
+    let attribute = SctId::compose(199_999, ComponentType::Concept, None).expect("valid item");
+    let mut ids = vec![constants::ROOT_CONCEPT];
+    let mut axioms = Vec::with_capacity(concept_count as usize);
+    for i in 1..=concept_count {
+        let id = SctId::compose(200_000 + i, ComponentType::Concept, None).expect("valid item");
+        let parent = ids[rng.below(i) as usize];
+        let value = ids[rng.below(i) as usize];
+        axioms.push(
+            snomed_owl::parse(&format!(
+                "EquivalentClasses(:{id} ObjectIntersectionOf(:{parent} \
+                 ObjectSomeValuesFrom(:{role_group} \
+                 ObjectSomeValuesFrom(:{attribute} :{value}))))",
+                role_group = constants::ROLE_GROUP,
+            ))
+            .expect("generated axiom parses"),
+        );
+        ids.push(id);
+    }
+    axioms
+}
+
 /// `concept_count` sibling concepts that all state the same role-grouped
 /// attribute value, as concepts sharing a finding site do.
 pub fn shared_value_axioms(concept_count: u64) -> Vec<Axiom> {
