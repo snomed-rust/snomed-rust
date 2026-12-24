@@ -5,7 +5,7 @@ description: Help someone use snomed-rust, a Rust workspace (zero-dependency lib
 
 # snomed-rust-skill - using the snomed crates and snomed-cli
 
-A local-first Rust workspace (version 0.65.x, MSRV 1.98, no external dependencies in the libraries, only clap in the CLI, no `unsafe`).
+A local-first Rust workspace (version 0.66.x, MSRV 1.98, no external dependencies in the libraries, only clap in the CLI, no `unsafe`).
 It ships **no SNOMED CT content**: RF2 release files are licensed material you obtain under your
 own affiliate license (national release centre, e.g. NLM in the US). Never commit release files.
 SNOMED(R) and SNOMED CT(R) are registered trademarks of IHTSDO / SNOMED International; this is an

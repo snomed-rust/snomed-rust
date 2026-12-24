@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.66.0] — 2026-12-24
+
 ### Changed
 
 - `snomed fake` picks a random seed for each run and prints it, so two runs
