@@ -237,6 +237,13 @@ three points: they establish that the growth is superlinear, not the exact
 curve. Normal form generation costs about the same as classification because
 it runs classification first and then a second pass over the result.
 
+The worst shape costs far more. When every concept is defined through one
+attribute type, most concepts subsume each other and the time grows with the
+cube of their number: 200, 400, and 800 such concepts took 0.22 s, 1.7 s, and
+13.5 s (0.65.1, 23 December 2026, one run on a loaded machine). The same
+800 concepts with twelve attribute types and 30% defined took 6 ms. Limit the
+input size, or the time allowed, before classifying axioms you do not trust.
+
 The table predates 0.64.1, which names each distinct nested expression once
 (spec/13 rule 2). On 23 December 2026 the same axiom sets ran through both
 versions on the same loaded machine, one run each, so only the ratios mean
