@@ -16,20 +16,15 @@ jobs:
     name: fmt + clippy + test
     runs-on: ubuntu-latest
     steps:
-      # ubuntu-latest ships ~75 GB of preinstalled toolchains this workflow
-      # never touches (a full .NET SDK, the Android SDK, GHC, CodeQL, Docker
-      # images). Reclaiming that headroom before anything else runs is cheap
-      # insurance against "No space left on device" on a Rust build, which
-      # tends to write a lot of debug-info-laden target/ output.
-      - name: Free preinstalled runner bloat for headroom
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force || true
-          df -h /
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # A runner has 34 GB or more free, and the largest build here, the fuzz
+      # targets, takes about 3 GB. Cleaning up took one to three minutes, so it
+      # happens only if that ever stops being true.
+      - name: Make room only if the disk is nearly full
+        run: bin/free-runner-disk 20
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
@@ -182,16 +177,12 @@ jobs:
     name: MSRV (current stable minus 2)
     runs-on: ubuntu-latest
     steps:
-      # See the `test` job above for what this reclaims and why.
-      - name: Free preinstalled runner bloat for headroom
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force || true
-          df -h /
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Make room only if the disk is nearly full
+        run: bin/free-runner-disk 20
 
       # Per spec/rust-msrv-n-minus-2/index.md: MSRV is the current stable
       # release minus two. Keep this pin and `rust-version` in Cargo.toml in
@@ -237,19 +228,12 @@ jobs:
     name: Fuzz targets (build + smoke run)
     runs-on: ubuntu-latest
     steps:
-      # See the `test` job's step of the same name for what this reclaims
-      # and why. Sanitizer-instrumented builds of every target are the
-      # most disk-hungry job in this workflow, so the headroom matters most
-      # here.
-      - name: Free preinstalled runner bloat for headroom
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force || true
-          df -h /
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Make room only if the disk is nearly full
+        run: bin/free-runner-disk 20
 
       # libfuzzer-sys needs nightly; see spec/rust-fuzz.md for why `fuzz/`
       # is its own package outside the workspace. rustfmt and clippy are
@@ -295,20 +279,7 @@ jobs:
       # (spec/rust-fuzz.md): it proves the targets still run and the seeds
       # are clean. Long campaigns run elsewhere.
       - name: Run each target briefly
-        working-directory: fuzz
-        run: |
-          for target in $(cargo +nightly fuzz list); do
-            echo "::group::$target"
-            # corpus/ is generated and gitignored (spec/rust-fuzz.md), so it
-            # does not exist in a fresh checkout; libFuzzer errors on a
-            # missing corpus directory rather than creating one.
-            mkdir -p "corpus/$target"
-            seeds="seeds/$target"
-            [ -d "$seeds" ] || seeds=""
-            cargo +nightly fuzz run "$target" "corpus/$target" $seeds -- \
-              -max_total_time=20 -rss_limit_mb=4096 -timeout=10
-            echo "::endgroup::"
-          done
+        run: bin/fuzz-smoke 20 4
 
       # Unlike the `test`/`msrv` jobs, fuzz/ has real external dependencies
       # (libfuzzer-sys and its own tree) worth keeping cached — `--workspace`
@@ -324,17 +295,12 @@ jobs:
     name: Benchmarks (compile + smoke run)
     runs-on: ubuntu-latest
     steps:
-      # See the `test` job's step of the same name for what this reclaims
-      # and why.
-      - name: Free preinstalled runner bloat for headroom
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          sudo docker image prune --all --force || true
-          df -h /
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Make room only if the disk is nearly full
+        run: bin/free-runner-disk 20
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10

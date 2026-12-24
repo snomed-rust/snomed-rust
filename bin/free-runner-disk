@@ -1,0 +1,20 @@
+#!/bin/sh
+# Delete toolchains this repository never uses from a GitHub-hosted runner,
+# but only when little space is free: deleting them takes one to three minutes.
+#
+# Usage: bin/free-runner-disk MIN_FREE_GB
+set -eu
+
+[ "$#" -eq 1 ] || { echo "usage: bin/free-runner-disk MIN_FREE_GB" >&2; exit 2; }
+# It deletes system directories, so it runs nowhere else.
+[ "${GITHUB_ACTIONS:-}" = "true" ] || { echo "free-runner-disk: only for GitHub Actions" >&2; exit 2; }
+
+df -h /
+free_gb="$(df -Pk / | awk 'NR == 2 { print int($4 / 1048576) }')"
+if [ "$free_gb" -ge "$1" ]; then
+	echo "$free_gb GB free, at least the $1 GB asked for: nothing deleted."
+	exit 0
+fi
+sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+sudo docker image prune --all --force || true
+df -h /
