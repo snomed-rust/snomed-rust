@@ -33,3 +33,10 @@ macOS and Windows.
    from the release's `SHA256SUMS`, and it MUST fail when a Windows archive has
    no checksum there. Before they are submitted, `.github/workflows/winget.yml`
    MUST validate and install them on Windows, on x86-64 and ARM.
+9. The Homebrew formula MUST be written by `packaging/homebrew/write-formula`
+   from the release's archives, and it MUST fail when an archive does not match
+   `SHA256SUMS`. It MUST have a bottle for each macOS and Linux target, holding
+   that target's published binary: without a bottle, Homebrew treats the formula
+   as a build from source and refuses it on a Mac whose Command Line Tools are
+   out of date. The bottles are assets of the release `snomed-<version>` in the
+   tap repository, and MUST be there before the formula that names them.

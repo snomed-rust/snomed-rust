@@ -1,8 +1,9 @@
 //! Repository rules the compiler cannot see: actions pinned by commit hash
 //! (`spec/dependabot/index.md` rule 3), a license in every published crate
 //! (`spec/licenses/index.md` rule 5), seeds for every fuzz target
-//! (`spec/rust-fuzz.md` rule 1), and winget manifests that match the release
-//! archives (`spec/release-binaries/index.md` rule 8).
+//! (`spec/rust-fuzz.md` rule 1), and winget manifests and a Homebrew formula
+//! that match the release archives (`spec/release-binaries/index.md` rules 8
+//! and 9).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -133,4 +134,91 @@ fn winget_manifests_name_the_release_archives() {
     }
     assert_eq!(entries(&manifests).len(), 3);
     fs::remove_dir_all(&out).unwrap();
+}
+
+/// The standard output of a command that must succeed.
+#[cfg(unix)]
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
+fn run(command: &mut std::process::Command) -> String {
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{command:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[cfg(unix)]
+#[test]
+fn homebrew_bottles_hold_the_release_binaries() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let work = std::env::temp_dir().join(format!("snomed-homebrew-{}", std::process::id()));
+    let dist = work.join("dist");
+    let out = work.join("out");
+    let bottles = [
+        ("arm64_big_sur", "aarch64-apple-darwin"),
+        ("big_sur", "x86_64-apple-darwin"),
+        ("arm64_linux", "aarch64-unknown-linux-musl"),
+        ("x86_64_linux", "x86_64-unknown-linux-musl"),
+    ];
+    let mut sums = String::new();
+    for (_, target) in bottles {
+        let name = format!("snomed-1.2.3-{target}");
+        fs::create_dir_all(dist.join(&name)).unwrap();
+        fs::write(dist.join(&name).join("snomed"), target).unwrap();
+        fs::write(dist.join(&name).join("LICENSE.md"), "license").unwrap();
+        let archive = format!("{name}.tar.gz");
+        run(Command::new("tar")
+            .current_dir(&dist)
+            .args(["-czf", &archive, &name]));
+        sums += &run(Command::new("shasum")
+            .current_dir(&dist)
+            .args(["-a", "256", &archive]));
+    }
+    let write = || {
+        Command::new(root.join("packaging/homebrew/write-formula"))
+            .arg("1.2.3")
+            .args([&dist, &out])
+            .output()
+            .unwrap()
+    };
+
+    // The last archive is not the published one.
+    let last = sums.trim_end().rfind('\n').unwrap();
+    let wrong = format!(
+        "{}\n{}  snomed-1.2.3-x86_64-unknown-linux-musl.tar.gz\n",
+        sums.get(..last).unwrap(),
+        "0".repeat(64)
+    );
+    fs::write(dist.join("SHA256SUMS"), wrong).unwrap();
+    let refused = write();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("does not match"));
+    assert!(!out.exists(), "wrote a formula for an unpublished archive");
+
+    fs::write(dist.join("SHA256SUMS"), &sums).unwrap();
+    let written = write();
+    assert!(written.status.success(), "{written:?}");
+    let formula = fs::read_to_string(out.join("snomed.rb")).unwrap();
+    assert!(formula.contains("/homebrew-tap/releases/download/snomed-1.2.3\""));
+    for (tag, target) in bottles {
+        assert!(formula.contains(&format!("/v1.2.3/snomed-1.2.3-{target}.tar.gz\"")));
+        let bottle = out.join(format!("bottles/snomed-1.2.3.{tag}.bottle.tar.gz"));
+        let sum = run(Command::new("shasum").args(["-a", "256"]).arg(&bottle));
+        let sum = sum.split_whitespace().next().unwrap();
+        let named = formula
+            .lines()
+            .any(|line| line.contains(&format!(" {tag}: ")) && line.contains(sum));
+        assert!(named, "{tag}: {formula}");
+        let binary = run(Command::new("tar")
+            .arg("-xzOf")
+            .arg(&bottle)
+            .arg("snomed/1.2.3/bin/snomed"));
+        assert_eq!(binary, target);
+        let files = run(Command::new("tar").arg("-tzf").arg(&bottle));
+        assert!(files.contains("snomed/1.2.3/.brew/snomed.rb\n"), "{files}");
+        assert!(files.contains("snomed/1.2.3/LICENSE.md\n"), "{files}");
+        assert!(!files.contains("/._"), "{files}");
+    }
+    assert!(!write().status.success(), "replaced existing bottles");
+    fs::remove_dir_all(&work).unwrap();
 }

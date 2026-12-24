@@ -1,5 +1,5 @@
 # Homebrew formula for the `snomed` command (crate `snomed-cli`).
-# See README.md in this directory for how to publish and update it.
+# Written by packaging/homebrew/write-formula in snomed-rust/snomed-rust.
 #
 # SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
 # Health Terminology Standards Development Organisation (IHTSDO). Use of the
@@ -17,6 +17,14 @@ class Snomed < Formula
     "OGL-UK-3.0",
     "CC-BY-SA-4.0",
   ]
+
+  bottle do
+    root_url "https://github.com/snomed-rust/homebrew-tap/releases/download/snomed-0.66.1"
+    sha256 cellar: :any_skip_relocation, arm64_big_sur: "6051a332e0bc06625eda86e74966cd307d94a1989abb886786d7afd43dce3de7"
+    sha256 cellar: :any_skip_relocation, big_sur:       "5e495d8b9d808519dd6d13970ec0ada90cf524b676199a806df6e60212ae7f2a"
+    sha256 cellar: :any_skip_relocation, arm64_linux:   "81e3c445e3b59687b56cc4e6137b10959501d932a885c6ffd7cdccdf42b59413"
+    sha256 cellar: :any_skip_relocation, x86_64_linux:  "bc3301d1447813841b4231d8c8b6de09f85081b97993d41df900dd39719c763b"
+  end
 
   on_macos do
     on_arm do
