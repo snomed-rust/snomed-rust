@@ -23,7 +23,7 @@
 //! # Try it without a licence
 //!
 //! ```sh
-//! snomed fake ./release --concepts 2000 --seed 7   # fictional, deterministic
+//! snomed fake ./release --concepts 2000   # fictional; add --seed N to repeat a run
 //! snomed validate ./release
 //! snomed ecl ./release "<< 138875005"
 //! snomed classify ./release
@@ -78,6 +78,7 @@ use std::error::Error;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, BufReader, BufWriter};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -318,7 +319,8 @@ fn concept_id() -> Arg {
 }
 
 /// `fake`'s options, one per [`FakeOptions`] field, each defaulting to
-/// [`FakeOptions::default`]'s value.
+/// [`FakeOptions::default`]'s value, except that the seed defaults to a
+/// random one (spec/15 rule 10).
 fn fake_command() -> Command {
     let defaults = FakeOptions::default();
     let number = |id: &'static str, default: String, help: &'static str| {
@@ -343,11 +345,12 @@ fn fake_command() -> Command {
                 .required(true)
                 .help("Directory to write into; created if missing, existing files are never overwritten"),
         )
-        .arg(number(
-            "seed",
-            defaults.seed.to_string(),
-            "Seed: the same options always write the same bytes",
-        ))
+        .arg(
+            Arg::new("seed")
+                .long("seed")
+                .value_parser(value_parser!(u64))
+                .help("Repeat the run that printed this seed, given its other options too [default: random]"),
+        )
         .arg(number(
             "concepts",
             defaults.concepts.to_string(),
@@ -1037,13 +1040,22 @@ fn concept_name(store: &SnapshotStore, id: SctId) -> &str {
     }
 }
 
+/// A seed for a `fake` run that was not given one (spec/15 rule 10). The
+/// standard library's only source of randomness is the keys of its hash maps,
+/// so this hashes nothing with new keys. It keeps 32 bits, which are easier to
+/// type again than 64.
+fn random_seed() -> u64 {
+    RandomState::new().hash_one(()) >> 32_i32
+}
+
 /// Generates a fake release (spec/15) and writes it under `OUTPUT_DIR`.
 fn cmd_fake(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
     let number = |id: &str, default: u64| matches.get_one::<u64>(id).copied().unwrap_or(default);
     let percent = |id: &str, default: u8| matches.get_one::<u8>(id).copied().unwrap_or(default);
     let output_dir = text(matches, "output_dir");
     let mut options = FakeOptions::default();
-    options.seed = number("seed", options.seed);
+    let seed = matches.get_one::<u64>("seed").copied();
+    options.seed = seed.unwrap_or_else(random_seed);
     options.concepts = number("concepts", options.concepts);
     options.top_level = number("top_level", options.top_level);
     options.attribute_types = number("attribute_types", options.attribute_types);
@@ -1100,6 +1112,14 @@ fn cmd_fake(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
         "  simple refset members:  {}",
         release.simple_members.len()
     );
+    let _ = writeln!(out, "  seed:                   {}", options.seed);
+    if seed.is_none() {
+        let _ = writeln!(
+            out,
+            "to write this release again: the same options and --seed {}",
+            options.seed
+        );
+    }
     Ok(out)
 }
 

@@ -174,7 +174,7 @@ cargo install snomed-cli              # any system with Rust
 No release yet? Generate a fictional one first (spec/15):
 
 ```sh
-snomed fake ./fake-release --concepts 5000 --seed 42
+snomed fake ./fake-release --concepts 5000   # prints its seed; --seed N repeats it
 snomed validate ./fake-release
 snomed ecl ./fake-release "<< 138875005"
 ```

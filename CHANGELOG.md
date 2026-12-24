@@ -14,6 +14,17 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Changed
+
+- `snomed fake` picks a random seed for each run and prints it, so two runs
+  write different releases (spec/15 rule 10). The same options with
+  `--seed` and that number write the same bytes again. For the release that
+  `snomed fake` used to write by default, pass `--seed 1`. The library's
+  `FakeOptions::default()` still has seed 1.
+- `classify` is at least twice as fast on `snomed-fake` axioms, and more for
+  deep hierarchies; `necessary_normal_form` gains with it. Results are
+  unchanged.
+
 ## [0.65.2] — 2026-12-24
 
 ### Fixed

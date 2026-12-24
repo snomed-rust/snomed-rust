@@ -1,6 +1,7 @@
 //! Integration tests: `load`/`lookup`/`ecl` against a synthetic release
 //! directory, exercising the full path from RF2 text to CLI output.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -2035,6 +2036,55 @@ fn fake_options_reach_the_generator_and_bad_ones_fail() {
     );
 }
 
+/// Every file under `dir`, by its path inside it.
+fn contents(dir: &Path) -> std::io::Result<BTreeMap<PathBuf, Vec<u8>>> {
+    let mut files = BTreeMap::new();
+    let mut pending = vec![dir.to_path_buf()];
+    while let Some(next) = pending.pop() {
+        for entry in fs::read_dir(next)? {
+            let path = entry?.path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let bytes = fs::read(&path)?;
+                files.insert(path.strip_prefix(dir).unwrap_or(&path).into(), bytes);
+            }
+        }
+    }
+    Ok(files)
+}
+
+#[test]
+fn fake_without_a_seed_is_new_each_time_and_can_be_repeated() {
+    // spec/15 rule 10.
+    let tmp = TempDir::new("fake-random-seed");
+    let fake = |name: &str, seed: Option<&str>| {
+        let dir = tmp.path().join(name);
+        let mut args = vec!["fake", dir.to_str().unwrap(), "--concepts", "100"];
+        args.extend(["--releases", "2"]);
+        args.extend(seed.into_iter().flat_map(|seed| ["--seed", seed]));
+        (run(&args).unwrap(), contents(&dir).unwrap())
+    };
+    let seed_of = |out: &str| {
+        let line = out.lines().find_map(|line| line.strip_prefix("  seed:"));
+        line.unwrap().trim().to_string()
+    };
+
+    let (first_out, first) = fake("first", None);
+    let (second_out, second) = fake("second", None);
+    let seed = seed_of(&first_out);
+    assert_ne!(seed, seed_of(&second_out));
+    assert_ne!(first, second);
+    let hint = format!("to write this release again: the same options and --seed {seed}\n");
+    assert!(first_out.ends_with(&hint), "{first_out}");
+
+    let (again_out, again) = fake("again", Some(&seed));
+    assert_eq!(first.len(), 18);
+    assert!(first == again, "seed {seed} did not repeat the release");
+    assert_eq!(seed_of(&again_out), seed);
+    assert!(!again_out.contains("to write this release again"));
+}
+
 #[test]
 fn fake_is_byte_identical_across_processes() {
     // spec/15 rule 1 and spec/09 rule 6: two separate processes, same
@@ -2046,6 +2096,7 @@ fn fake_is_byte_identical_across_processes() {
         let dir = tmp.path().join(name);
         let status = Command::new(binary)
             .args(["fake", dir.to_str().unwrap(), "--concepts", "200"])
+            .args(["--seed", "4"])
             .output()
             .unwrap();
         assert!(status.status.success());

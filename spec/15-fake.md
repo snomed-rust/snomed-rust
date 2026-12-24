@@ -97,3 +97,9 @@ Every row of the first release version is active, in the core module
    is the latest version of every row, Full every version, and Delta the rows
    dated as the latest version. `snomed fake` writes the Snapshot view
    alone for one version and all three views for more.
+10. **A new release each run, and any run again.** `snomed fake` without
+   `--seed` MUST pick a random seed, so each run writes a different release,
+   and MUST print it. The same options with `--seed` and that number MUST
+   write the same bytes (rule 1). The choice belongs to the command:
+   `FakeOptions::default()` has a fixed seed, and the library never picks
+   one.

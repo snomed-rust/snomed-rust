@@ -45,7 +45,7 @@ snomed export <release-dir> <out-dir> [--full]
 snomed validate <release-dir> [--full] [--module-version <id>=<YYYYMMDD>]...  # referential integrity, acyclicity, rootless concepts, module dependencies
 snomed classify <release-dir> [concept-id] [--full]
 snomed nnf <release-dir> [concept-id] [--full]   # necessary normal form
-snomed fake <out-dir> [--concepts N] [--seed N]  # write a fictional RF2 release to practise on (no licence needed)
+snomed fake <out-dir> [--concepts N] [--seed N]  # write a fictional RF2 release to practise on (no licence needed); prints its random seed, --seed N repeats it
 ```
 
 `<release-dir>` is an unzipped RF2 release (the loader walks recursively). A full International
