@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.65.1**, released 2026-12-23 |
+| Version | **0.65.1**, released 2026-12-24 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -99,7 +99,7 @@ project is young and says so.
 | 2026-12-22 | 0.64.0 — `snomed-random` renamed `snomed-fake`, facade features, Homebrew formula |
 | 2026-12-23 | 0.64.1 — security release: bounded ECL depth, classification memory, and deep hierarchies |
 | 2026-12-23 | 0.65.0 — audit fixes: release loading, normal forms, command-line failures; Windows binaries |
-| 2026-12-23 | 0.65.1 — maintenance release: checked indexing, and tests for results nothing had checked |
+| 2026-12-24 | 0.65.1 — maintenance release: checked indexing, and tests for results nothing had checked |
 
 ## Following updates
 

@@ -14,7 +14,7 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
-## [0.65.1] — 2026-12-23
+## [0.65.1] — 2026-12-24
 
 ### Changed
 

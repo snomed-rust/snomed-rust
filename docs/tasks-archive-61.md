@@ -116,3 +116,10 @@ links adjusted).
 - [x] CI green on `9f1800f`, macOS and Windows included; signed tag `v0.65.0`;
       ten crates on crates.io (publish-age override as before); six attested
       archives on the GitHub release; Homebrew formula and tap at 0.65.0
+
+### Release 0.65.1 (2026-12-24)
+
+- [x] CI green on `55c5540`, all nine jobs; signed tag `v0.65.1`; ten crates
+      on crates.io (publish-age override approved for this release); six
+      attested archives on the GitHub release; Homebrew formula and tap at
+      0.65.1
