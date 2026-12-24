@@ -28,7 +28,8 @@ pub(crate) struct NormalizedTBox {
     pub(crate) nf1: Vec<(Vec<ConceptId>, ConceptId)>,
     /// `A ⊑ ∃r.B` rules (NF2), as `(A, r, B)`.
     pub(crate) nf2: Vec<(ConceptId, RoleId, ConceptId)>,
-    /// `∃r.A ⊑ B` rules (NF3), as `(r, A, B)`.
+    /// `∃r.A ⊑ B` rules (NF3), as `(r, A, B)`. Each `B` is the fresh name
+    /// of its one `∃r.A`, which `complete.rs` relies on (spec/13 rule 3).
     pub(crate) nf3: Vec<(RoleId, ConceptId, ConceptId)>,
     /// `r ⊑ s` role hierarchy axioms.
     pub(crate) role_hierarchy: Vec<(SctId, SctId)>,
@@ -48,7 +49,7 @@ struct Normalizer {
     /// by `(attribute, value, datatype)` exactly as written (spec/13).
     data_atoms: HashMap<(SctId, String, String), ConceptId>,
     /// The fresh name of each distinct `∃attribute.filler` (spec/13 rule 2).
-    existentials: HashMap<(SctId, ConceptId), ConceptId>,
+    existentials: HashMap<(RoleId, ConceptId), ConceptId>,
     /// The fresh name of each distinct intersection, keyed by its sorted,
     /// de-duplicated conjuncts (spec/13 rule 2).
     intersections: HashMap<Vec<ConceptId>, ConceptId>,
@@ -80,6 +81,7 @@ fn normalize_inner<'a>(
     for (index, axiom) in axioms.into_iter().enumerate() {
         n.add_axiom(index, axiom, probes);
     }
+    n.reuse_existential_names();
     n.tbox
 }
 
@@ -128,6 +130,19 @@ impl Normalizer {
             self.next_fresh_role += 1;
         }
         id
+    }
+
+    /// Turns `A ⊑ ∃r.B` into `A ⊑ F` where `F` is the fresh name of `∃r.B`
+    /// (spec/13 rule 2). A concept that is already an `F` then learns nothing
+    /// new from being an `A`, instead of gaining one more link to `B`. Runs
+    /// last, because a later axiom may be the one that names `∃r.B`.
+    fn reuse_existential_names(&mut self) {
+        for (a, r, b) in std::mem::take(&mut self.tbox.nf2) {
+            match self.existentials.get(&(r, b)) {
+                Some(&f) if f != a => self.tbox.nf1.push((vec![a], f)),
+                _ => self.tbox.nf2.push((a, r, b)),
+            }
+        }
     }
 
     fn seed(&mut self, id: ConceptId) {
@@ -298,12 +313,12 @@ impl Normalizer {
             }
             ClassExpression::ObjectSomeValuesFrom { attribute, filler } => {
                 let filler_id = self.normalize_concept_to_id(filler, next_depth);
-                if let Some(&shared) = self.existentials.get(&(*attribute, filler_id)) {
+                let role = RoleId::Named(*attribute);
+                if let Some(&shared) = self.existentials.get(&(role, filler_id)) {
                     return shared;
                 }
                 let fresh = self.fresh_concept();
-                self.existentials.insert((*attribute, filler_id), fresh);
-                let role = RoleId::Named(*attribute);
+                self.existentials.insert((role, filler_id), fresh);
                 self.tbox.nf2.push((fresh, role, filler_id)); // F ⊑ ∃r.D
                 self.tbox.nf3.push((role, filler_id, fresh)); // ∃r.D ⊑ F
                 fresh

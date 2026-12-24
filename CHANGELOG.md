@@ -14,6 +14,15 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.65.2] — 2026-12-24
+
+### Fixed
+
+- `classify` and `necessary_normal_form` no longer take time cubic in the
+  number of concepts when most are defined through one attribute type
+  (spec/13 rule 3): 800 such concepts take 0.5 s instead of 14 s. Results are
+  unchanged.
+
 ## [0.65.1] — 2026-12-24
 
 ### Changed

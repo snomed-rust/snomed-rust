@@ -42,9 +42,7 @@ fn bounded(value: u64, max: u64, cheap: u64) -> u64 {
 fuzz_target!(|input: Input| {
     let options = FakeOptions {
         seed: input.seed,
-        // Cheap at the worst settings too: one attribute type with every
-        // concept defined costs the cube of this (BENCHMARKS.md).
-        concepts: bounded(input.concepts, MAX_CONCEPTS, 100),
+        concepts: bounded(input.concepts, MAX_CONCEPTS, 200),
         top_level: bounded(input.top_level, MAX_METADATA, 20),
         attribute_types: bounded(input.attribute_types, MAX_METADATA, 8),
         refsets: bounded(input.refsets, MAX_METADATA, 4),
