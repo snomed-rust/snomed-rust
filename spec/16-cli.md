@@ -8,6 +8,8 @@ What each one computes is in the spec of the crate it calls.
 1. Standard output carries the answer and nothing else, and two runs of one
    command on the same input print the same bytes (spec/09 rule 6). Anything
    that varies between runs, such as elapsed time, goes to standard error.
+   `fake` without `--seed` is the one exception: its answer includes the
+   seed it picked, which repeats it (spec/15 rule 10).
 2. A command that reads a release directory MUST name every file it skipped
    (spec/02 rule 3), with the reason. `load` does so in its answer, the
    others on standard error.

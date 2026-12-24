@@ -102,6 +102,12 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       about as much as its answer is large; `classify_one_attribute` benchmark;
       the fuzz target is back to at most 199 concepts
 
+### Random seeds and a faster classifier (2026-12-24)
+
+- [x] `snomed fake` picks a random seed and prints it; `--seed` repeats a run
+      (spec/15 rule 10)
+- [x] Completion numbers its ids and looks up fewer rules, with equal results
+
 ### Audit findings (from 2026-12-23)
 
 From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.

@@ -73,7 +73,7 @@ fake-release/Snapshot/
 
 | `FakeOptions` field | CLI flag | Default | Meaning |
 |---|---|---|---|
-| `seed` | `--seed` | 1 | same options, same bytes |
+| `seed` | `--seed` | 1; the command picks a random one | same options, same bytes |
 | `concepts` | `--concepts` | 1000 | concepts below the top-level hierarchies (max 10,000,000) |
 | `top_level` | `--top-level` | 8 | hierarchies under the root (max 1,000) |
 | `attribute_types` | `--attribute-types` | 4 | fictional attribute types (max 1,000) |

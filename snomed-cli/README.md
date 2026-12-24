@@ -43,7 +43,7 @@ cargo build -p snomed-cli --release && ./target/release/snomed <subcommand> [arg
 No SNOMED CT release? Generate a fictional one and use it like the real thing:
 
 ```sh
-snomed fake ./release --concepts 2000 --seed 7
+snomed fake ./release --concepts 2000
 snomed validate ./release
 snomed lookup ./release 138875005
 snomed ecl ./release "<< 138875005"
@@ -337,10 +337,15 @@ wrote 6 file(s) to ./release
   OWL axioms:             327
   language members:       656
   simple refset members:  132
+  seed:                   9
 ```
 
-(The counts above are real output for these options. The same options
+(The counts above are real output for these options. The same options and seed
 always write the same bytes, so you will see exactly these numbers.)
+
+Without `--seed`, each run picks a random seed and writes a different release.
+It prints the seed, so any run can be repeated: give the same options and that
+`--seed`.
 
 Writes a seeded, fictional RF2 Snapshot release (`snomed-fake`, spec/15).
 It holds the root and 13 metadata concepts, top-level hierarchies, a random

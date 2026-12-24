@@ -11,7 +11,8 @@ releases (spec/15), and the `snomed fake` subcommand that exposes it.
    a `HashMap` into output without sorting (spec/09 rule 6). Draw from the
    `Rng` in a fixed order: inserting a draw anywhere changes every release
    after it for every seed. That is allowed, but it is a behavior change and
-   gets a CHANGELOG `### Changed` entry.
+   gets a CHANGELOG `### Changed` entry. Only the command picks a random
+   seed, and it prints the one it picked (spec/15 rule 10).
 2. **Fictional, always.** Terms come only from `terms.rs`'s word lists.
    The only real identifiers are the root and the `METADATA` table in
    `generate.rs`, the concepts the rows themselves refer to. Do not add a
