@@ -7,7 +7,7 @@
 class Snomed < Formula
   desc "Command-line toolkit for SNOMED CT release files"
   homepage "https://github.com/snomed-rust/snomed-rust"
-  version "0.66.0"
+  version "0.66.1"
   license any_of: [
     "MIT",
     "Apache-2.0",
@@ -20,23 +20,23 @@ class Snomed < Formula
 
   on_macos do
     on_arm do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.0/snomed-0.66.0-aarch64-apple-darwin.tar.gz"
-      sha256 "9f23aa76c1c169386d1594c1e4638c59a8baa9b16fea402f0f63642fa908dbc4"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.1/snomed-0.66.1-aarch64-apple-darwin.tar.gz"
+      sha256 "b74e377e34fd45cb141b83e300136348d85fa802596f77c14b39138ba9e22e7a"
     end
     on_intel do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.0/snomed-0.66.0-x86_64-apple-darwin.tar.gz"
-      sha256 "11e4f65b305b9611c60b2f2dbf69ca245a6d91286c41b32737b225ae01939a61"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.1/snomed-0.66.1-x86_64-apple-darwin.tar.gz"
+      sha256 "4ddedb8e30ef6493327fb1e702462c4c04b221243b265341d344405619df60c8"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.0/snomed-0.66.0-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "659c871f3ffe3b05f576517f9cfafe2d217a19b8bfeb52c68333d2e5afa9b4c9"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.1/snomed-0.66.1-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "408528722ac069391c6a4ef47c23ea0044f9341730aef60a5086c61105182999"
     end
     on_intel do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.0/snomed-0.66.0-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "21368973d5cb5136a6cfe6ac37e18ecc789adf17c44abff1b833b3de92b4acb5"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.66.1/snomed-0.66.1-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "b928e1c682f94c9405e740c8ba86821faefe313bebb8ce0e2afaf2dc9eb2444b"
     end
   end
 
