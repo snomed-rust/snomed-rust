@@ -94,6 +94,14 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Classification worst case (found by CI fuzzing, 2026-12-23)
+
+- [x] `fake_generate` timed out on 184 concepts, all defined through one
+      attribute type; v0.65.0 is as slow. The target now generates at most 99;
+      the input is a seed, and `BENCHMARKS.md` states the cubic cost
+- [ ] Look for a cheaper join in rule CR3 (`snomed-classify/src/complete.rs`)
+      for that shape
+
 ### Audit findings (from 2026-12-23)
 
 From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.

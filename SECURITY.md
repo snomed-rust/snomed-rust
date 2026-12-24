@@ -93,9 +93,9 @@ categories of vulnerability therefore do not apply. What does apply:
 
 - **Resource use proportional to the input.** Classification is superlinear by
   nature — roughly n^1.6 across the measured range, documented in
-  [BENCHMARKS.md](BENCHMARKS.md) — and a large release costing a lot of memory
-  in an in-memory store is the design, not a defect. Report the cases where the
-  cost is *dis*proportionate.
+  [BENCHMARKS.md](BENCHMARKS.md), and cubic for the worst shape — and a large
+  release costing a lot of memory in an in-memory store is the design, not a
+  defect. Report the cases where the cost is *dis*proportionate.
 - **Vulnerabilities in software that embeds this**, unless this code is the
   cause.
 - **The known posture gaps below.** They are documented, not undiscovered.
