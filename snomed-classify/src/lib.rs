@@ -142,7 +142,7 @@ fn finish_classification(
 
     let mut subsumers: HashMap<SctId, HashSet<SctId>> = HashMap::new();
     let mut matched_probes: HashMap<SctId, Vec<usize>> = HashMap::new();
-    for (concept, supers) in &state.subsumers {
+    for (concept, supers) in state.iter() {
         let ConceptId::Named(named) = concept else {
             continue; // fresh and probe ids never appear in the public result
         };
@@ -151,17 +151,17 @@ fn finish_classification(
         for s in supers {
             match s {
                 ConceptId::Named(id) if id != named => {
-                    named_supers.insert(*id);
+                    named_supers.insert(id);
                 }
-                ConceptId::Probe(probe_id) => concept_probes.push(*probe_id),
+                ConceptId::Probe(probe_id) => concept_probes.push(probe_id),
                 _ => {}
             }
         }
         if !concept_probes.is_empty() {
             concept_probes.sort_unstable();
-            matched_probes.insert(*named, concept_probes);
+            matched_probes.insert(named, concept_probes);
         }
-        subsumers.insert(*named, named_supers);
+        subsumers.insert(named, named_supers);
     }
 
     (

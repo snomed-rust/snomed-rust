@@ -128,6 +128,13 @@ attribute value each become a subsumee of all `N` copies: 4,000 concepts took
 `classify_shared_value` measures it separately. A new kind of nested expression
 needs the same lookup.
 
+## Completion works on numbered ids
+
+`complete.rs` numbers concepts and roles from 0 before it starts, so facts are
+rows of a `Vec` and the sets hold `u32`s. `IdHasher` is fast and has no
+protection against chosen collisions. That is safe only because it hashes those
+numbers, never an SCTID from the input: do not use it for anything else.
+
 ## Never add a link that repeats a fact
 
 The number of links in `R(r)` decides what CR3 costs, because each link is

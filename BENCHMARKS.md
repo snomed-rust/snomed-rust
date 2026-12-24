@@ -243,17 +243,22 @@ grows with the square of their number. Up to 0.65.1 the time grew with the
 cube; completion no longer repeats links it does not need (spec/13 rule 3).
 `snomed-fake` axioms, one run each on a loaded machine, 24 December 2026:
 
-| Concepts | Subsumptions | `classify` 0.65.1 | after |
+| Concepts | Subsumptions | `classify` 0.65.1 | 0.65.2 |
 |---|---:|---:|---:|
 | 200 | 21,938 | 0.24 s | 0.02 s |
 | 400 | 86,818 | 1.8 s | 0.11 s |
 | 800 | 344,464 | 14 s | 0.5 s |
 
 The same 800 concepts with twelve attribute types and 30% defined take 6 ms.
-The `classify_one_attribute` benchmark covers a similar shape. Very deep input
-still costs more than its answer: a chain of 3,200 concepts, each stating a
-value from a second chain as long, took 16 s. Limit the input size, or the time
-allowed, before classifying axioms you do not trust.
+The `classify_one_attribute` benchmark covers a similar shape.
+
+0.66.0 numbers its concepts before completion and looks up fewer rules. Over
+seven runs each, `classify` took less than half as long as in 0.65.2 on
+`snomed-fake` axioms for 2,000 concepts, comparing the fastest runs. Input whose
+answer is large stays slow: a chain of 3,200 concepts, each stating a value from
+a second chain as long, has 10 million subsumptions and took between 1 s and
+4 s (16 s in 0.65.2). Limit the input size, or the time allowed, before
+classifying axioms you do not trust.
 
 The table predates 0.64.1, which names each distinct nested expression once
 (spec/13 rule 2). On 23 December 2026 the same axiom sets ran through both
