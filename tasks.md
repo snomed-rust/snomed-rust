@@ -172,8 +172,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] `packaging/homebrew/snomed.rb` (first for 0.63.0); its build and test steps
   run by hand (not through `brew`)
 - [x] Publish it to `snomed-rust/homebrew-tap`; add the command to INSTALL.md
-- [ ] Check `brew install snomed-rust/tap/snomed` on a machine where the
-  user can run Homebrew
+- [x] Check `brew install snomed-rust/tap/snomed`, 2026-12-24: in the
+  `homebrew/brew` container and in a temporary Homebrew on macOS ARM
+- [x] Bottles, 2026-12-24 (`packaging/homebrew/write-formula`): without them the
+  install fails on a Mac whose Command Line Tools are out of date
 - [x] Point it at the first release that has `snomed fake` (0.64.0)
 
 ### Rename to `snomed-fake` and review of 0.63.0 (2026-12-21)

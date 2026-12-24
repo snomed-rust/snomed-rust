@@ -1,0 +1,145 @@
+#!/bin/sh
+# Write the Homebrew formula of a release, and its bottles, from the release's
+# archives (spec/release-binaries rule 9). See README.md.
+#
+# Usage: packaging/homebrew/write-formula VERSION ARCHIVE_DIR OUTPUT_DIR
+#
+# ARCHIVE_DIR holds the archives and SHA256SUMS of the GitHub release.
+# OUTPUT_DIR must not exist. It receives snomed.rb and bottles/.
+#
+# SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+# Health Terminology Standards Development Organisation (IHTSDO). Use of the
+# trademarks does not constitute endorsement of this product by IHTSDO.
+set -eu
+
+usage='usage: packaging/homebrew/write-formula VERSION ARCHIVE_DIR OUTPUT_DIR'
+version=${1:?$usage}
+archives=${2:?$usage}
+out=${3:?$usage}
+[ ! -e "$out" ] || { echo "error: $out already exists" >&2; exit 1; }
+
+github=https://github.com/snomed-rust
+
+sha256() {
+    sum=$(shasum -a 256 "$1" | cut -d ' ' -f 1)
+    [ "${#sum}" -eq 64 ] || { echo "error: no checksum for $1" >&2; exit 1; }
+    echo "$sum"
+}
+
+# The checksum of a target's archive, which must be the published one.
+archive_sha256() {
+    name="snomed-$version-$1.tar.gz"
+    published=$(awk -v name="$name" '$2 == name || $2 == "*" name { print $1 }' "$archives/SHA256SUMS")
+    sum=$(sha256 "$archives/$name")
+    if [ "$sum" != "$published" ]; then
+        echo "error: $name does not match $archives/SHA256SUMS" >&2
+        exit 1
+    fi
+    echo "$sum"
+}
+
+# Every archive is checked before anything is written.
+mac_arm=$(archive_sha256 aarch64-apple-darwin)
+mac_intel=$(archive_sha256 x86_64-apple-darwin)
+linux_arm=$(archive_sha256 aarch64-unknown-linux-musl)
+linux_intel=$(archive_sha256 x86_64-unknown-linux-musl)
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# formula BOTTLES: the formula, with that block after the licence.
+formula() {
+    url="$github/snomed-rust/releases/download/v$version/snomed-$version"
+    cat <<EOF
+# Homebrew formula for the \`snomed\` command (crate \`snomed-cli\`).
+# Written by packaging/homebrew/write-formula in snomed-rust/snomed-rust.
+#
+# SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+# Health Terminology Standards Development Organisation (IHTSDO). Use of the
+# trademarks does not constitute endorsement of this product by IHTSDO.
+class Snomed < Formula
+  desc "Command-line toolkit for SNOMED CT release files"
+  homepage "$github/snomed-rust"
+  version "$version"
+  license any_of: [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "GPL-2.0-only",
+    "GPL-3.0-only",
+    "OGL-UK-3.0",
+    "CC-BY-SA-4.0",
+  ]
+$1
+  on_macos do
+    on_arm do
+      url "$url-aarch64-apple-darwin.tar.gz"
+      sha256 "$mac_arm"
+    end
+    on_intel do
+      url "$url-x86_64-apple-darwin.tar.gz"
+      sha256 "$mac_intel"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "$url-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "$linux_arm"
+    end
+    on_intel do
+      url "$url-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "$linux_intel"
+    end
+  end
+
+  def install
+    bin.install "snomed"
+  end
+
+  test do
+    assert_match "138875005", shell_output("#{bin}/snomed sctid 138875005")
+    system bin/"snomed", "fake", testpath/"release", "--concepts", "200"
+    system bin/"snomed", "validate", testpath/"release"
+  end
+end
+EOF
+}
+
+mkdir "$work/bottles"
+formula "" >"$work/without-bottles.rb"
+
+# bottle TAG TARGET: write one bottle, and print its line of the formula.
+# A bottle is the installed directory: the archive's files, with the binary in
+# bin/ and the formula in .brew/.
+bottle() {
+    keg="$work/$1/snomed/$version"
+    mkdir -p "$keg/bin" "$keg/.brew"
+    tar -xzf "$archives/snomed-$version-$2.tar.gz" -C "$keg" --strip-components 1
+    mv "$keg/snomed" "$keg/bin/snomed"
+    cp "$work/without-bottles.rb" "$keg/.brew/snomed.rb"
+    file="$work/bottles/snomed-$version.$1.bottle.tar.gz"
+    # Without this, tar on macOS adds a ._ file for each file with attributes.
+    # --numeric-owner leaves out the name of the account that runs this.
+    COPYFILE_DISABLE=1 tar --numeric-owner -czf "$file" -C "$work/$1" snomed
+    sum=$(sha256 "$file")
+    printf '    sha256 cellar: :any_skip_relocation, %-14s "%s"\n' "$1:" "$sum"
+}
+
+# The binaries run on macOS 11 (Big Sur) and later. Homebrew also uses a
+# bottle on every macOS newer than its tag.
+{
+    printf '\n  bottle do\n'
+    printf '    root_url "%s"\n' "$github/homebrew-tap/releases/download/snomed-$version"
+    bottle arm64_big_sur aarch64-apple-darwin
+    bottle big_sur x86_64-apple-darwin
+    bottle arm64_linux aarch64-unknown-linux-musl
+    bottle x86_64_linux x86_64-unknown-linux-musl
+    printf '  end\n.'
+} >"$work/block"
+block=$(cat "$work/block")
+
+mkdir -p "$out"
+formula "${block%.}" >"$out/snomed.rb"
+mv "$work/bottles" "$out/bottles"
+echo "$out/snomed.rb"
