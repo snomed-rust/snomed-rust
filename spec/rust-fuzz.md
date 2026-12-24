@@ -118,5 +118,6 @@ standing cost of keeping libfuzzer-sys out of the published crates.
 
 CI builds every fuzz target on nightly and runs each one briefly against its
 committed corpus. That is a smoke test, not a fuzzing campaign: it proves the
-targets still compile and that the seeds are clean. Long campaigns are run
+targets still compile and that the seeds are clean. `bin/fuzz-smoke` runs them,
+four at a time, and MUST run every target and fail if any of them fails. Long campaigns are run
 locally or on dedicated infrastructure.

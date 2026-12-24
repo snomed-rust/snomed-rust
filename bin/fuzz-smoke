@@ -1,0 +1,47 @@
+#!/bin/sh
+# Run every fuzz target briefly over its committed seeds, several at a time
+# (spec/rust-fuzz.md, "CI"). Every target runs even if another fails.
+#
+# Usage: bin/fuzz-smoke [SECONDS_EACH] [WORKERS]     (defaults: 20 and 4)
+set -eu
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$root/fuzz"
+
+# One target, called back by xargs below.
+if [ "${1:-}" = "--one" ]; then
+	seconds="$2" logs="$3" target="$4"
+	# corpus/ is generated and gitignored, and libFuzzer needs it to exist.
+	mkdir -p "corpus/$target"
+	set -- "corpus/$target"
+	[ ! -d "seeds/$target" ] || set -- "$@" "seeds/$target"
+	if "$root/bin/with-toolchain" nightly cargo fuzz run "$target" "$@" -- \
+		-max_total_time="$seconds" -rss_limit_mb=4096 -timeout=10 >"$logs/$target" 2>&1; then
+		echo "ok      $target: $(grep '^Done ' "$logs/$target" || echo 'no run count')"
+	else
+		echo "FAILED  $target"
+		touch "$logs/$target.failed"
+	fi
+	exit 0
+fi
+
+seconds="${1:-20}" workers="${2:-4}"
+logs="$(mktemp -d)"
+trap 'rm -rf "$logs"' EXIT
+
+targets="$("$root/bin/with-toolchain" nightly cargo fuzz list)"
+[ -n "$targets" ] || { echo "fuzz-smoke: no targets" >&2; exit 1; }
+# Build first: the workers would otherwise wait for each other's build.
+"$root/bin/with-toolchain" nightly cargo fuzz build
+echo "$targets" | xargs -n 1 -P "$workers" "$root/bin/fuzz-smoke" --one "$seconds" "$logs"
+
+failed=0
+for target in $targets; do
+	# No log means that the worker itself broke.
+	if [ -e "$logs/$target.failed" ] || [ ! -s "$logs/$target" ]; then
+		failed=1
+		echo "==== $target"
+		tail -n 200 "$logs/$target" 2>/dev/null || true
+	fi
+done
+exit "$failed"
