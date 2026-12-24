@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.66.1] — 2026-12-24
+
 ### Fixed
 
 - ECL accepts an attribute name in parentheses at the start of a constraint:
