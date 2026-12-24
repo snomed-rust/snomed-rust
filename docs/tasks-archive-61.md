@@ -123,3 +123,10 @@ links adjusted).
       on crates.io (publish-age override approved for this release); six
       attested archives on the GitHub release; Homebrew formula and tap at
       0.65.1
+
+### Release 0.65.2 (2026-12-24)
+
+- [x] CI green on `26c3723`, all nine jobs; signed tag `v0.65.2`; ten crates
+      on crates.io (publish-age override approved for this release); six
+      attested archives on the GitHub release; Homebrew formula and tap at
+      0.65.2
