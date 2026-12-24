@@ -4,6 +4,7 @@
 //! with subsumption reasoning, implies everything else — the shape real
 //! RF2 `Relationship` rows take.
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use snomed_core::sctid::SctId;
@@ -211,24 +212,23 @@ fn proximal_parents(
     supers: Vec<SctId>,
     is_subsumed_by: impl Fn(SctId, SctId) -> bool,
 ) -> Vec<SctId> {
-    let all: Vec<SctId> = supers
-        .into_iter()
-        .filter(|&p| !is_subsumed_by(p, c))
-        .collect();
-    all.iter()
-        .filter(|&&p| {
-            !all.iter().any(|&q| {
-                if q == p || !is_subsumed_by(q, p) {
-                    return false;
-                }
-                // `q` implies `p`. If `p` implies `q` back they are
-                // equivalent, and only the lower id survives; otherwise
-                // `q` is strictly more specific and `p` is redundant.
-                !is_subsumed_by(p, q) || q < p
-            })
-        })
-        .copied()
-        .collect()
+    // The parents of the supertypes seen so far. Subsumption is transitive, so
+    // what a dropped supertype implies, the one that replaced it implies too:
+    // each need only be compared with these few, not with every other one.
+    let mut proximal: Vec<SctId> = Vec::new();
+    for p in supers {
+        if is_subsumed_by(p, c) {
+            continue;
+        }
+        // `q` makes `p` redundant when it implies `p`, unless `p` implies it
+        // back: they are equivalent, and the lower id survives.
+        let redundant = |q, p| is_subsumed_by(q, p) && (!is_subsumed_by(p, q) || q < p);
+        if !proximal.iter().any(|&q| redundant(q, p)) {
+            proximal.retain(|&q| !redundant(p, q));
+            proximal.push(p);
+        }
+    }
+    proximal
 }
 
 /// Each attribute's directly stated super-attributes, object and data
@@ -515,6 +515,17 @@ struct ChainRule<'a> {
     graphs: &'a NodeGraphs,
     /// The equivalence class whose attributes are being reduced.
     subject: &'a [SctId],
+    /// Every pair of attributes asks about the same few fillers.
+    found: &'a RefCell<Reachability>,
+}
+
+/// What [`NodeGraphs`] has answered so far for one subject.
+#[derive(Debug, Default)]
+struct Reachability {
+    /// [`NodeGraphs::chain_closure`] by its first three arguments.
+    closures: HashMap<(SctId, SctId, bool), HashSet<SctId>>,
+    /// [`NodeGraphs::leads_to`] the subject.
+    leads_back: HashMap<SctId, bool>,
 }
 
 struct Context<'a> {
@@ -692,6 +703,7 @@ fn recompute_groups(
         chains,
         graphs,
         subject: &class,
+        found: &RefCell::default(),
     });
     let mut groups = first_pass_groups(&[c], ctx);
     for group in &mut groups {
@@ -820,10 +832,12 @@ fn fragment_is_same_or_stronger(
         chains,
         graphs,
         subject,
+        found,
     }) = chains
     else {
         return false;
     };
+    let mut found = found.borrow_mut();
     let reached = chains
         .iter()
         .filter(|chain| {
@@ -837,11 +851,19 @@ fn fragment_is_same_or_stronger(
                         && role_in_closure(chain.destination, other.destination, role_ancestors)
                         && role_in_closure(other.inferred, chain.destination, role_ancestors)
                 });
-            graphs
-                .chain_closure(d, chain.destination, transitive, classification)
-                .contains(&c)
+            let closure = found
+                .closures
+                .entry((d, chain.destination, transitive))
+                .or_insert_with(|| {
+                    graphs.chain_closure(d, chain.destination, transitive, classification)
+                });
+            closure.contains(&c)
         });
-    reached && !graphs.leads_to(d, subject)
+    reached
+        && !*found
+            .leads_back
+            .entry(d)
+            .or_insert_with(|| graphs.leads_to(d, subject))
 }
 
 /// The 1-based group number of the `index`-th numbered group, or `None` when it does
@@ -1007,6 +1029,36 @@ mod tests {
         assert_eq!(nnf_a.is_a, vec![b]);
         let nnf_b = &report.forms[&b];
         assert_eq!(nnf_b.is_a, vec![c]);
+    }
+
+    /// Two equivalent supertypes above a lower one, and one apart: whatever
+    /// order they come in, the parents are the same.
+    #[test]
+    fn proximal_parents_do_not_depend_on_order() {
+        let c = id(2000);
+        let [low, same, other, apart] = [2001, 2002, 2003, 2004].map(id);
+        let equivalent = [same, other];
+        let implies = |a: SctId, b: SctId| {
+            a == b
+                || a == c
+                || (a == low && equivalent.contains(&b))
+                || (equivalent.contains(&a) && equivalent.contains(&b))
+        };
+        let expect = |supers: &[SctId], parents: &[SctId]| {
+            for turn in 0..supers.len() {
+                let mut supers = supers.to_vec();
+                supers.rotate_left(turn);
+                for _ in 0..2_u8 {
+                    supers.reverse();
+                    let mut found = proximal_parents(c, supers.clone(), implies);
+                    found.sort_unstable();
+                    assert_eq!(found, parents, "from {supers:?}");
+                }
+            }
+        };
+        expect(&[low, same, other, apart, c], &[low, apart]);
+        expect(&[same, other, apart], &[same, apart]);
+        expect(&[same, other], &[same]);
     }
 
     #[test]

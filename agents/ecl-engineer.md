@@ -541,3 +541,14 @@ the ordering backwards (checking `:` before filters, in particular)
 would make `X {{ C active = true }} : attr = value`'s refinement see
 the *unfiltered* `X` as its focus, a real, silent correctness bug, not
 just a parse-order cosmetic issue.
+
+## An independent evaluator checks the answers
+
+`snomed-ecl/tests/oracle` writes random queries as text, answers them with a
+slow evaluator that reads spec/10 literally, and compares. Its worlds include
+cycles, ids without a concept row, inactive rows, and several versions of a
+row. It found that `focus : (a OR b) = x` did not parse, which no unit test had
+tried. When you add a construct, teach it to `query.rs`: how it is written and
+what it means, without calling this crate. Raise `WORLDS` while you work
+(30,000 take half a minute with `--release`). It does not cover the typed
+member columns other than `targetComponentId`, or dialect aliases.

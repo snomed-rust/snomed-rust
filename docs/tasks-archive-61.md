@@ -136,3 +136,17 @@ links adjusted).
 - [x] CI green on `8825b12`, all nine jobs; signed tag `v0.66.0`; ten crates
       on crates.io (publish-age override, as before); six attested archives on the
       GitHub release; Homebrew formula and tap at 0.66.0
+
+### Classification worst case (found by CI fuzzing, 2026-12-23)
+
+- [x] `fake_generate` timed out on 184 concepts, all defined through one
+      attribute type; the input is a seed
+- [x] Completion no longer repeats links (spec/13 rule 3), so that shape costs
+      about as much as its answer is large; `classify_one_attribute` benchmark;
+      the fuzz target is back to at most 199 concepts
+
+### Random seeds and a faster classifier (2026-12-24)
+
+- [x] `snomed fake` picks a random seed and prints it; `--seed` repeats a run
+      (spec/15 rule 10)
+- [x] Completion numbers its ids and looks up fewer rules, with equal results

@@ -255,6 +255,45 @@ impl Lexer {
         }
     }
 
+    /// Probe after an opening parenthesis in a refinement, where it may hold
+    /// a refinement or an attribute name: `(a = x OR b = y)` or
+    /// `(a OR b) = x`. Only a name is followed by a comparison or a filter.
+    /// The cursor does not move.
+    pub(crate) fn parenthesis_holds_a_name(&mut self) -> bool {
+        let saved = self.pos;
+        let after = self.token_after_the_closing_parenthesis();
+        self.pos = saved;
+        matches!(
+            after,
+            Some(
+                TokenKind::Eq
+                    | TokenKind::NotEq
+                    | TokenKind::Lt
+                    | TokenKind::LtEq
+                    | TokenKind::Gt
+                    | TokenKind::GtEq
+                    | TokenKind::LBrace2
+            )
+        )
+    }
+
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "RCA-EXC-2: at most one per character read, and zero ends the loop"
+    )]
+    fn token_after_the_closing_parenthesis(&mut self) -> Option<TokenKind> {
+        let mut open = 1_usize;
+        while open > 0 {
+            match self.next_token().ok()?.kind {
+                TokenKind::LParen => open += 1,
+                TokenKind::RParen => open -= 1,
+                TokenKind::Eof => return None,
+                _ => {}
+            }
+        }
+        Some(self.next_token().ok()?.kind)
+    }
+
     /// The source text, escapes intact, between the quotes of the string
     /// token starting at `pos`. The token has already lexed, so it closes.
     pub(crate) fn raw_string_body(&self, pos: usize) -> String {

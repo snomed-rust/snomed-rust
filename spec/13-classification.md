@@ -150,6 +150,12 @@ like every other spec file's rules list.
    other rules ran to a fixpoint, and `F ⊑ ∃r.B` holds at `X` through `Y`.
    `X` is an instance of itself, so `X ⊑ A` being entailed puts `A` in
    `S(X)`.
+4. For a transitive role (`r∘r ⊑ r`), CR4 MUST combine a link only with a
+   second link that `r∘r ⊑ r` did not itself add. Any link it adds stands for a
+   path of links it did not add, and each prefix of that path is a link, so
+   extending prefixes by one such link at a time finds every pair. Combining
+   added links with each other finds the same pairs once per intermediate
+   concept: cubic instead of quadratic for a chain of parts.
 
 ## Scope
 

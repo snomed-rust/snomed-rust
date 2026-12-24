@@ -1819,7 +1819,7 @@ impl Parser {
     }
 
     fn parse_sub_refinement_inner(&mut self) -> Result<RefinementConstraint, EclError> {
-        if matches!(self.peek().kind, TokenKind::LParen) {
+        if matches!(self.peek().kind, TokenKind::LParen) && !self.lexer.parenthesis_holds_a_name() {
             self.advance()?;
             let inner = self.parse_refinement()?;
             self.expect(TokenKind::RParen, "`)`")?;
@@ -1884,7 +1884,7 @@ impl Parser {
     }
 
     fn parse_sub_attribute_set_inner(&mut self) -> Result<RefinementConstraint, EclError> {
-        if matches!(self.peek().kind, TokenKind::LParen) {
+        if matches!(self.peek().kind, TokenKind::LParen) && !self.lexer.parenthesis_holds_a_name() {
             self.advance()?;
             let inner = self.parse_attribute_set()?;
             self.expect(TokenKind::RParen, "`)`")?;
@@ -4766,6 +4766,53 @@ mod tests {
             expr,
             EC::Refined { refinement: crate::ast::RefinementConstraint::And(v), .. } if v.len() == 2
         ));
+    }
+
+    /// `(` starts a refinement or an attribute name; what follows the
+    /// matching `)` tells which (spec/10-ecl-refinements.md).
+    #[test]
+    fn an_attribute_name_may_be_in_parentheses() {
+        fn only_attribute(refinement: RefinementConstraint) -> AttributeConstraint {
+            match refinement {
+                RefinementConstraint::Attribute(attribute) => attribute,
+                RefinementConstraint::Group(group) => only_attribute(*group.attributes),
+                other => panic!("expected one attribute, got {other:?}"),
+            }
+        }
+        let name = "(116676008 OR (363698007 AND <<116676008))";
+        for (name, rest) in [
+            (name, "= 79654002"),
+            (name, "!= 79654002"),
+            (name, "< #5"),
+            (name, "<= #5"),
+            (name, "> #5"),
+            (name, ">= #5"),
+            ("(116676008 OR 363698007) {{ C active = true }}", "= *"),
+        ] {
+            for text in [
+                format!("404684003 : {name} {rest}"),
+                format!("404684003 : ({name} {rest})"),
+                format!("404684003 : {{ {name} {rest} }}"),
+                format!("404684003 : {{ ({name} {rest}) }}"),
+            ] {
+                let EC::Refined { refinement, .. } = parse(&text).unwrap() else {
+                    panic!("not refined: {text}");
+                };
+                assert_eq!(
+                    *only_attribute(refinement).attribute,
+                    parse(name).unwrap(),
+                    "{text}"
+                );
+            }
+        }
+        for unfinished in [
+            "404684003 : (116676008 = 79654002",
+            "404684003 : (116676008 = @",
+            "404684003 : (116676008 = 79654002) @",
+            "404684003 : (116676008 OR 363698007)",
+        ] {
+            assert!(parse(unfinished).is_err(), "{unfinished}");
+        }
     }
 
     #[test]

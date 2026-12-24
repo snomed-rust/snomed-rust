@@ -145,6 +145,11 @@ needed; `inherited_definitions_add_no_links` counts links and fails without
 either. The rule depends on each NF3 rule having a fresh name of its own on the
 right, so a new source of NF3 rules must keep that true.
 
+The same holds for transitive roles. spec/13 rule 4 extends a link only by
+links that transitivity did not add (`Completion::steps`), so a chain of parts
+costs what its answer holds. `r ∘ r ⊑ r` is therefore not in the composition
+tables; a new rule that reads those tables must handle `Indices::transitive` too.
+
 ## Benchmark with a random tree, never a straight-line chain
 
 `examples/benchmark_synthetic_ontology.rs` generates a random-tree

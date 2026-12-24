@@ -94,19 +94,12 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
-### Classification worst case (found by CI fuzzing, 2026-12-23)
+### Correctness and speed (2026-12-24)
 
-- [x] `fake_generate` timed out on 184 concepts, all defined through one
-      attribute type; the input is a seed
-- [x] Completion no longer repeats links (spec/13 rule 3), so that shape costs
-      about as much as its answer is large; `classify_one_attribute` benchmark;
-      the fuzz target is back to at most 199 concepts
-
-### Random seeds and a faster classifier (2026-12-24)
-
-- [x] `snomed fake` picks a random seed and prints it; `--seed` repeats a run
-      (spec/15 rule 10)
-- [x] Completion numbers its ids and looks up fewer rules, with equal results
+- [x] Linear work per answer for transitive attributes (spec/13 rule 4); fewer
+      comparisons in normal forms; equal results on 6,000 random axiom sets
+- [x] `snomed-ecl/tests/oracle`: random ECL queries against an independent
+      evaluator; it found that `: (a OR b) = x` did not parse (fixed)
 
 ### Audit findings (from 2026-12-23)
 
