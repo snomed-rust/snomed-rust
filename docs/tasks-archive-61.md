@@ -150,3 +150,9 @@ links adjusted).
 - [x] `snomed fake` picks a random seed and prints it; `--seed` repeats a run
       (spec/15 rule 10)
 - [x] Completion numbers its ids and looks up fewer rules, with equal results
+
+### Release 0.66.1 (2026-12-24)
+
+- [x] CI green on `5a98c2d`, all nine jobs; signed tag `v0.66.1`; ten crates
+      on crates.io (publish-age override, as before); six attested archives on the
+      GitHub release; Homebrew formula and tap at 0.66.1
