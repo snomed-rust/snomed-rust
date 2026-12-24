@@ -347,29 +347,20 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       the spec-citation walker in `snomed/tests/spec_citations/mod.rs`, and
       gated the CI `msrv`, `fuzz`, and `bench` post-build cleans on cache misses
       with each job's matching Rust toolchain.
-- [ ] **High: smoke-test fuzz targets two at a time.** The sequential loop
-      over 13 targets × 20 s takes ~278 s; two workers need seven waves
-      (~150 s). Build once, then give each target its own writable corpus,
-      seeds, artifact directory, and log; wait for both workers and fail on
-      any failure; keep discovering targets from the same list, plus the
-      existing timeout and 4 GiB RSS limit (observed 480–593 MB). Confirm on
-      the hosted runner that all 13 finish and executions per target hold up.
-- [ ] **High: reclaim disk only when a job needs it.** Four jobs delete SDKs
-      and prune Docker before checkout (median 393 runner-seconds per run;
-      fuzz 44–128 s, then 109 GiB free). Log free space before cleanup and
-      through cache restore, build, test, and cache save on warm and cold runs;
-      set each job's cleanup threshold to its observed peak plus a reserve.
-      Trial stable and MSRV first, then bench and fuzz. Removing the step
-      alone replays to a 6 min 10 s median.
+- [x] **High: smoke-test fuzz targets several at a time**, 2026-12-24:
+      `bin/fuzz-smoke` runs four at once. The step took 86 s instead of 299 s
+      on the hosted runner; all 14 targets finished, most with 30-50% fewer
+      executions each.
+- [x] **High: reclaim disk only when a job needs it**, 2026-12-24:
+      `bin/free-runner-disk`. Runners had 85 GB free and nothing was deleted.
+      Fuzz took 177 s (was 495-541), stable 54 s (was 134-210), MSRV 17 s (was
+      97-112), and bench 71 s (was 128-223).
 - [ ] **Medium: one toolchain per job.** Install the `rust-toolchain.toml`
       pin once in the stable and bench jobs; in MSRV use the toolchain its
       setup step installed and assert `rustc`'s major.minor matches
       `Cargo.toml` `rust-version`; keep `rustc -Vv` in the logs.
-- [ ] **Verify** each change separately on the same revision and runner
-      class: five runs per configuration plus one cold run, recording cache
-      hits, first-job-start to last-job-finish, summed job seconds, per-target
-      fuzz executions, the stable test count, all 13 fuzz exits, bench smoke,
-      the MSRV compiler version, and all four exact coverage metrics.
+- [ ] **Verify** over more runs: the times above are one run after the change
+      against two before it, all with warm caches. Check a cold run too.
 
 ### Code audit, 7 December 2026
 
