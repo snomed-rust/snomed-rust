@@ -148,6 +148,8 @@ struct Indices {
     composition_by_first: Table<Vec<(Id, Id)>>,
     /// `s -> [(r, t)]` for the same rules.
     composition_by_second: Table<Vec<(Id, Id)>>,
+    /// Every `r` with `r ∘ r ⊑ r`, which the two tables above leave out.
+    transitive: IdSet<Id>,
 }
 
 impl Indices {
@@ -166,6 +168,7 @@ impl Indices {
             role_hierarchy: Table::new(),
             composition_by_first: Table::new(),
             composition_by_second: Table::new(),
+            transitive: IdSet::default(),
         };
         let mut rules_with: Table<u64> = Table::new();
         for (conjuncts, b) in &tbox.nf1 {
@@ -210,6 +213,10 @@ impl Indices {
         }
         for &(r, s, t) in &tbox.role_composition {
             let (r, s, t) = (roles.id(r), roles.id(s), roles.id(t));
+            if r == s && s == t {
+                indices.transitive.insert(r);
+                continue;
+            }
             let by_first = &mut indices.composition_by_first;
             by_first.change(r, |rules| rules.push((s, t)));
             let by_second = &mut indices.composition_by_second;
@@ -222,8 +229,8 @@ impl Indices {
 enum Event {
     /// `S(X)` gained `A`, and whether CR3 was the rule that added it.
     Subsumer(Id, Id, bool),
-    /// `R(r)` gained `(X, Y)`.
-    RolePair(Id, Id, Id),
+    /// `R(r)` gained `(X, Y)`, and whether that was by `r ∘ r ⊑ r`.
+    RolePair(Id, Id, Id, bool),
 }
 
 /// The sets `S(X)` (subsumers, including `X` itself) and `R(r)` (links),
@@ -232,6 +239,9 @@ struct Completion {
     subsumers: Table<IdSet<Id>>,
     successors: Table<Links>,
     predecessors: Table<Links>,
+    /// `successors` without the links that transitivity added (spec/13 rule
+    /// 4), for transitive roles only.
+    steps: Table<Links>,
     links: IdSet<(Id, Id, Id)>,
     queue: VecDeque<Event>,
 }
@@ -243,11 +253,12 @@ impl Completion {
         }
     }
 
-    fn add_link(&mut self, r: Id, x: Id, y: Id) {
+    fn add_link(&mut self, r: Id, x: Id, y: Id, by_transitivity: bool) {
         if self.links.insert((r, x, y)) {
             self.successors.change(x, |links| link(links, r, y));
             self.predecessors.change(y, |links| link(links, r, x));
-            self.queue.push_back(Event::RolePair(r, x, y));
+            let event = Event::RolePair(r, x, y, by_transitivity);
+            self.queue.push_back(event);
         }
     }
 }
@@ -286,6 +297,7 @@ fn complete(tbox: &NormalizedTBox) -> (Numbering<ConceptId>, Completion) {
         subsumers: Table::new(),
         successors: Table::new(),
         predecessors: Table::new(),
+        steps: Table::new(),
         links: IdSet::default(),
         queue: VecDeque::new(),
     };
@@ -334,7 +346,7 @@ fn complete(tbox: &NormalizedTBox) -> (Numbering<ConceptId>, Completion) {
                 for &(r, b) in indices.nf2_by_source.get(a).into_iter().flatten() {
                     let names = indices.nf3_by_filler.get(b);
                     if !(by_cr3 && names.is_some_and(|names| names.contains(&(r, a)))) {
-                        state.add_link(r, x, b);
+                        state.add_link(r, x, b, false);
                     }
                 }
                 // CR3 (triggered by an S(Y) change, where X is the
@@ -346,7 +358,7 @@ fn complete(tbox: &NormalizedTBox) -> (Numbering<ConceptId>, Completion) {
                     }
                 }
             }
-            Event::RolePair(r, x, y) => {
+            Event::RolePair(r, x, y, by_transitivity) => {
                 // CR3 (triggered by an R(r) change).
                 if let (Some(rules), Some(sy)) =
                     (indices.nf3_by_role.get(r), state.subsumers.get(y))
@@ -369,20 +381,35 @@ fn complete(tbox: &NormalizedTBox) -> (Numbering<ConceptId>, Completion) {
                 }
                 // CR5: role hierarchy.
                 for &s in indices.role_hierarchy.get(r).into_iter().flatten() {
-                    state.add_link(s, x, y);
+                    state.add_link(s, x, y, false);
                 }
                 // CR4 forward: (x,y)∈R(r), (y,z)∈R(s), r∘s⊑t ⟹ (x,z)∈R(t).
                 for &(s, t) in indices.composition_by_first.get(r).into_iter().flatten() {
                     let targets: Vec<Id> = linked(state.successors.get(y), s).collect();
                     for z in targets {
-                        state.add_link(t, x, z);
+                        state.add_link(t, x, z, false);
                     }
                 }
                 // CR4 backward: (w,x)∈R(s), (x,y)∈R(r), s∘r⊑t ⟹ (w,y)∈R(t).
                 for &(s, t) in indices.composition_by_second.get(r).into_iter().flatten() {
                     let sources: Vec<Id> = linked(state.predecessors.get(x), s).collect();
                     for w in sources {
-                        state.add_link(t, w, y);
+                        state.add_link(t, w, y, false);
+                    }
+                }
+                // CR4 for `r∘r⊑r`: every link it adds ends in a link it did
+                // not add, so only those extend a link (spec/13 rule 4).
+                if indices.transitive.contains(&r) {
+                    if !by_transitivity {
+                        state.steps.change(x, |links| link(links, r, y));
+                        let sources: Vec<Id> = linked(state.predecessors.get(x), r).collect();
+                        for w in sources {
+                            state.add_link(r, w, y, true);
+                        }
+                    }
+                    let targets: Vec<Id> = linked(state.steps.get(y), r).collect();
+                    for z in targets {
+                        state.add_link(r, x, z, true);
                     }
                 }
             }
@@ -456,5 +483,31 @@ mod tests {
         }
         let links = state.links.len();
         assert!(links <= 2 * CONCEPTS, "{links} links");
+    }
+
+    /// Each concept is part of the next, and being part of is transitive. Every
+    /// pair is linked, but only the stated links extend others (spec/13 rule
+    /// 4); extending by all of them made a long chain cubic.
+    #[test]
+    fn transitivity_extends_links_by_stated_ones_only() {
+        const LINKS: usize = 40;
+        let id = |item| SctId::compose(item, ComponentType::Concept, None).unwrap();
+        let mut axioms = vec![Axiom::TransitiveObjectProperty(id(2000))];
+        for item in (1000..).take(LINKS) {
+            axioms.push(Axiom::SubClassOf {
+                sub: ClassExpression::Concept(id(item)),
+                sup: ClassExpression::ObjectSomeValuesFrom {
+                    attribute: id(2000),
+                    filler: Box::new(ClassExpression::Concept(id(item + 1))),
+                },
+            });
+        }
+
+        let (_, state) = complete(&crate::normalize::normalize(&axioms));
+
+        assert_eq!(state.links.len(), 820, "every pair");
+        let concepts = u32::try_from(LINKS + 1).unwrap();
+        let steps = (0..concepts).flat_map(|x| linked(state.steps.get(x), 0));
+        assert_eq!(steps.count(), LINKS, "one per stated link");
     }
 }
