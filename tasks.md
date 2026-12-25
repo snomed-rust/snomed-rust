@@ -94,6 +94,18 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Audit follow-up (2026-12-25)
+
+- [x] [Audit of 0.66.1 and the changes through `98a0c5a`](docs/audits/2026-12-25.md),
+      including mixed role groups, release directories, ECL, local checks,
+      and both coverage reports.
+- [ ] Decide how to preserve grouped and ungrouped restrictions together
+      (B1), then extend the normal-form oracle.
+- [ ] Check all requested views before writing a fake release (B2) and
+      resolve duplicate member UUIDs across refset types (B3).
+- [ ] Close the export, ECL, pre-push, and coverage gaps (B4–B7).
+      Measure the two optimization candidates in B8.
+
 ### Correctness and speed (2026-12-24)
 
 - [x] Linear work per answer for transitive attributes (spec/13 rule 4); fewer
