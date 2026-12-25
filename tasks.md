@@ -98,8 +98,12 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 - [x] Prepare the minor release for the new store and fake APIs. Link
       the website to the release and changelog using the workspace version.
-- [ ] Verify release CI, publish all ten crates and six binaries, update
-      the Homebrew formula and tap, and deploy the website.
+- [x] All nine CI jobs passed on `4f3ebd0`. Signed `v0.67.0` and published
+      all ten crates with the same per-command publish-age override as
+      0.66.1. Verified every registry checksum and source commit, all six
+      archive attestations and checksums, and the four Homebrew bottles.
+      Updated the tap at `ee2fffa` and verified the live site links after
+      the Pages deployment of `bdbb8f9`.
 
 ### Audit follow-up (2026-12-25)
 
