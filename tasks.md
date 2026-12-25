@@ -94,6 +94,13 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Release 0.67.0 (2026-12-25)
+
+- [x] Prepare the minor release for the new store and fake APIs. Link
+      the website to the release and changelog using the workspace version.
+- [ ] Verify release CI, publish all ten crates and six binaries, update
+      the Homebrew formula and tap, and deploy the website.
+
 ### Audit follow-up (2026-12-25)
 
 - [x] [Audit of 0.66.1 and the changes through `98a0c5a`](docs/audits/2026-12-25.md),

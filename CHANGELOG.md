@@ -14,13 +14,21 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.67.0] — 2026-12-25
+
+### Added
+
+- `snomed_store::list_all_release_files` lists all RF2 views in a single
+  walk. `FakeRelease::write_views` checks and writes a selection of views.
+- The Homebrew tap provides bottles for macOS and Linux on ARM and x86-64.
+
 ### Fixed
 
 - Normal forms retain restrictions stated both directly and inside a
   role group. Redundancy checks remove duplicate groups before comparing
   them and visit each implication component once.
 - Fake release generation checks every requested view recursively before
-  writing files. `FakeRelease::write_views` exposes that check to callers.
+  writing files.
 - Snapshots keep one row per member UUID across refset types. Validation
   reports each UUID reused by multiple types in `conflicting_member_ids`.
 - Directory export walks all release views once. It reports skipped files

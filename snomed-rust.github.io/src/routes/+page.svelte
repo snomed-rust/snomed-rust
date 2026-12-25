@@ -17,6 +17,7 @@
 	} from '@lilydesignsystem/svelte-headless';
 	import { page } from '$app/state';
 	import { crates } from '#lib/crates.js';
+	import workspace from '#lib/generated/workspace.json';
 	import { faqs, schemaJsonLdScript } from '#lib/schema.js';
 
 	const quickStart = `use snomed::prelude::*;
@@ -74,6 +75,11 @@ cargo add snomed --no-default-features --features ecl`;
 					subsumption queries, evaluate ECL queries, answer FHIR terminology-service operations, parse
 					OWL axioms, and classify them — all in libraries with zero external dependencies. No
 					licence yet? <code>snomed fake</code> writes a fictional release to practise on.
+				</p>
+				<p>
+					<a href={`${workspace.repository}/releases/tag/v${workspace.version}`}>Release {workspace.version}</a>
+					· <a href={`${workspace.repository}/blob/v${workspace.version}/CHANGELOG.md`}>What changed</a>
+					· Rust {workspace.rustVersion} or newer
 				</p>
 				<div class="cta-row">
 					<ActionLink href="https://github.com/snomed-rust/snomed-rust">View on GitHub</ActionLink>
