@@ -365,7 +365,7 @@ fn check_attribute_parents(
 /// the forms must imply every attribute the original ones do.
 #[test]
 fn normal_forms_lose_and_invent_nothing() {
-    for seed in 1..=SEEDS {
+    for (seed, mixed) in (1..=SEEDS).flat_map(|seed| [(seed, false), (seed, true)]) {
         let mut random = Random::new(seed);
         let (concepts, roles) = (3 + random.below(5), 1 + random.below(3));
         let (grouping, cyclic) = (random.below(2) == 0, random.below(2) == 0);
@@ -381,7 +381,12 @@ fn normal_forms_lose_and_invent_nothing() {
                         some(role(random.below(roles)), value)
                     };
                     let attributes = vec![attribute(), attribute()];
-                    if grouping {
+                    let grouped = if mixed {
+                        random.below(2) == 0
+                    } else {
+                        grouping
+                    };
+                    if grouped {
                         operands.push(some(SctId::new_unchecked(ROLE_GROUP), all_of(attributes)));
                     } else {
                         operands.extend(attributes);
@@ -435,8 +440,26 @@ fn normal_forms_lose_and_invent_nothing() {
         for ((question, before), after) in questions.iter().zip(before).zip(after) {
             assert!(
                 before == after,
-                "seed {seed}: {question:?} was {before} and is now {after} for {axioms:?}"
+                "seed {seed}, mixed={mixed}: {question:?} was {before} and is now {after} for {axioms:?}"
             );
         }
     }
+}
+
+#[test]
+fn direct_and_grouped_restrictions_survive_reconstruction() {
+    let a = concept(1);
+    let b = concept(2);
+    let plain = some(role(0), ClassExpression::Concept(b));
+    let grouped = some(SctId::new_unchecked(ROLE_GROUP), plain.clone());
+    let axioms = vec![is_a(a, all_of(vec![plain.clone(), grouped.clone()]))];
+    let report = necessary_normal_form(&axioms);
+    let rebuilt: Vec<_> = as_expressions(&report.forms[&a])
+        .into_iter()
+        .map(|e| is_a(a, e))
+        .collect();
+    assert_eq!(
+        entailed(&rebuilt, &[(a, plain), (a, grouped)]),
+        [true, true]
+    );
 }

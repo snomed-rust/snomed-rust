@@ -20,6 +20,8 @@ use super::SnapshotStore;
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ValidationReport {
+    /// UUIDs present in multiple member types, once each in UUID order (spec/09 rule 1).
+    pub conflicting_member_ids: Vec<MemberId>,
     /// Description ids whose `conceptId` isn't a known concept.
     pub dangling_description_concepts: Vec<SctId>,
     /// Relationship ids (including concrete-value relationships) whose
@@ -63,13 +65,14 @@ impl ValidationReport {
             && self.rootless_concepts.is_empty()
             && self.unsatisfied_module_dependencies.is_empty()
             && self.unverified_module_dependencies.is_empty()
+            && self.conflicting_member_ids.is_empty()
     }
 
     /// Total finding count across every category.
     pub fn issue_count(&self) -> usize {
         #[expect(
             clippy::arithmetic_side_effects,
-            reason = "RCA-EXC-2: each Vec stores >= 8-byte ids so sum of 7 lengths fits in usize"
+            reason = "RCA-EXC-2: each Vec stores >= 8-byte ids so sum of 8 lengths fits in usize"
         )]
         let total = self.dangling_description_concepts.len()
             + self.dangling_relationship_sources.len()
@@ -77,7 +80,8 @@ impl ValidationReport {
             + self.cyclic_concepts.len()
             + self.rootless_concepts.len()
             + self.unsatisfied_module_dependencies.len()
-            + self.unverified_module_dependencies.len();
+            + self.unverified_module_dependencies.len()
+            + self.conflicting_member_ids.len();
         total
     }
 }
@@ -127,6 +131,7 @@ impl SnapshotStore {
 
         let mut report = ValidationReport {
             cyclic_concepts: self.find_cyclic_concepts(),
+            conflicting_member_ids: self.conflicting_member_ids.clone(),
             ..Default::default()
         };
 
@@ -345,8 +350,9 @@ mod tests {
             rootless_concepts: ids(16),
             unsatisfied_module_dependencies: members(32),
             unverified_module_dependencies: members(64),
+            conflicting_member_ids: members(128),
         };
-        assert_eq!(report.issue_count(), 127);
+        assert_eq!(report.issue_count(), 255);
         assert!(!report.is_clean());
     }
 

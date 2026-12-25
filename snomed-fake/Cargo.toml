@@ -18,7 +18,7 @@ snomed-classify.workspace = true
 snomed-core.workspace = true
 snomed-owl.workspace = true
 snomed-rf2.workspace = true
+snomed-store.workspace = true
 
 [dev-dependencies]
 snomed-ecl.workspace = true
-snomed-store.workspace = true

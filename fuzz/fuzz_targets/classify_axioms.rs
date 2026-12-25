@@ -46,12 +46,14 @@ fuzz_target!(|data: &str| {
         }
     }
 
-    // spec/14 rules 1, 3, 5, and 7: the normal form's parents are strict
+    // spec/14 rules 1, 2, 3, 5, and 7: the normal form's parents are strict
     // entailed subsumers (never equivalent concepts), mutually
     // non-redundant, and never empty for a concept that has any strict
     // entailed subsumer — an equivalence class of parents must not
     // eliminate itself. Concepts with a stated or matched GCI plain object
-    // attribute keep at least one attribute.
+    // attribute retain an ungrouped attribute. A stated role group with
+    // a plain object attribute also needs a surviving numbered group.
+    let mut concepts_with_group = HashSet::new();
     let mut concepts_with_expected_attr = HashSet::new();
     let mut gci_object_premises: Vec<Vec<snomed_core::SctId>> = Vec::new();
     for axiom in &axioms {
@@ -63,6 +65,17 @@ fuzz_target!(|data: &str| {
                 && matches!(filler.as_ref(), ClassExpression::Concept(_)) =>
             {
                 concepts_with_expected_attr.insert(*c);
+            }
+            Axiom::SubClassOf {
+                sub: ClassExpression::Concept(c),
+                sup: ClassExpression::ObjectSomeValuesFrom { attribute, filler },
+            } if *attribute == ROLE_GROUP
+                && matches!(filler.as_ref(),
+                    ClassExpression::ObjectSomeValuesFrom { attribute, filler }
+                    if *attribute != ROLE_GROUP && matches!(filler.as_ref(), ClassExpression::Concept(_))
+                ) =>
+            {
+                concepts_with_group.insert(*c);
             }
             Axiom::SubClassOf {
                 sub: ClassExpression::ObjectIntersectionOf(ops),
@@ -86,11 +99,16 @@ fuzz_target!(|data: &str| {
         }
     }
     let nnf = necessary_normal_form(&axioms);
+    for concept in concepts_with_group {
+        if let Some(form) = nnf.forms.get(&concept) {
+            assert!(form.attributes.iter().any(|attr| attr.group != 0));
+        }
+    }
     for concept in concepts_with_expected_attr {
         if let Some(form) = nnf.forms.get(&concept) {
             assert!(
-                !form.attributes.is_empty(),
-                "a concept with a stated object attribute must retain at least one attribute"
+                form.attributes.iter().any(|attr| attr.group == 0),
+                "a concept with a stated object attribute must retain an ungrouped attribute"
             );
         }
     }
@@ -101,8 +119,8 @@ fuzz_target!(|data: &str| {
                 .all(|&sup| classification.is_subsumed_by(concept, sup))
             {
                 assert!(
-                    !form.attributes.is_empty(),
-                    "a concept satisfying a GCI premise with an object attribute conclusion must emit at least one attribute"
+                    form.attributes.iter().any(|attr| attr.group == 0),
+                    "a concept satisfying a GCI premise with an object attribute conclusion must emit an ungrouped attribute"
                 );
             }
         }

@@ -264,40 +264,51 @@ impl FakeRelease {
     ///
     /// [`FakeError::Io`], as for [`FakeRelease::write_snapshot`].
     pub fn write_view(&self, dir: &Path, view: ReleaseType) -> Result<Vec<PathBuf>, FakeError> {
-        let files = self.files_of(view);
-        for file in &files {
-            if let Some(path) = other_release_file(&dir.join(&file.path)) {
-                let source = io::ErrorKind::AlreadyExists.into();
-                return Err(FakeError::Io { path, source });
-            }
+        self.write_views(dir, &[view])
+    }
+
+    /// Writes the requested views, checking the entire tree for any of
+    /// them before creating the first file (spec/15 rule 7). Repeated
+    /// views are written once. Later I/O failures can leave earlier files.
+    pub fn write_views(
+        &self,
+        dir: &Path,
+        views: &[ReleaseType],
+    ) -> Result<Vec<PathBuf>, FakeError> {
+        let directory_error = |source| FakeError::Io {
+            path: dir.to_path_buf(),
+            source,
+        };
+        fs::create_dir_all(dir).map_err(directory_error)?;
+        let existing = snomed_store::list_all_release_files(dir)
+            .map_err(|error| directory_error(io::Error::other(error)))?;
+        if let Some((path, _)) = existing
+            .into_iter()
+            .find(|(_, file)| views.contains(&file.release_type))
+        {
+            return Err(FakeError::Io {
+                path,
+                source: io::ErrorKind::AlreadyExists.into(),
+            });
         }
         let mut written = Vec::new();
-        for file in files {
-            let path = dir.join(&file.path);
-            write_new(&path, &file.contents).map_err(|source| FakeError::Io {
-                path: path.clone(),
-                source,
-            })?;
-            written.push(path);
+        let mut seen = Vec::new();
+        for &view in views {
+            if seen.contains(&view) {
+                continue;
+            }
+            seen.push(view);
+            for file in self.files_of(view) {
+                let path = dir.join(file.path);
+                write_new(&path, &file.contents).map_err(|source| FakeError::Io {
+                    path: path.clone(),
+                    source,
+                })?;
+                written.push(path);
+            }
         }
         Ok(written)
     }
-}
-
-/// The first RF2 file, by name, in the directory `path` would go into. Two
-/// releases side by side would load as one, with clashing ids (spec/15 rule 7).
-fn other_release_file(path: &Path) -> Option<PathBuf> {
-    let entries = path.parent().and_then(|parent| fs::read_dir(parent).ok())?;
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|found| {
-            found.file_name().is_some_and(|name| {
-                let name = name.to_string_lossy();
-                name.starts_with("sct2_") || name.starts_with("der2_")
-            })
-        })
-        .min()
 }
 
 /// Creates `path` (and its parent directories), refusing to replace an

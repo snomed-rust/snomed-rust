@@ -385,6 +385,48 @@ fn export_dir_converts_every_file_in_a_release_directory() {
 }
 
 #[test]
+fn export_errors_identify_files_and_destinations() {
+    let tmp = TempDir::new("export-errors");
+    let root = tmp.path().to_str().unwrap();
+    let name = "der2_xRefset_ExtraSnapshot_INT_20250101.txt";
+    write(tmp.path(), name, "unsupported\n");
+    let (status, out, err) = run_binary(&["export", root, root]);
+    assert_eq!(status, 1);
+    assert!(out.is_empty());
+    assert!(
+        err.contains(name) && err.contains("not yet exportable") && err.contains("no exportable"),
+        "{err}"
+    );
+    let (_, _, err) = run_binary(&["export", "readme.txt"]);
+    assert!(err.contains("readme.txt"), "{err}");
+
+    let src = tmp.path().join("sct2_Concept_Snapshot_INT_20250101.txt");
+    fs::write(
+        &src,
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n",
+    )
+    .unwrap();
+    let dst = tmp.path().join("missing/output.ndjson");
+    let (src, dst) = (src.to_str().unwrap(), dst.to_str().unwrap());
+    let (status, _, err) = run_binary(&["export", src, dst]);
+    assert_eq!(status, 1);
+    assert!(err.contains(src) && err.contains(dst), "{err}");
+    let (status, _, err) = run_binary(&["export", root, src]);
+    assert_eq!(status, 1);
+    assert!(err.contains(src), "{err}");
+}
+
+#[test]
+fn fake_checks_every_requested_view_before_writing() {
+    let tmp = TempDir::new("fake-existing");
+    let root = tmp.path().to_str().unwrap();
+    assert_eq!(run_binary(&["fake", root, "--concepts", "12"]).0, 0);
+    let (status, _, err) = run_binary(&["fake", root, "--concepts", "22", "--releases", "2"]);
+    assert_eq!(status, 1, "{err}");
+    assert!(!tmp.path().join("Full").exists());
+}
+
+#[test]
 fn export_dir_skips_content_it_cannot_export_and_reports_it() {
     let tmp = TempDir::new("export-dir-skip");
     write_synthetic_release(tmp.path());
@@ -400,18 +442,18 @@ fn export_dir_skips_content_it_cannot_export_and_reports_it() {
     }
     let out_dir = tmp.path().join("ndjson-out");
 
-    let summary = snomed_cli::run(&[
-        "export".to_string(),
-        tmp.path().to_str().unwrap().to_string(),
-        out_dir.to_str().unwrap().to_string(),
-    ])
-    .unwrap();
-
+    let (status, summary, err) = run_binary(&[
+        "export",
+        tmp.path().to_str().unwrap(),
+        out_dir.to_str().unwrap(),
+    ]);
+    assert_eq!(status, 0, "{err}");
+    assert_eq!(summary.lines().count(), 1);
     assert!(
         summary.contains("exported 3 file(s), skipped 2"),
         "{summary}"
     );
-    let skipped: Vec<_> = summary.lines().skip(1).collect();
+    let skipped: Vec<_> = err.lines().collect();
     assert_eq!(skipped.len(), 2);
     for (line, dir) in skipped.iter().zip(dirs) {
         assert!(line.contains(dir.join(name).to_str().unwrap()), "{line}");
@@ -999,6 +1041,40 @@ fn classify_and_nnf_skip_owl_ontology_header_rows() {
             "{cmd}: {out}"
         );
         assert!(out.contains("64572001  Disease (disorder)"), "{cmd}: {out}");
+    }
+}
+
+#[test]
+fn validate_reports_a_uuid_reused_by_another_member_type() {
+    let tmp = TempDir::new("member-types");
+    write_synthetic_release(tmp.path());
+    let id = "80000000-0000-4000-8000-000000000001";
+    let header = "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId";
+    let fields = "900000000000207008\t900000000000534007\t138875005";
+    write(
+        tmp.path(),
+        "der2_Refset_SimpleSnapshot_INT_20250801.txt",
+        &format!("{header}\n{id}\t20250801\t1\t{fields}\n"),
+    );
+    write(
+        tmp.path(),
+        "der2_sRefset_SimpleMapSnapshot_INT_20260801.txt",
+        &format!("{header}\tmapTarget\n{id}\t20260801\t0\t{fields}\tX\n"),
+    );
+    let root = tmp.path().to_str().unwrap();
+    let (status, out, err) = run_binary(&["validate", root]);
+    assert_eq!(status, 1, "{out} {err}");
+    assert!(
+        out.contains("multiple refset member types") && out.contains(id),
+        "{out}"
+    );
+    for (query, count) in [
+        ("^ 900000000000534007", "0"),
+        ("^ 900000000000534007 {{ M active = false }}", "1"),
+    ] {
+        let (status, out, err) = run_binary(&["ecl", root, query]);
+        assert_eq!(status, 0, "{err}");
+        assert!(out.starts_with(count), "{out}");
     }
 }
 
@@ -1967,7 +2043,7 @@ fn fake_writes_a_release_every_other_command_accepts() {
     // names the file it refused to replace.
     let again = run(&["fake", dir]).unwrap_err().to_string();
     assert!(
-        again.contains("sct2_Concept_Snapshot_INT_20250801.txt"),
+        again.contains("der2_Refset_SimpleSnapshot_INT_20250801.txt"),
         "{again}"
     );
 }

@@ -4,7 +4,7 @@ mod validate;
 
 pub use validate::ValidationReport;
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use snomed_core::components::{
     AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,
@@ -19,13 +19,14 @@ use snomed_rf2::refset::{
     MemberAnnotationRefsetMember, ModuleDependencyRefsetMember, MrcmAttributeDomainRefsetMember,
     MrcmAttributeRangeRefsetMember, MrcmDomainRefsetMember, MrcmModuleScopeRefsetMember,
     OrderedAssociationRefsetMember, OrderedComponentRefsetMember, OwlExpressionRefsetMember,
-    RefsetDescriptorRefsetMember, RefsetMemberCore, SimpleMapRefsetMember, SimpleRefsetMember,
+    RefsetDescriptorRefsetMember, RefsetMember, RefsetMemberCore, SimpleMapRefsetMember,
+    SimpleRefsetMember,
 };
 
 /// Accumulates RF2 rows (from any mix of Full, Snapshot, and Delta files)
 /// and resolves each component to its latest version, per
 /// `spec/09-versioning.md`: a row replaces the stored row for the same id
-/// only when its `effectiveTime` is strictly greater.
+/// on a later date, with deterministic ties under spec/09 rule 5.
 #[derive(Debug, Default)]
 pub struct SnapshotStoreBuilder {
     concepts: HashMap<SctId, Concept>,
@@ -200,19 +201,40 @@ fn sort_index(index: &mut HashMap<SctId, Vec<SctId>>) {
     }
 }
 
+/// A type contributes at most one row per UUID. A second occurrence therefore
+/// means a cross-type conflict, even if one version is inactive (spec/09 rule 1).
+fn find_conflicts<'a>(
+    ids: impl Iterator<Item = &'a MemberId>,
+    seen: &mut HashSet<&'a MemberId>,
+    conflicts: &mut BTreeSet<MemberId>,
+) {
+    for id in ids {
+        if !seen.insert(id) {
+            conflicts.insert(*id);
+        }
+    }
+}
+
+fn member_version<T: RefsetMember>(
+    rows: &HashMap<MemberId, T>,
+    id: &MemberId,
+    kind: &'static str,
+) -> Option<(EffectiveTime, &'static str)> {
+    rows.get(id).map(|row| (row.core().effective_time, kind))
+}
+
 /// Folds one refset type's members into the type-erased, active-and-inactive
 /// `member_rows` index (spec/09 rule 4's second index): every member's
 /// shared six columns, keyed by `(refsetId, referencedComponentId)`,
 /// regardless of the type-specific columns the caller's `T` also carries.
 /// Borrows rather than consumes `members`, so this runs before the
 /// existing per-type reduction/grouping below, which still needs the map.
-fn collect_member_rows<T>(
+fn collect_member_rows<T: RefsetMember>(
     members: &HashMap<MemberId, T>,
-    core_of: impl Fn(&T) -> &RefsetMemberCore,
     into: &mut HashMap<(SctId, SctId), Vec<RefsetMemberCore>>,
 ) {
     for member in members.values() {
-        let core = core_of(member);
+        let core = member.core();
         let key = (core.refset_id, core.referenced_component_id);
         push_grouped(into, key, core.clone());
     }
@@ -445,71 +467,49 @@ impl SnapshotStoreBuilder {
 
     /// Freezes the builder into a queryable store, computing the derived
     /// indexes of `spec/09-versioning.md`.
-    pub fn build(self) -> SnapshotStore {
-        // The type-erased, active-and-inactive member index (spec/09 rule
-        // 4's second index) — computed first, and by borrowing every
-        // member map, because every other refset-member index below
-        // consumes those same maps (and drops inactive rows in the
-        // process). Backs `snomed-ecl`'s `{{ M ... }}` (spec/10 rule 18).
-        let mut member_rows: HashMap<(SctId, SctId), Vec<RefsetMemberCore>> = HashMap::new();
-        collect_member_rows(&self.simple_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(&self.language_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(&self.association_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(&self.attribute_value_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(&self.simple_map_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(&self.extended_map_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(&self.owl_expression_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(
-            &self.module_dependency_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.refset_descriptor_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.description_type_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(&self.mrcm_domain_members, |m| &m.core, &mut member_rows);
-        collect_member_rows(
-            &self.mrcm_attribute_domain_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.mrcm_attribute_range_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.mrcm_module_scope_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.ordered_component_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.ordered_association_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.component_annotation_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
-        collect_member_rows(
-            &self.member_annotation_members,
-            |m| &m.core,
-            &mut member_rows,
-        );
+    pub fn build(mut self) -> SnapshotStore {
+        // Resolve cross-type UUIDs before building any typed or shared index.
+        // The temporary set holds only references. Only conflicting UUIDs
+        // need date and type comparisons, or a lookup in another map.
+        let mut member_rows = HashMap::new();
+        macro_rules! resolve_members {
+            ($($field:ident => $ty:ident),+ $(,)?) => {{
+                let mut conflicts = BTreeSet::new();
+                let mut seen = HashSet::new();
+                $(find_conflicts(self.$field.keys(), &mut seen, &mut conflicts);)+
+                drop(seen);
+                for id in &conflicts {
+                    let versions = [$(member_version(&self.$field, id, stringify!($ty))),+];
+                    if let Some((_, winner)) = versions.into_iter().flatten().max() {
+                        $(if winner != stringify!($ty) {
+                            self.$field.remove(id);
+                        })+
+                    }
+                }
+                $(collect_member_rows(&self.$field, &mut member_rows);)+
+                conflicts.into_iter().collect()
+            }};
+        }
+        let conflicting_member_ids = resolve_members! {
+            simple_members => SimpleRefsetMember,
+            language_members => LanguageRefsetMember,
+            association_members => AssociationRefsetMember,
+            attribute_value_members => AttributeValueRefsetMember,
+            simple_map_members => SimpleMapRefsetMember,
+            extended_map_members => ExtendedMapRefsetMember,
+            owl_expression_members => OwlExpressionRefsetMember,
+            module_dependency_members => ModuleDependencyRefsetMember,
+            refset_descriptor_members => RefsetDescriptorRefsetMember,
+            description_type_members => DescriptionTypeRefsetMember,
+            mrcm_domain_members => MrcmDomainRefsetMember,
+            mrcm_attribute_domain_members => MrcmAttributeDomainRefsetMember,
+            mrcm_attribute_range_members => MrcmAttributeRangeRefsetMember,
+            mrcm_module_scope_members => MrcmModuleScopeRefsetMember,
+            ordered_component_members => OrderedComponentRefsetMember,
+            ordered_association_members => OrderedAssociationRefsetMember,
+            component_annotation_members => ComponentAnnotationRefsetMember,
+            member_annotation_members => MemberAnnotationRefsetMember,
+        };
         // Deterministic order within a pair (spec/09 rule 6): ascending by
         // member UUID, same key `group_by_refset_and_component` sorts by.
         for rows in member_rows.values_mut() {
@@ -755,6 +755,7 @@ impl SnapshotStoreBuilder {
         SnapshotStore {
             concept_ids,
             member_rows,
+            conflicting_member_ids,
             member_components,
             member_refsets,
             concepts: self.concepts,
@@ -812,6 +813,7 @@ impl SnapshotStoreBuilder {
 /// A queryable snapshot: exactly one (latest) version per component.
 #[derive(Debug)]
 pub struct SnapshotStore {
+    conflicting_member_ids: Vec<MemberId>,
     /// Every refset member's shared six columns (`RefsetMemberCore`),
     /// active *and* inactive, across all eighteen refset types, keyed by
     /// `(refsetId, referencedComponentId)`. Unlike every other
@@ -1999,6 +2001,45 @@ mod tests {
     }
 
     const ICD10_MAP: SctId = constants::ICD10_EXTENDED_MAP_REFSET;
+
+    #[test]
+    fn member_uuid_is_global_even_for_different_types_and_dates() {
+        let id = MemberId::from_u128(1);
+        let other = MemberId::from_u128(2);
+        for reverse in [false, true] {
+            for date in [20190731, 20250801] {
+                let mut b = SnapshotStore::builder();
+                let simple = SimpleRefsetMember {
+                    core: core(id, 20190731, true, ICD10_MAP, MI),
+                };
+                let map = SimpleMapRefsetMember {
+                    core: core(id, date, false, ICD10_MAP, MI),
+                    map_target: "X".into(),
+                };
+                if reverse {
+                    b.add_simple_map_member(map).add_simple_member(simple);
+                } else {
+                    b.add_simple_member(simple).add_simple_map_member(map);
+                }
+                b.add_simple_member(SimpleRefsetMember {
+                    core: core(other, date, true, ICD10_MAP, ROOT),
+                });
+                let store = b.build();
+                let report = store.validate();
+                assert_eq!(report.conflicting_member_ids, [id]);
+                assert!(!report.is_clean());
+                assert_eq!(report.issue_count(), 1);
+                assert!(store.is_member(ICD10_MAP, ROOT));
+                let tied = date == 20190731;
+                assert_eq!(store.is_member(ICD10_MAP, MI), tied);
+                assert_eq!(
+                    store.member_rows(ICD10_MAP, MI),
+                    [core(id, date, tied, ICD10_MAP, MI)]
+                );
+                assert_eq!(store.simple_map_member_rows(ICD10_MAP, MI).is_empty(), tied);
+            }
+        }
+    }
 
     #[test]
     fn simple_refset_membership() {

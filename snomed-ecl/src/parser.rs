@@ -289,7 +289,7 @@ impl Parser {
             TokenKind::And => {
                 let mut items = vec![first];
                 while matches!(self.peek().kind, TokenKind::And) {
-                    self.advance()?;
+                    self.advance_boolean()?;
                     items.push(self.parse_sub_expression_constraint()?);
                 }
                 self.reject_trailing_compound_operator("AND")?;
@@ -298,14 +298,14 @@ impl Parser {
             TokenKind::Or => {
                 let mut items = vec![first];
                 while matches!(self.peek().kind, TokenKind::Or) {
-                    self.advance()?;
+                    self.advance_boolean()?;
                     items.push(self.parse_sub_expression_constraint()?);
                 }
                 self.reject_trailing_compound_operator("OR")?;
                 Ok(ExpressionConstraint::Or(items))
             }
             TokenKind::Minus => {
-                self.advance()?;
+                self.advance_boolean()?;
                 let second = self.parse_sub_expression_constraint()?;
                 if matches!(
                     self.peek().kind,
@@ -703,7 +703,7 @@ impl Parser {
     fn parse_member_filter_list(&mut self) -> Result<Vec<MemberFilterKind>, EclError> {
         let mut filters = vec![self.parse_member_filter_kind()?];
         while matches!(self.peek().kind, TokenKind::And) {
-            self.advance()?;
+            self.advance_boolean()?;
             filters.push(self.parse_member_filter_kind()?);
         }
         Ok(filters)
@@ -1229,7 +1229,7 @@ impl Parser {
     fn parse_description_filter_list(&mut self) -> Result<Vec<DescriptionFilterKind>, EclError> {
         let mut filters = vec![self.parse_description_filter_kind()?];
         while matches!(self.peek().kind, TokenKind::And) {
-            self.advance()?;
+            self.advance_boolean()?;
             filters.push(self.parse_description_filter_kind()?);
         }
         Ok(filters)
@@ -1547,7 +1547,7 @@ impl Parser {
     fn parse_concept_filter_list(&mut self) -> Result<Vec<ConceptFilterKind>, EclError> {
         let mut filters = vec![self.parse_concept_filter_kind()?];
         while matches!(self.peek().kind, TokenKind::And) {
-            self.advance()?;
+            self.advance_boolean()?;
             filters.push(self.parse_concept_filter_kind()?);
         }
         Ok(filters)
@@ -1774,7 +1774,7 @@ impl Parser {
             TokenKind::And => {
                 let mut items = vec![first];
                 while matches!(self.peek().kind, TokenKind::And) {
-                    self.advance()?;
+                    self.advance_boolean()?;
                     items.push(self.parse_sub_refinement()?);
                 }
                 self.reject_trailing_refinement_operator("AND")?;
@@ -1783,7 +1783,7 @@ impl Parser {
             TokenKind::Or => {
                 let mut items = vec![first];
                 while matches!(self.peek().kind, TokenKind::Or) {
-                    self.advance()?;
+                    self.advance_boolean()?;
                     items.push(self.parse_sub_refinement()?);
                 }
                 self.reject_trailing_refinement_operator("OR")?;
@@ -1856,7 +1856,7 @@ impl Parser {
             TokenKind::And => {
                 let mut items = vec![first];
                 while matches!(self.peek().kind, TokenKind::And) {
-                    self.advance()?;
+                    self.advance_boolean()?;
                     items.push(self.parse_sub_attribute_set()?);
                 }
                 self.reject_trailing_refinement_operator("AND")?;
@@ -1865,7 +1865,7 @@ impl Parser {
             TokenKind::Or => {
                 let mut items = vec![first];
                 while matches!(self.peek().kind, TokenKind::Or) {
-                    self.advance()?;
+                    self.advance_boolean()?;
                     items.push(self.parse_sub_attribute_set()?);
                 }
                 self.reject_trailing_refinement_operator("OR")?;
@@ -2100,6 +2100,19 @@ impl Parser {
         let second = self.peek().pos;
         self.expect(TokenKind::RBrace, "`}`")?;
         self.reject_separator_before(second, "an unbroken `}}`")
+    }
+
+    /// The ABNF requires mws after a word operator. Check here because
+    /// "or" in a language filter is a code and can precede a closing delimiter.
+    fn advance_boolean(&mut self) -> Result<(), EclError> {
+        let op = self.advance()?;
+        if !self.lexer.is_comma(op.pos) && !self.lexer.has_separator_before(self.peek().pos) {
+            return Err(Self::unexpected(
+                self.peek(),
+                "whitespace or a comment after a Boolean operator",
+            ));
+        }
+        Ok(())
     }
 
     fn reject_separator_before(&self, pos: usize, expected: &'static str) -> Result<(), EclError> {
@@ -5539,6 +5552,31 @@ mod tests {
             parse("* {{ D id < 138875005 }}"),
             Err(EclError::UnexpectedToken { .. })
         ));
+    }
+
+    #[test]
+    fn word_operators_require_a_trailing_separator() {
+        for bad in [
+            "138875005 AND(*)",
+            "138875005 OR<138875005",
+            "* MINUS(138875005)",
+            "* and*",
+            "* : 363698007 = * OR(363698007 = *)",
+        ] {
+            assert!(
+                matches!(parse(bad), Err(EclError::UnexpectedToken { .. })),
+                "{bad}"
+            );
+        }
+        for good in [
+            "* AND/*ok*/(*)",
+            "* or *",
+            "* MINUS/*ok*/*",
+            "*,(*)",
+            "* {{ D language = (en or) }}",
+        ] {
+            assert!(parse(good).is_ok(), "{good}");
+        }
     }
 
     #[test]

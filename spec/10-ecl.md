@@ -271,11 +271,10 @@ MINUS-arity violation as the more specific `EclError::ExclusionTakesTwoOperands`
 ### Keywords are case-insensitive; `,` is an alternate spelling for `AND`
 
 The ABNF spells out `conjunction` as `(("a"/"A") ("n"/"N") ("d"/"D") mws) /
-","` — each letter is an upper/lower alternation, and a bare comma is a
-second valid spelling. So `and`, `AND`, `And`, and `,` are all the same
-token. Likewise `OR`/`or` and `MINUS`/`minus`. This implementation's lexer
-matches keywords case-insensitively and lexes `,` directly as the `AND`
-token.
+","`. The word operators `AND`, `OR` and `MINUS` are case-insensitive
+and MUST be followed by whitespace or a comment (`mws`). A comma is
+also a conjunction and needs no separator. The language code `or`
+is independent of this operator rule.
 
 ## Hierarchy operators
 

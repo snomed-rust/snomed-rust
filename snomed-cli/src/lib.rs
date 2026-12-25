@@ -211,11 +211,12 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 )
                 .arg(full())
         },
-        run: |m, _| {
+        run: |m, notes| {
             cmd_export(
                 text(m, "input"),
                 optional_text(m, "output"),
                 m.get_flag("full"),
+                notes,
             )
         },
     },
@@ -755,6 +756,11 @@ fn cmd_validate(
         "active concepts with no IS-A parent (spec/07 rule 2)",
         &report.rootless_concepts,
     );
+    write_ids(
+        &mut out,
+        "UUIDs used by multiple refset member types",
+        &report.conflicting_member_ids,
+    );
     if !report.unsatisfied_module_dependencies.is_empty() {
         let _ = writeln!(
             out,
@@ -799,7 +805,7 @@ fn write_unchecked_files(out: &mut String, files: &LoadReport) {
     }
 }
 
-fn write_ids(out: &mut String, label: &str, ids: &[SctId]) {
+fn write_ids(out: &mut String, label: &str, ids: &[impl std::fmt::Display]) {
     if ids.is_empty() {
         return;
     }
@@ -1074,10 +1080,7 @@ fn cmd_fake(matches: &ArgMatches) -> Result<String, Box<dyn Error>> {
     } else {
         &[ReleaseType::Full, ReleaseType::Snapshot, ReleaseType::Delta]
     };
-    let mut written = Vec::new();
-    for &view in views {
-        written.extend(release.write_view(Path::new(output_dir), view)?);
-    }
+    let written = release.write_views(Path::new(output_dir), views)?;
 
     let is_a = release
         .relationships
@@ -1176,16 +1179,18 @@ fn cmd_ecl(dir: &str, expr_str: &str, notes: Notes<'_>) -> Result<String, Box<dy
     Ok(out)
 }
 
-/// An export that failed, naming the file being read (spec/16 rule 5).
+/// An export that failed, naming its input and any destination (spec/16 rule 5).
 #[derive(Debug)]
 struct ExportError {
+    destination: Option<PathBuf>,
     path: PathBuf,
     source: Box<dyn Error>,
 }
 
 impl ExportError {
-    fn new(path: &Path, source: Box<dyn Error>) -> Self {
+    fn new(path: &Path, destination: Option<&Path>, source: Box<dyn Error>) -> Self {
         ExportError {
+            destination: destination.map(Path::to_owned),
             path: path.to_path_buf(),
             source,
         }
@@ -1194,7 +1199,16 @@ impl ExportError {
 
 impl std::fmt::Display for ExportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "exporting {}: {}", self.path.display(), self.source)
+        let input = self.path.display();
+        match &self.destination {
+            Some(output) => write!(
+                f,
+                "exporting {input} to {}: {}",
+                output.display(),
+                self.source
+            ),
+            None => write!(f, "exporting {input}: {}", self.source),
+        }
     }
 }
 
@@ -1208,7 +1222,12 @@ impl Error for ExportError {
 /// whole-release-directory mode (`export <release-dir> <output-dir>
 /// [--full]`), auto-detected by whether the first argument is a directory —
 /// so the common single-file shape needs no extra flag.
-fn cmd_export(input: &str, output: Option<&str>, full: bool) -> Result<String, Box<dyn Error>> {
+fn cmd_export(
+    input: &str,
+    output: Option<&str>,
+    full: bool,
+    notes: Notes<'_>,
+) -> Result<String, Box<dyn Error>> {
     let is_dir = Path::new(input).is_dir();
     if full && !is_dir {
         return Err(format!(
@@ -1218,7 +1237,7 @@ fn cmd_export(input: &str, output: Option<&str>, full: bool) -> Result<String, B
     }
     if is_dir {
         let out_dir = output.ok_or("usage: snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]")?;
-        cmd_export_dir(input, out_dir, release_type(full))
+        cmd_export_dir(input, out_dir, release_type(full), notes)
     } else {
         cmd_export_file(input, output)
     }
@@ -1229,21 +1248,21 @@ fn cmd_export(input: &str, output: Option<&str>, full: bool) -> Result<String, B
 /// dispatch — same content types, just serialized instead of stored.
 fn cmd_export_file(input: &str, output: Option<&str>) -> Result<String, Box<dyn Error>> {
     let path = Path::new(input);
-    let file_name = utf8_file_name(path)?;
-    let parsed = ReleaseFileName::parse(file_name)?;
-    let export = exporter_for(&parsed)?;
+    let failure = |source| ExportError::new(path, output.map(Path::new), source);
+    let file_name = utf8_file_name(path).map_err(failure)?;
+    let parsed = ReleaseFileName::parse(file_name).map_err(|e| failure(e.into()))?;
+    let export = exporter_for(&parsed).map_err(|e| failure(e.into()))?;
 
     match output {
         Some(out_path) => {
-            reject_input_as_output([path], Path::new(out_path))?;
-            let line_count = export(path, ExportTarget::File(Path::new(out_path)))
-                .map_err(|source| ExportError::new(path, source))?;
+            protect_inputs([path])(Path::new(out_path))?;
+            let line_count =
+                export(path, ExportTarget::File(Path::new(out_path))).map_err(failure)?;
             Ok(format!("wrote {line_count} line(s) to {out_path}\n"))
         }
         None => {
             let mut ndjson = String::new();
-            export(path, ExportTarget::Buffer(&mut ndjson))
-                .map_err(|source| ExportError::new(path, source))?;
+            export(path, ExportTarget::Buffer(&mut ndjson)).map_err(failure)?;
             Ok(ndjson)
         }
     }
@@ -1262,24 +1281,28 @@ fn cmd_export_dir(
     dir: &str,
     out_dir: &str,
     release_type: ReleaseType,
+    notes: Notes<'_>,
 ) -> Result<String, Box<dyn Error>> {
-    let mut protected = Vec::new();
-    let mut files = Vec::new();
-    for view in [ReleaseType::Full, ReleaseType::Snapshot, ReleaseType::Delta] {
-        let found = snomed_store::list_release_files(Path::new(dir), view)?;
-        protected.extend(found.iter().map(|(path, _)| path.clone()));
-        if view == release_type {
-            files = found;
-        }
-    }
+    let files = snomed_store::list_all_release_files(Path::new(dir))?;
+    let check_destination = protect_inputs(files.iter().map(|(path, _)| path.as_path()));
     let mut jobs = Vec::new();
-    let mut skipped = Vec::new();
+    let mut skipped = 0_usize;
     let mut outputs = std::collections::BTreeMap::new();
-    for (path, parsed) in &files {
+    for (path, parsed) in files
+        .iter()
+        .filter(|(_, file)| file.release_type == release_type)
+    {
         let export = match exporter_for(parsed) {
             Ok(export) => export,
             Err(reason) => {
-                skipped.push((path, reason));
+                #[expect(
+                    clippy::arithmetic_side_effects,
+                    reason = "RCA-EXC-2: at most one skip per entry in the files vector"
+                )]
+                {
+                    skipped += 1;
+                }
+                notes(&format!("  skipped {}: {reason}", path.display()));
                 continue;
             }
         };
@@ -1307,7 +1330,7 @@ fn cmd_export_dir(
     // paths target the same file (spec/02-release-types.md, "Exporting").
     let mut published = std::collections::BTreeMap::new();
     for (path, destination, _) in &jobs {
-        reject_input_as_output(protected.iter().map(PathBuf::as_path), destination)?;
+        check_destination(destination)?;
         let target = publication_key(destination)?;
         if let Some(first) = published.insert(target, path.as_path()) {
             return Err(format!(
@@ -1320,23 +1343,16 @@ fn cmd_export_dir(
         }
     }
 
-    fs::create_dir_all(out_dir)?;
+    fs::create_dir_all(out_dir).map_err(|e| format!("creating output directory {out_dir}: {e}"))?;
     let exported = jobs.len();
     for (path, destination, export) in jobs {
         export(path, ExportTarget::File(&destination))
-            .map_err(|source| ExportError::new(path, source))?;
+            .map_err(|source| ExportError::new(path, Some(&destination), source))?;
     }
 
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "exported {exported} file(s), skipped {} to {out_dir}",
-        skipped.len()
-    );
-    for (path, reason) in &skipped {
-        let _ = writeln!(out, "  skipped {}: {reason}", path.display());
-    }
-    Ok(out)
+    Ok(format!(
+        "exported {exported} file(s), skipped {skipped} to {out_dir}\n"
+    ))
 }
 
 fn utf8_file_name(path: &Path) -> Result<&str, Box<dyn Error>> {
@@ -1483,33 +1499,30 @@ where
     Ok(count)
 }
 
-/// True when both paths name one existing file: the same device and inode,
-/// so a symbolic link, a hard link, and another spelling all count.
+/// Include aliases through symbolic links and hard links.
 #[cfg(unix)]
-fn same_file(left: &Path, right: &Path) -> bool {
+fn file_identity(path: &Path) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
-
-    let identity = |path| fs::metadata(path).map(|m| (m.dev(), m.ino())).ok();
-    identity(left).is_some_and(|found| identity(right) == Some(found))
+    fs::metadata(path).ok().map(|m| (m.dev(), m.ino()))
 }
 
-/// The standard library has no portable file identity, so resolved paths are
-/// compared. A hard link is not detected here; [`write_replacing`] replaces
-/// that name and so leaves the input's content alone.
+/// Portable fallback. Replacing a hard link leaves the input's contents alone.
 #[cfg(not(unix))]
-fn same_file(left: &Path, right: &Path) -> bool {
-    let resolved = |path| fs::canonicalize(path).ok();
-    resolved(left).is_some_and(|found| resolved(right) == Some(found))
+fn file_identity(path: &Path) -> Option<PathBuf> {
+    fs::canonicalize(path).ok()
 }
 
-fn reject_input_as_output<'a>(
+/// Index all views once. Keep the first input in traversal order for diagnostics.
+fn protect_inputs<'a>(
     inputs: impl IntoIterator<Item = &'a Path>,
-    destination: &Path,
-) -> Result<(), Box<dyn Error>> {
-    match inputs
-        .into_iter()
-        .find(|input| same_file(input, destination))
-    {
+) -> impl Fn(&Path) -> Result<(), Box<dyn Error>> + 'a {
+    let mut protected = std::collections::HashMap::new();
+    for path in inputs {
+        if let Some(key) = file_identity(path) {
+            protected.entry(key).or_insert(path);
+        }
+    }
+    move |destination| match file_identity(destination).and_then(|key| protected.get(&key)) {
         Some(input) => Err(format!(
             "output {} is an input file ({}); choose another output",
             destination.display(),
@@ -1767,6 +1780,12 @@ mod tests {
         let missing_file = root.join("sct2_Concept_Snapshot_INT_20240131.txt");
         assert!(run(&args(&["export", missing_file.to_str().unwrap()])).is_err());
 
+        let destination = root.join("missing-input.ndjson");
+        let error =
+            cmd_export_file(missing_file.to_str().unwrap(), destination.to_str()).unwrap_err();
+        assert!(error.to_string().contains("missing-input.ndjson"));
+        assert!(!destination.exists());
+
         fs::write(&missing_file, "malformed header\n").unwrap();
         assert!(run(&args(&["export", missing_file.to_str().unwrap()])).is_err());
 
@@ -1796,9 +1815,13 @@ mod tests {
 
         let out_file = root.join("out-file");
         fs::write(&out_file, "not a directory").unwrap();
-        assert!(
-            cmd_export_dir(root_text, out_file.to_str().unwrap(), ReleaseType::Snapshot).is_err()
-        );
+        assert!(cmd_export_dir(
+            root_text,
+            out_file.to_str().unwrap(),
+            ReleaseType::Snapshot,
+            &mut |_| {}
+        )
+        .is_err());
 
         let release = root.join("release");
         let out_dir = root.join("out-dir");
@@ -1808,7 +1831,8 @@ mod tests {
         assert!(cmd_export_dir(
             release.to_str().unwrap(),
             out_dir.to_str().unwrap(),
-            ReleaseType::Snapshot
+            ReleaseType::Snapshot,
+            &mut |_| {}
         )
         .is_err());
 
@@ -1823,11 +1847,18 @@ mod tests {
         assert!(cmd_export_dir(
             release.to_str().unwrap(),
             out_dir.to_str().unwrap(),
-            ReleaseType::Snapshot
+            ReleaseType::Snapshot,
+            &mut |_| {}
         )
         .is_err());
 
-        assert!(cmd_export_dir(missing, out_dir.to_str().unwrap(), ReleaseType::Snapshot).is_err());
+        assert!(cmd_export_dir(
+            missing,
+            out_dir.to_str().unwrap(),
+            ReleaseType::Snapshot,
+            &mut |_| {}
+        )
+        .is_err());
 
         fs::remove_dir_all(root).unwrap();
     }
@@ -1948,7 +1979,8 @@ mod tests {
     fn summary_writers_handle_empty_present_and_capped_lists() {
         let id = SctId::parse("138875005").unwrap();
         let mut out = String::new();
-        write_ids(&mut out, "none", &[]);
+        let empty: &[SctId] = &[];
+        write_ids(&mut out, "none", empty);
         assert!(out.is_empty());
         write_ids(&mut out, "roots", &[id]);
         assert!(out.contains("roots (1)"));

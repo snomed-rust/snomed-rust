@@ -34,6 +34,7 @@ HAS_REFS=0
 NON_DELETE=0
 REFS_LIST=""
 FIRST_REMOTE_OID=""
+MIXED_BASES=0
 
 while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
 	[ -n "${local_ref:-}" ] || continue
@@ -41,8 +42,10 @@ while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
 	if [ "$local_oid" != "$ZERO_OID" ]; then
 		NON_DELETE=1
 		REFS_LIST="${REFS_LIST}${local_ref}=${local_oid} "
-		if [ -z "$FIRST_REMOTE_OID" ] && [ -n "${remote_oid:-}" ] && [ "$remote_oid" != "$ZERO_OID" ]; then
+		if [ -z "$FIRST_REMOTE_OID" ]; then
 			FIRST_REMOTE_OID="$remote_oid"
+		elif [ "$FIRST_REMOTE_OID" != "$remote_oid" ]; then
+			MIXED_BASES=1
 		fi
 	fi
 done
@@ -75,24 +78,28 @@ else
 	TREE_SIG="dirty:${S_CK}:${D_CK}"
 fi
 
-STAMP_KEY="${MODE}|${HEAD_OID}|${REFS_KEY}|${TREE_SIG}"
-
-# What to compare with in `changed` mode: the remote's old commit, or for a new
-# branch the remote's main. A bare --changed would only look at uncommitted
-# files, not at the commits being pushed.
+# Resolve the base once for both the stamp and the comparison. Only a new
+# branch can use a tracking ref in place of its missing old commit.
 CHANGED_BASE=""
 if [ "$MODE" = "changed" ]; then
-	for candidate in "$FIRST_REMOTE_OID" "refs/remotes/$REMOTE_NAME/main" refs/remotes/origin/main; do
-		if [ -n "$candidate" ] && git rev-parse -q --verify "$candidate^{commit}" >/dev/null 2>&1; then
-			CHANGED_BASE="$candidate"
-			break
+	if [ "$MIXED_BASES" -eq 0 ]; then
+		if [ "$FIRST_REMOTE_OID" = "$ZERO_OID" ]; then
+			for candidate in "refs/remotes/$REMOTE_NAME/main" refs/remotes/origin/main; do
+				if CHANGED_BASE="$(git rev-parse -q --verify "$candidate^{commit}" 2>/dev/null)"; then
+					break
+				fi
+			done
+		elif [ -n "$FIRST_REMOTE_OID" ]; then
+			CHANGED_BASE="$(git rev-parse -q --verify "$FIRST_REMOTE_OID^{commit}" 2>/dev/null)" || CHANGED_BASE=""
 		fi
-	done
+	fi
 	if [ -z "$CHANGED_BASE" ]; then
-		echo "pre-push: no known base to compare with; running the smoke checks" >&2
+		echo "pre-push: no single known comparison base, running the smoke checks" >&2
 		MODE_ARG="--smoke"
 	fi
 fi
+
+STAMP_KEY="${MODE}|${HEAD_OID}|${REFS_KEY}|${TREE_SIG}|${CHANGED_BASE}"
 
 run_ci_local() {
 	if [ -n "$CHANGED_BASE" ]; then

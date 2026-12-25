@@ -78,7 +78,10 @@ Every row of the first release version is active, in the core module
    it fails with `FakeError::Io` naming the path. Files written before the
    failure stay in place. Nor may it write into a view that already holds an
    RF2 file, whatever its date: two fake releases side by side would load as
-   one, with the same ids. That fails the same way, before writing anything.
+   one, with the same ids. Check all requested views together before writing
+   any file. Use the same recursive file selection as the loader (spec/02
+   rules 1 and 2), including resolution errors and nested directories.
+   Name the first conflicting file in path order.
 8. **Names.** Every concept MUST have exactly one active fully specified
    name, `<term> (<semantic tag>)`, and one active synonym, `<term>`, both
    preferred in the US English language refset. A generated concept takes
