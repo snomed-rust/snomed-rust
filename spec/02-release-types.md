@@ -113,6 +113,10 @@ reports nothing (there is no `LoadReport` in its return shape), unlike
 `load_release_dir`, which records skipped files. Callers needing the
 skip report must use `load_release_dir`.
 
+`list_all_release_files(dir)` selects all three views in one walk, applying
+alias selection independently within each view. Generation checks the
+requested views against this list and export protects all its inputs.
+
 ## Exporting
 
 `snomed export` writes files, so it MUST NOT lose data that already

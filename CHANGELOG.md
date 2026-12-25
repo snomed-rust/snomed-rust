@@ -14,6 +14,21 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Fixed
+
+- Normal forms retain restrictions stated both directly and inside a
+  role group. Redundancy checks remove duplicate groups before comparing
+  them and visit each implication component once.
+- Fake release generation checks every requested view recursively before
+  writing files. `FakeRelease::write_views` exposes that check to callers.
+- Snapshots keep one row per member UUID across refset types. Validation
+  reports each UUID reused by multiple types in `conflicting_member_ids`.
+- Directory export walks all release views once. It reports skipped files
+  on stderr even if none can be exported. File errors identify the
+  affected paths.
+- ECL requires whitespace or a comment after `AND`, `OR` and `MINUS`.
+  Comma conjunctions still need no separator.
+
 ## [0.66.1] — 2026-12-24
 
 ### Fixed

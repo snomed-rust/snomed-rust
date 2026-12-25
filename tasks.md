@@ -99,12 +99,25 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 - [x] [Audit of 0.66.1 and the changes through `98a0c5a`](docs/audits/2026-12-25.md),
       including mixed role groups, release directories, ECL, local checks,
       and both coverage reports.
-- [ ] Decide how to preserve grouped and ungrouped restrictions together
-      (B1), then extend the normal-form oracle.
-- [ ] Check all requested views before writing a fake release (B2) and
-      resolve duplicate member UUIDs across refset types (B3).
-- [ ] Close the export, ECL, pre-push, and coverage gaps (B4–B7).
-      Measure the two optimization candidates in B8.
+- [x] Preserve grouped and direct restrictions together (B1). Check
+      250 mixed cases alongside the 250 original cases, inherited and
+      general inclusion attributes, and all 4,096 four-node implication graphs.
+- [x] Check every requested fake view recursively before writing (B2).
+      Resolve snapshot UUIDs globally and report cross-type conflicts (B3).
+- [x] Report export skips on stderr and name both paths on error (B4).
+      Require separators after ECL word operators (B5). Key changed-mode
+      passes by resolved base (B6). Reject malformed LLVM records (B7).
+- [x] Deduplicate groups and reduce by strongly connected component.
+      Scan all views once and index protected input files (B8).
+      Compared release binaries at `69691cc` and with fixes on Apple
+      Silicon. Outputs matched. Median elapsed time over 31 runs per
+      build, alternating order after warm-up, includes CLI startup.
+
+| Synthetic fixture | Before | After |
+|---|---:|---:|
+| `nnf` on 200 copies of a single role group | 71.28 ms | 7.45 ms |
+| `nnf` on `fake --concepts 500 --seed 3` | 10.43 ms | 10.45 ms |
+| Export 100 one-row Concept files from 300 across three views | 89.89 ms | 20.67 ms |
 
 ### Correctness and speed (2026-12-24)
 

@@ -35,6 +35,30 @@ def production_path(raw, root):
     return relative.as_posix()
 
 
+def checked_records(function, field, file_count):
+    """Validate LLVM records before excluding non-code or out-of-tree paths."""
+    records = function.get(field, [] if field == "branches" else None)
+    if not isinstance(records, list):
+        raise CoverageError(f"LLVM coverage {field} must be a list")
+    # Regions have one execution count and branches have two. Both end
+    # with the file index, expanded file index, and region kind.
+    size = 9 if field == "branches" else 8
+    kinds = (4, 6) if field == "branches" else (0, 1, 2, 3, 5)
+    for record in records:
+        if (
+            not isinstance(record, list)
+            or len(record) != size
+            or any(type(n) is not int or n < 0 for n in record)
+            or record[-1] not in kinds
+            or min(record[:4]) == 0
+            or record[:2] > record[2:4]
+        ):
+            raise CoverageError(f"invalid LLVM coverage {field} record")
+        if record[-3] >= file_count or record[-2] >= file_count:
+            raise CoverageError(f"invalid LLVM coverage {field} file index")
+        yield record
+
+
 def analyze(report, root):
     """Return deduplicated maps for regions, functions, and lines."""
     try:
@@ -60,41 +84,31 @@ def analyze(report, root):
     for function in functions:
         if not isinstance(function, dict):
             raise CoverageError("LLVM coverage function entry must be an object")
-        filenames = function.get("filenames", [])
+        filenames = function.get("filenames")
+        if not isinstance(filenames, list) or not filenames or not all(
+            isinstance(path, str) and path for path in filenames
+        ):
+            raise CoverageError("LLVM coverage filenames must be a list of paths")
         function_regions = []
         function_count = 0
-        for region in function.get("regions", []):
-            if not isinstance(region, list) or len(region) < 8 or region[7] != 0:
+        for region in checked_records(function, "regions", len(filenames)):
+            if region[7] != 0:
                 continue
-            file_id = region[5]
-            if not isinstance(file_id, int) or not 0 <= file_id < len(filenames):
-                continue
-            path = production_path(filenames[file_id], root)
+            path = production_path(filenames[region[5]], root)
             if path is None:
                 continue
             coordinates = region[0:4]
             count = region[4]
-            if not all(isinstance(value, int) for value in [*coordinates, count]):
-                raise CoverageError("LLVM coverage region coordinates must be integers")
             key = (path, *coordinates)
             regions[key] = max(regions.get(key, 0), count)
             function_regions.append(key)
             function_count = max(function_count, count)
-        for branch in function.get("branches", []):
-            if not isinstance(branch, list) or len(branch) < 7:
-                continue
-            file_id = branch[6]
-            if not isinstance(file_id, int) or not 0 <= file_id < len(filenames):
-                continue
-            path = production_path(filenames[file_id], root)
+        for branch in checked_records(function, "branches", len(filenames)):
+            path = production_path(filenames[branch[6]], root)
             if path is None:
                 continue
             coordinates = branch[0:4]
             true_count, false_count = branch[4], branch[5]
-            if not all(
-                isinstance(value, int) for value in [*coordinates, true_count, false_count]
-            ):
-                raise CoverageError("LLVM coverage branch coordinates must be integers")
             true_key = (path, *coordinates, "true")
             false_key = (path, *coordinates, "false")
             branches[true_key] = max(branches.get(true_key, 0), true_count)
@@ -225,6 +239,28 @@ def self_test():
         pass
     else:
         raise AssertionError("malformed coverage report was accepted")
+    # Valid covered data alongside a bad record must still fail, including
+    # records pointing to files that would normally be filtered out.
+    for field, bad in [
+        ("regions", [1, 1, 1, 2, 0, 99, 0, 0]),
+        ("branches", [1, 1, 1, 2, 0, 0, 99, 0, 4]),
+        ("regions", [1, 1, 1, 2, 0, 0, 99, 1]),
+        ("branches", [1, 1, 1, 2, 0, 0, False, 0, 4]),
+        ("regions", [1, 1, 1, 2, -1, 0, 0, 0]),
+        ("regions", [2, 1, 1, 2, 1, 0, 0, 0]),
+        ("branches", [1, 1, 1, 2, 0, 0, 0]),
+        ("regions", [1, 1, 1, 2, 1, 0, 0, 99]),
+        ("branches", [1, 1, 1, 2, 1, 1, 0, 0, 0]),
+        ("regions", None),
+    ]:
+        extra = {"filenames": ["/workspace/crate/tests/api.rs"], "regions": []}
+        extra[field] = [bad]
+        mixed = {"data": [*branched["data"], {"functions": [extra]}]}
+        try:
+            require_branches(analyze(mixed, root))
+        except CoverageError:
+            continue
+        raise AssertionError(f"accepted malformed {field} record {bad}")
     print("Production coverage checker self-test passed.")
 
 

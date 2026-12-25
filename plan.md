@@ -12,6 +12,18 @@ Method: **specification-driven development.** Each behavior is written down in
 before it is implemented; code cites the spec file it implements; tests encode
 the spec's normative rules. Day-to-day execution items live in `tasks.md`.
 
+## Audit follow-up (2026-12-25)
+
+Keep direct and role-grouped attributes in separate redundancy pools so a
+normal form preserves the two different OWL restrictions (spec/14 rule 2).
+Use the same directory selection for export and generation as for loading.
+This makes the existing workspace crate `snomed-store` a regular dependency
+of `snomed-fake` in place of its development-only use. No external crate
+is added.
+Resolve member UUIDs across all snapshot indexes before grouping. Preserve
+per-type history and report cross-type conflicts in validation (spec/09
+rules 1 and 5).
+
 ## Phases 0-7 — building the workspace ✅ (2026-08-02 .. 2026-08-05)
 
 Each phase's full design narrative — what was tried, what a source

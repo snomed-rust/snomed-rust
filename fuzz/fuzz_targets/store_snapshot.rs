@@ -51,6 +51,20 @@ fuzz_target!(|rows: Vec<RowSpec>| {
         "snapshot construction must be insertion-order independent"
     );
 
+    // Rule 1: all member types share one UUID space.
+    let mut seen = BTreeSet::new();
+    for rid in store.member_refset_ids() {
+        for cid in store.member_components(rid) {
+            for row in store.member_rows(rid, cid) {
+                assert!(seen.insert(row.id));
+            }
+        }
+    }
+    assert_eq!(
+        store.validate().conflicting_member_ids,
+        reversed_store.validate().conflicting_member_ids
+    );
+
     // Rule 6: global derived id sequences ascend.
     let active_ids: Vec<SctId> = store.active_concepts().map(|c| c.id).collect();
     assert!(

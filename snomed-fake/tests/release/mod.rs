@@ -467,11 +467,14 @@ fn writing_never_overwrites_and_reports_the_path() {
     let concept_file = tmp
         .path()
         .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20250801.txt");
+    let first = tmp
+        .path()
+        .join("Snapshot/Refset/Content/der2_Refset_SimpleSnapshot_INT_20250801.txt");
     let before = fs::read_to_string(&concept_file).unwrap();
     let error = release.write_snapshot(tmp.path()).unwrap_err();
     match &error {
         FakeError::Io { path, source } => {
-            assert_eq!(path, &concept_file);
+            assert_eq!(path, &first);
             assert_eq!(source.kind(), io::ErrorKind::AlreadyExists);
         }
         other => panic!("{other:?}"),
@@ -484,7 +487,7 @@ fn writing_never_overwrites_and_reports_the_path() {
     let later_release = generate(&later).unwrap();
     match later_release.write_snapshot(tmp.path()) {
         Err(FakeError::Io { path, source }) => {
-            assert_eq!(path, concept_file);
+            assert_eq!(path, first);
             assert_eq!(source.kind(), io::ErrorKind::AlreadyExists);
         }
         other => panic!("{other:?}"),
@@ -503,10 +506,54 @@ fn writing_never_overwrites_and_reports_the_path() {
     assert!(matches!(refused, Err(FakeError::Io { .. })), "{refused:?}");
 
     // A directory that cannot be created is an error too.
+    let blocked = tmp.path().join("blocked");
+    fs::create_dir(&blocked).unwrap();
+    fs::write(blocked.join("Snapshot"), "").unwrap();
+    assert!(matches!(
+        release.write_snapshot(&blocked),
+        Err(FakeError::Io { .. })
+    ));
+
     let blocker = tmp.path().join("file");
     fs::write(&blocker, "").unwrap();
     assert!(matches!(
         release.write_snapshot(&blocker),
         Err(FakeError::Io { .. })
     ));
+}
+
+#[test]
+fn preflight_checks_all_requested_views_recursively() {
+    let tmp = TempDir::new("preflight");
+    let release = release(3, 12);
+    let nested = tmp.path().join("Snapshot/previous");
+    release.write_snapshot(&nested).unwrap();
+    let result = release.write_views(tmp.path(), &[ReleaseType::Full, ReleaseType::Snapshot]);
+    assert!(matches!(result, Err(FakeError::Io { path, source })
+            if path.starts_with(&nested) && source.kind() == io::ErrorKind::AlreadyExists));
+    assert!(!tmp.path().join("Full").exists());
+    let full = tmp.path().join("Full/Terminology");
+    fs::create_dir_all(&full).unwrap();
+    fs::write(full.join("sct2_notes.md"), "keep").unwrap();
+    assert_eq!(
+        release
+            .write_views(tmp.path(), &[ReleaseType::Full, ReleaseType::Full])
+            .unwrap()
+            .len(),
+        6
+    );
+    assert_eq!(
+        fs::read_to_string(full.join("sct2_notes.md")).unwrap(),
+        "keep"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn preflight_reports_unresolvable_links() {
+    let tmp = TempDir::new("bad-link");
+    std::os::unix::fs::symlink("missing", tmp.path().join("broken")).unwrap();
+    let error = release(1, 2).write_snapshot(tmp.path()).unwrap_err();
+    assert!(error.to_string().contains("broken"));
+    assert!(!tmp.path().join("Snapshot").exists());
 }

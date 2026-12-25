@@ -146,20 +146,25 @@ pub fn list_release_files(
     dir: &Path,
     release_type: ReleaseType,
 ) -> Result<Vec<(PathBuf, ReleaseFileName)>, LoadError> {
+    let mut files = list_all_release_files(dir)?;
+    files.retain(|(_, file)| file.release_type == release_type);
+    Ok(files)
+}
+
+/// Lists every view in one ordered directory walk (spec/02 rules 1 and 2).
+/// As with [`list_release_files`], unparseable names are omitted. Aliases
+/// are deduplicated separately per view so one view cannot hide another.
+pub fn list_all_release_files(dir: &Path) -> Result<Vec<(PathBuf, ReleaseFileName)>, LoadError> {
     let mut paths = Vec::new();
     collect_txt_files(dir, &mut paths)?;
     paths.sort();
-
     let mut out = Vec::new();
     let mut selected = HashSet::new();
     for (path, canonical) in paths {
         let Ok(parsed) = parse_release_path(&path) else {
             continue;
         };
-        if parsed.release_type != release_type {
-            continue;
-        }
-        if selected.insert(alias_key(canonical, &parsed)) {
+        if selected.insert((parsed.release_type, alias_key(canonical, &parsed))) {
             out.push((path, parsed));
         }
     }

@@ -289,7 +289,7 @@ ZERO=0000000000000000000000000000000000000000
 	printf 'refs/heads/new %s refs/heads/new %s\n' "$HEAD_SHA" "$ZERO" |
 		CI_PRE_PUSH_MODE=changed "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror1.git" >/dev/null
 )
-assert_eq "new branch is compared with main" "$(tail -n 1 "$CALL_LOG")" "--changed refs/remotes/origin/main"
+assert_eq "new branch is compared with main" "$(tail -n 1 "$CALL_LOG")" "--changed $HEAD_SHA"
 (
 	cd "$WORK_REPO"
 	git update-ref -d refs/remotes/origin/main
@@ -297,6 +297,42 @@ assert_eq "new branch is compared with main" "$(tail -n 1 "$CALL_LOG")" "--chang
 		CI_PRE_PUSH_MODE=changed "$WORK_REPO/.githooks/pre-push" origin "$TMP_BASE/mirror1.git" >/dev/null 2>&1
 )
 assert_eq "no base falls back to smoke" "$(tail -n 1 "$CALL_LOG")" "--smoke"
+
+# An unknown old commit cannot be replaced by an unrelated tracking ref.
+(
+	cd "$WORK_REPO"
+	git update-ref refs/remotes/origin/main "$HEAD_SHA"
+	printf 'refs/heads/main %s refs/heads/main %s\n' "$HEAD_SHA" 1111111111111111111111111111111111111111 |
+		CI_PRE_PUSH_MODE=changed .githooks/pre-push origin mirror >/dev/null 2>&1
+)
+assert_eq "unknown old commit falls back to smoke" "$(tail -n 1 "$CALL_LOG")" "--smoke"
+
+# Mirrors with different old commits must check different ranges.
+(
+	cd "$WORK_REPO"
+	git commit -q --allow-empty -m "second"
+	git commit -q --allow-empty -m "third"
+)
+SECOND="$(git -C "$WORK_REPO" rev-parse HEAD^)"
+THIRD="$(git -C "$WORK_REPO" rev-parse HEAD)"
+: >"$CALL_LOG"
+(
+	cd "$WORK_REPO"
+	for base in "$SECOND" "$HEAD_SHA" "$HEAD_SHA"; do
+		printf 'refs/heads/main %s refs/heads/main %s\n' "$THIRD" "$base" |
+			CI_PRE_PUSH_MODE=changed .githooks/pre-push origin mirror >/dev/null
+	done
+)
+assert_eq "only matching ranges reuse a pass" "$(cat "$CALL_LOG")" "--changed $SECOND
+--changed $HEAD_SHA"
+(
+	cd "$WORK_REPO"
+	{
+		printf 'refs/heads/main %s refs/heads/main %s\n' "$THIRD" "$HEAD_SHA"
+		printf 'refs/heads/other %s refs/heads/other %s\n' "$THIRD" "$SECOND"
+	} | CI_PRE_PUSH_MODE=changed .githooks/pre-push origin mirror >/dev/null 2>&1
+)
+assert_eq "mixed bases fall back to smoke" "$(tail -n 1 "$CALL_LOG")" "--smoke"
 
 if [ "$FAIL" -ne 0 ]; then
 	echo "test-ci-local: $PASS passed, $FAIL failed." >&2

@@ -155,12 +155,11 @@ minus the parts out of scope below):
 - A group `B` (a conjunction of fragments) makes group `A` redundant when
   every fragment in `A` is made redundant by some fragment in `B` — `B`
   may have extra fragments `A` doesn't need to cover, and still count.
-- Across the whole set of a concept's groups (grouped *and* ungrouped —
-  an ungrouped attribute is modeled as its own singleton group, per the
-  Java reference's `toZeroGroups`, and competes in the *same* redundancy
-  pool as real numbered groups; nothing in either the OWL toolkit's docs
-  or the official ECL/model guides suggests group 0 gets special
-  treatment here, and the reference implementation treats it uniformly),
+- Compare ungrouped attributes as singleton groups with each other.
+  Compare numbered groups separately. The OWL role group existential
+  changes the subject of its inner attributes, so a direct attribute
+  and the same attribute inside a group do not imply one another.
+  In each pool,
   redundancy elimination closes implication transitively across the
   compared groups (and within each group's fragments) and keeps one
   deterministic representative from each cycle of implications that has no
@@ -249,10 +248,11 @@ normalization) and classify each:
    directly — a concept's proximal parents after classification can
    legitimately differ from what was stated (that's the point of
    classifying).
-2. Attribute redundancy elimination MUST treat group `0` (ungrouped)
-   candidates as ordinary singleton groups in the same redundancy pool as
-   numbered groups — never special-cased out of comparison — per the
-   Java reference implementation.
+2. Both passes MUST keep group 0 candidates separate from numbered
+   groups during redundancy elimination. This applies equally to stated,
+   inherited, and general inclusion candidates. The same restriction
+   inside and outside a role group MUST survive in both positions
+   unless independently redundant within its own pool.
 3. Recursive group computation MUST be cycle-safe and order-independent.
    Proximal parents are strictly more general than the concept — concepts
    equivalent to `C` are excluded from `is_a` so equivalent concepts stay

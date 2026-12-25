@@ -309,6 +309,11 @@ impl Lexer {
         body
     }
 
+    /// A comma shares the AND token but requires no following separator.
+    pub(crate) fn is_comma(&self, pos: usize) -> bool {
+        self.chars.get(pos) == Some(&',')
+    }
+
     /// A separator is whitespace or a comment skipped by `next_token`.
     pub(crate) fn has_separator_before(&self, pos: usize) -> bool {
         let mut before = self.chars.iter().take(pos).rev();

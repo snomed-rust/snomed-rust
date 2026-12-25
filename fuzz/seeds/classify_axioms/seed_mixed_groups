@@ -1,0 +1,2 @@
+SubClassOf(:404684003 ObjectSomeValuesFrom(:363698007 :138875005))
+SubClassOf(:404684003 ObjectSomeValuesFrom(:609096000 ObjectSomeValuesFrom(:363698007 :138875005)))

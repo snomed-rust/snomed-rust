@@ -32,7 +32,9 @@ Given any mix of Full, Snapshot, and Delta rows:
 
 1. Maintain one slot per component id, per alternate-identifier composite
    key `(identifierSchemeId, alternateIdentifier)`, and per refset member
-   UUID.
+   UUID across all member types. Validation reports each UUID found in
+   multiple types once, in ascending order. Resolve conflicts before
+   building either typed or shared indexes. History remains per type.
 2. On insert, replace the slot only if the incoming `effectiveTime` is
    strictly greater than the stored one.
 3. Insertion order MUST NOT affect the result (last-write-wins keyed by
@@ -110,8 +112,10 @@ Given any mix of Full, Snapshot, and Delta rows:
    per `ExtendedMapRefsetMember`, both excluding each row's own `String`
    heap buffers.
 5. Where two rows contend for one slot and their `effectiveTime`s are
-   equal, the tie MUST be broken deterministically by the rows' own
-   content — never by which row arrived first and never by hash order.
+   equal, the lexicographically greater Rust member type name wins across
+   types (e.g. `SimpleRefsetMember` wins over `SimpleMapRefsetMember`).
+   Within a type the tie MUST be broken deterministically by the rows'
+   own content, independently of arrival and hash order.
    The store keeps the greater row under the component/member type's
    field order (`Ord`), so a snapshot is a pure function of the *set* of
    rows it was built from, not of the sequence.

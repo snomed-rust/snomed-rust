@@ -538,7 +538,7 @@ struct Context<'a> {
     cache: HashMap<SctId, Vec<GroupCandidate>>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct GroupCandidate {
     /// `true` if this candidate originated as (or was inherited from) an
     /// ungrouped (`relationshipGroup 0`) stated attribute.
@@ -616,6 +616,7 @@ fn combine_groups(
             );
         }
         tier.sort_by(|a, b| a.fragments.cmp(&b.fragments).then(b.group0.cmp(&a.group0)));
+        tier.dedup();
         all.extend(tier);
     }
     reduce_by_implication(all, |a, b| {
@@ -626,7 +627,7 @@ fn combine_groups(
 /// Computes (and caches) `c`'s first-pass redundancy-reduced attribute
 /// groups: every equivalent member's stated groups plus each strict
 /// proximal parent's already-reduced groups, combined via
-/// [`insert_candidate`].
+/// [`combine_groups`].
 ///
 /// Equivalent concepts are computed together as one class (spec/14 rule 3;
 /// spec/09 rule 5). Every proximal parent is strictly more general than
@@ -743,40 +744,72 @@ fn reduce_by_implication<T>(items: Vec<T>, implies_step: impl Fn(&T, &T) -> bool
     if items.len() <= 1 {
         return items;
     }
-    let n = items.len();
-    let implied_by = |(i, lhs)| -> Vec<usize> {
-        let others = items.iter().enumerate().filter(|&(j, _)| j != i);
-        others
-            .filter(|(_, rhs)| implies_step(lhs, rhs))
-            .map(|(j, _)| j)
-            .collect()
-    };
-    let direct: Vec<Vec<usize>> = items.iter().enumerate().map(implied_by).collect();
-    let mut reaches = vec![HashSet::new(); n];
-    for (start, reach_from_start) in reaches.iter_mut().enumerate() {
-        let mut stack = vec![start];
-        while let Some(node) = stack.pop() {
-            for &next in direct.get(node).into_iter().flatten() {
-                if next != start && reach_from_start.insert(next) {
-                    stack.push(next);
+    // Kosaraju's algorithm. A source component has no stronger witness.
+    // Visit iteratively because the number of candidates is input-dependent.
+    let mut forward = vec![Vec::new(); items.len()];
+    let mut reverse = vec![Vec::new(); items.len()];
+    for (i, (lhs, edges)) in items.iter().zip(&mut forward).enumerate() {
+        for (j, (rhs, incoming)) in items.iter().zip(&mut reverse).enumerate() {
+            if i != j && implies_step(lhs, rhs) {
+                edges.push(j);
+                incoming.push(i);
+            }
+        }
+    }
+    if forward.iter().all(Vec::is_empty) {
+        return items;
+    }
+    let mut order = Vec::new();
+    let mut seen = HashSet::new();
+    for start in 0..items.len() {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut stack = vec![(start, forward.get(start).into_iter().flatten())];
+        while let Some((node, edges)) = stack.last_mut() {
+            if let Some(&next) = edges.find(|&&n| seen.insert(n)) {
+                stack.push((next, forward.get(next).into_iter().flatten()));
+            } else {
+                order.push(*node);
+                stack.pop();
+            }
+        }
+    }
+
+    // In decreasing finish order, any incoming edge from outside this
+    // component leads to one already assigned to a different start.
+    let mut owner = HashMap::new();
+    let mut keep = HashSet::new();
+    for start in order.into_iter().rev() {
+        if owner.contains_key(&start) {
+            continue;
+        }
+        let mut first = start;
+        let mut source = true;
+        let mut pending = vec![start];
+        owner.insert(start, start);
+        while let Some(node) = pending.pop() {
+            first = first.min(node);
+            for &from in reverse.get(node).into_iter().flatten() {
+                match owner.entry(from) {
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        entry.insert(start);
+                        pending.push(from);
+                    }
+                    std::collections::hash_map::Entry::Occupied(entry) => {
+                        source &= *entry.get() == start;
+                    }
                 }
             }
+        }
+        if source {
+            keep.insert(first);
         }
     }
     items
         .into_iter()
-        .zip(&reaches)
         .enumerate()
-        .filter(|&(weaker, (_, weaker_reaches))| {
-            !reaches
-                .iter()
-                .enumerate()
-                .any(|(stronger, stronger_reaches)| {
-                    stronger_reaches.contains(&weaker)
-                        && (!weaker_reaches.contains(&stronger) || stronger < weaker)
-                })
-        })
-        .map(|(_, (item, _))| item)
+        .filter_map(|(i, item)| keep.contains(&i).then_some(item))
         .collect()
 }
 
@@ -790,11 +823,18 @@ fn group_is_same_or_stronger(
     classification: &Classification,
     chains: Option<ChainRule<'_>>,
 ) -> bool {
-    other.fragments.iter().all(|&weaker| {
-        candidate.fragments.iter().any(|&stronger| {
-            fragment_is_same_or_stronger(stronger, weaker, role_ancestors, classification, chains)
+    candidate.group0 == other.group0
+        && other.fragments.iter().all(|&weaker| {
+            candidate.fragments.iter().any(|&stronger| {
+                fragment_is_same_or_stronger(
+                    stronger,
+                    weaker,
+                    role_ancestors,
+                    classification,
+                    chains,
+                )
+            })
         })
-    })
 }
 
 /// Whether `stronger` makes `weaker` redundant, by either of spec/14's two
@@ -982,6 +1022,60 @@ mod tests {
 
     fn axioms(strs: &[String]) -> Vec<Axiom> {
         strs.iter().map(|s| ax(s)).collect()
+    }
+
+    #[test]
+    fn implication_reduction_matches_reachability_on_every_four_node_graph() {
+        let nodes = [0_usize, 1, 2, 3];
+        let edges: Vec<_> = nodes
+            .into_iter()
+            .flat_map(|i| nodes.map(|j| (i, j)))
+            .filter(|(i, j)| i != j)
+            .collect();
+        for mask in 0..(1_u32 << edges.len()) {
+            let mut reaches = [[false; 4]; 4];
+            for (bit, &(i, j)) in edges.iter().enumerate() {
+                reaches[i][j] = mask & (1 << bit) != 0;
+            }
+            let got = reduce_by_implication(nodes.to_vec(), |&a, &b| reaches[a][b]);
+            for k in nodes {
+                for i in nodes {
+                    for j in nodes {
+                        reaches[i][j] |= reaches[i][k] && reaches[k][j];
+                    }
+                }
+            }
+            let expected: Vec<_> = nodes
+                .into_iter()
+                .filter(|&i| {
+                    !nodes
+                        .iter()
+                        .any(|&j| reaches[j][i] && (!reaches[i][j] || j < i))
+                })
+                .collect();
+            assert_eq!(got, expected, "edges {mask:b}");
+        }
+    }
+
+    #[test]
+    fn inherited_direct_restriction_and_gci_group_both_survive() {
+        let [a, b, c, r, d] = [1001, 1002, 1003, 1004, 1005].map(id);
+        let direct = format!("ObjectSomeValuesFrom(:{r} :{d})");
+        let report = necessary_normal_form(&axioms(&[
+            format!("SubClassOf(:{a} :{b})"),
+            format!("SubClassOf(:{a} :{c})"),
+            format!("SubClassOf(:{b} {direct})"),
+            format!("SubClassOf(ObjectIntersectionOf(:{b} :{c}) ObjectSomeValuesFrom(:609096000 {direct}))"),
+        ]));
+        assert!(report.skipped.is_empty() && report.incomplete.is_empty());
+        assert_eq!(
+            report.forms[&a].attributes,
+            [0, 1].map(|group| Attribute {
+                group,
+                type_id: r,
+                destination_id: d,
+            })
+        );
     }
 
     /// Group inheritance walks the hierarchy with a heap-allocated stack, so

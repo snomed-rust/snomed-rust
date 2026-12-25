@@ -19,6 +19,11 @@ static STATIC_CHECKS: Once = Once::new();
 
 fuzz_target!(|data: &str| {
     STATIC_CHECKS.call_once(|| {
+        for op in ["AND", "OR", "MINUS"] {
+            assert!(parse(&format!("* {op}(*)")).is_err());
+            assert!(parse(&format!("* {op}/*ok*/(*)")).is_ok());
+        }
+        assert!(parse("*,(*)").is_ok());
         for alias_query in [
             "* {{ D dialect = en-us }}",
             "* {{ D dialect = (en-us (preferred) en-gb) (preferred acceptable) }}",
