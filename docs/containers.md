@@ -173,10 +173,10 @@ signatures:
 
 ```sh
 bin/container-release \
-  --oci-archive dist/container/snomed-0.67.0-linux-arm64.oci.tar \
+  --oci-archive dist/container/snomed-0.67.1-linux-arm64.oci.tar \
   --output-dir dist/container \
-  --sbom-spdx dist/container/snomed-0.67.0-linux-arm64.sbom.spdx.json \
-  --sbom-cdx dist/container/snomed-0.67.0-linux-arm64.sbom.cdx.json \
+  --sbom-spdx dist/container/snomed-0.67.1-linux-arm64.sbom.spdx.json \
+  --sbom-cdx dist/container/snomed-0.67.1-linux-arm64.sbom.cdx.json \
   --signing-key ~/.ssh/id_ed25519 \
   --identity joel@joelparkerhenderson.com
 ```
@@ -186,11 +186,11 @@ file **before** loading or deploying:
 
 ```sh
 bin/container-verify-release \
-  --oci-archive snomed-0.67.0-linux-arm64.oci.tar \
-  --verify snomed-0.67.0-linux-arm64.verify.json \
+  --oci-archive snomed-0.67.1-linux-arm64.oci.tar \
+  --verify snomed-0.67.1-linux-arm64.verify.json \
   --allowed-signers /path/to/trusted/allowed_signers \
   --principal joel@joelparkerhenderson.com
-podman load -i snomed-0.67.0-linux-arm64.oci.tar
+podman load -i snomed-0.67.1-linux-arm64.oci.tar
 ```
 
 ### Publishing and restoring with self-hosted zot
@@ -202,11 +202,11 @@ verified archives through `bin/container-publish` (which refuses `docker.io`,
 
 ```sh
 bin/container-publish \
-  --destination registry.example.org/snomed/snomed:0.67.0 \
-  --oci-archive dist/container/snomed-0.67.0-linux-amd64.oci.tar \
-  --verify dist/container/snomed-0.67.0-linux-amd64.verify.json \
-  --oci-archive dist/container/snomed-0.67.0-linux-arm64.oci.tar \
-  --verify dist/container/snomed-0.67.0-linux-arm64.verify.json \
+  --destination registry.example.org/snomed/snomed:0.67.1 \
+  --oci-archive dist/container/snomed-0.67.1-linux-amd64.oci.tar \
+  --verify dist/container/snomed-0.67.1-linux-amd64.verify.json \
+  --oci-archive dist/container/snomed-0.67.1-linux-arm64.oci.tar \
+  --verify dist/container/snomed-0.67.1-linux-arm64.verify.json \
   --allowed-signers /path/to/trusted/allowed_signers \
   --principal joel@joelparkerhenderson.com
 ```

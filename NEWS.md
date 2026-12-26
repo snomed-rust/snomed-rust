@@ -11,13 +11,18 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.67.0**, released 2026-12-25 |
+| Version | **0.67.1**, released 2026-12-26 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.67.1 adds rootless Podman `FROM scratch` OCI container packaging and
+portable `.oci.tar` release archives (with SPDX and CycloneDX SBOMs, SLSA
+v1.0 provenance, and zero Docker or Google dependencies), plus single-toolchain
+CI job setup. There are no Rust API changes.
 
 0.67.0 fixes the [December 25 audit findings](docs/audits/2026-12-25.md).
 Normal forms preserve attributes that appear both directly and inside a
@@ -119,6 +124,7 @@ project is young and says so.
 | 2026-12-24 | 0.66.0 — `snomed fake` picks and prints a random seed; faster classification |
 | 2026-12-24 | 0.66.1 — ECL attribute names in parentheses; faster classification of long part-of chains |
 | 2026-12-25 | 0.67.0 — normal forms, snapshot UUIDs, fake releases, export and ECL fixes |
+| 2026-12-26 | 0.67.1 — rootless Podman FROM scratch OCI container archives, SBOMs, and provenance |
 
 ## Following updates
 
@@ -204,7 +210,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.67.0, first published in August 2026, one
+- **Maturity.** Version 0.67.1, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.

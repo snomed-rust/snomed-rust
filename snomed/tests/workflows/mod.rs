@@ -364,4 +364,14 @@ fn toolchain_and_msrv_pins_stay_synchronized() {
         container_rust, pinned_rust,
         "Containerfile RUST_VERSION drift vs rust-toolchain.toml"
     );
+
+    let workspace_version = quoted_value(&workspace_toml, "version = ").unwrap();
+    let container_version = containerfile
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("ARG OCI_VERSION="))
+        .expect("ARG OCI_VERSION in Containerfile");
+    assert_eq!(
+        container_version, workspace_version,
+        "Containerfile OCI_VERSION drift vs Cargo.toml"
+    );
 }

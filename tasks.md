@@ -94,6 +94,16 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Release 0.67.1 (2026-12-26)
+
+- [x] Prepare maintenance and containerization release 0.67.1 (no Rust API
+      changes): update version metadata, docs, and website install and FAQ
+      entries for rootless Podman OCI containers.
+- [ ] Verify CI on the release merge commit, push signed tag `v0.67.1`,
+      publish all ten crates to crates.io, verify the GitHub Release
+      binaries and OCI container archives/attestations, update the Homebrew
+      formula and tap, and deploy the website.
+
 ### Containerization with Podman (2026-12-25)
 
 - [x] Registered [`spec/containerization-with-podman/`](spec/containerization-with-podman/index.md)
@@ -144,6 +154,16 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       removed obsolete `random_generate` fuzz corpus/artifacts, `fuzz/target/`,
       `target/`, leftover `snomed-*` temp mutant dirs, and unused
       `[profile.mutants]` sections from `fuzz/Cargo.toml` and `benches/Cargo.toml`.
+- [ ] Maintainer: generate a dedicated offline OpenSSH Ed25519
+      container-release signing key (`snomed-oci-release@snomed-rust`),
+      publish its `allowed_signers` entry, and attach detached
+      `.verify.json.sig` and `.provenance.json.sig` signatures alongside the
+      CI-built `.oci.tar` release archives (`bin/container-release`,
+      `MAINTAINERS.md`).
+- [ ] Optional: stand up a self-hosted OCI registry (such as zot) if
+      pull-by-reference distribution is wanted alongside the portable
+      `.oci.tar` GitHub Release archives (`bin/container-publish`,
+      `docs/containers.md`).
 
 ### Release 0.67.0 (2026-12-25)
 
@@ -391,7 +411,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `benches/Cargo.toml`, `ci.yml`, `rust-toolchain.toml`, and
       `Containerfile` stay synchronized.
 - [ ] **Verify** over more runs: the times above are one run after the change
-      against two before it, all with warm caches. Check a cold run too.
+      against two before it, all with warm caches. Warm-cache CI run
+      `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s
+      (vs 73 s on `f10fea2`), `bench` 38 s (vs 76 s), `msrv` 15 s (vs 18 s),
+      and `fuzz` 162 s (vs 179 s). Check a cold run too.
 
 ### Code audit, 30 November 2026 (what is left)
 

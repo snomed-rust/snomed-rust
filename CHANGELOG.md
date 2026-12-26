@@ -14,6 +14,10 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.67.1] — 2026-12-26
+
+Maintenance, container packaging, and CI tooling release; no Rust API changes.
+
 ### Added
 
 - Rootless Podman `Containerfile` and `.containerignore` building a static musl
@@ -21,12 +25,21 @@ because its dev-dependency on it must already be on crates.io), not independentl
   dependencies (`spec/containerization-with-podman/`, `docs/containers.md`).
 - Container build, hardened run, Trivy coverage/policy scan, SPDX/CycloneDX
   SBOM, SLSA v1.0 provenance, OpenSSH Ed25519 signing/verification, replaceable
-  OCI registry publishing (e.g. zot), and 4-step independence test scripts in
-  `bin/` plus `packaging/container/` policy files.
+  OCI registry publishing (e.g. zot), Linux rootless Podman provisioning, and
+  4-step independence test scripts in `bin/` plus `packaging/container/` policy
+  files.
 - CI `container` and `container-transfer` matrix jobs (`amd64`/`arm64`),
   release OCI artifact builds and attestations, weekly `container-rescan` in
   `audit.yml`, Dependabot `docker` updates for `Containerfile` digests, and
-  workflow checks in `snomed/tests/workflows/mod.rs`.
+  workflow/pin synchronization checks in `snomed/tests/workflows/mod.rs`.
+
+### Changed
+
+- `snomed-cli`: raised the minimum `clap` constraint from `4.5` to `4.6`
+  (already resolved to `4.6.10` in `0.67.0`).
+- CI: `test` and `bench` install only the single toolchain pinned in
+  `rust-toolchain.toml`; `msrv` pins `RUSTUP_TOOLCHAIN` at job level and
+  verifies `rustc` matches `Cargo.toml` `rust-version`.
 
 ## [0.67.0] — 2026-12-25
 
