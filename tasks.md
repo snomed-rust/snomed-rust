@@ -99,10 +99,21 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 - [x] Prepare maintenance and containerization release 0.67.1 (no Rust API
       changes): update version metadata, docs, and website install and FAQ
       entries for rootless Podman OCI containers.
-- [ ] Verify CI on the release merge commit, push signed tag `v0.67.1`,
-      publish all ten crates to crates.io, verify the GitHub Release
-      binaries and OCI container archives/attestations, update the Homebrew
-      formula and tap, and deploy the website.
+- [x] All 13 CI jobs passed on `859fa51` (run `51944488983`). Signed `v0.67.1`
+      and pushed to GitHub, GitLab, and Codefloe. Published all ten crates at
+      `0.67.1` on crates.io (with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
+      after `snomed-core`); verified all ten sparse-index checksums and
+      `.cargo_vcs_info.json` commit `859fa51`. Verified all 18 GitHub Release
+      assets (`release.yml` run `51947483099`: 6 binary archives, 2 `.oci.tar`
+      OCI images, SBOMs, SLSA provenance, `.verify.json`, `.digest`, and
+      `SHA256SUMS`) and all 8 build provenance attestations. Uploaded four
+      Homebrew bottles, updated `snomed-rust/homebrew-tap` at `ba09789`, and
+      verified `brew install snomed-rust/tap/snomed` pours `0.67.1` in
+      `ghcr.io/homebrew/brew`. Deployed website at `65bf429` (Pages run
+      `51947559142`) and verified live HTML, JSON-LD, `llms.*`, and release
+      links. Validated winget manifests on `windows-2022` and `windows-11-arm`
+      (`winget.yml` run `51986645054`) and submitted
+      [winget-pkgs 518233](https://github.com/microsoft/winget-pkgs/pull/518233).
 
 ### Containerization with Podman (2026-12-25)
 
@@ -249,6 +260,9 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       Windows archive on every push
 - [x] Installed on Windows x86-64 and ARM by `.github/workflows/winget.yml`;
       submitted as [winget-pkgs 515268](https://github.com/microsoft/winget-pkgs/pull/515268)
+- [x] Validated 0.67.1 on Windows x86-64 and ARM (`winget.yml` run
+      `51986645054`) and submitted as
+      [winget-pkgs 518233](https://github.com/microsoft/winget-pkgs/pull/518233)
 - [ ] When a winget moderator has merged it, drop the not-available notes
       (`packaging/winget/README.md`)
 

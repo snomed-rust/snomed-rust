@@ -7,7 +7,7 @@
 class Snomed < Formula
   desc "Command-line toolkit for SNOMED CT release files"
   homepage "https://github.com/snomed-rust/snomed-rust"
-  version "0.67.0"
+  version "0.67.1"
   license any_of: [
     "MIT",
     "Apache-2.0",
@@ -19,32 +19,32 @@ class Snomed < Formula
   ]
 
   bottle do
-    root_url "https://github.com/snomed-rust/homebrew-tap/releases/download/snomed-0.67.0"
-    sha256 cellar: :any_skip_relocation, arm64_big_sur: "1425ff10241cbbada3dc07c868d9fe170c7d046786bd252d09c7fb91ed5c5ffd"
-    sha256 cellar: :any_skip_relocation, big_sur:       "a267ac209362423b2733518f89283772fdcdfe04e4d79140ad5cdbe15e4a8c28"
-    sha256 cellar: :any_skip_relocation, arm64_linux:   "bddaf5c4a5732bbc48458d81931cc660e4b0e61d06f4aa6c809a3118493db78c"
-    sha256 cellar: :any_skip_relocation, x86_64_linux:  "550799052e71cef94b7ea8af23d16a91bb319d58498bc16397b1c3e418aac895"
+    root_url "https://github.com/snomed-rust/homebrew-tap/releases/download/snomed-0.67.1"
+    sha256 cellar: :any_skip_relocation, arm64_big_sur: "3ac02cffc07db1f5275d51a6ef85c80b9a55f5d4a8e8d17a36a4b8836e059572"
+    sha256 cellar: :any_skip_relocation, big_sur:       "03ae595b892a9f5a81fb797141e59a3bd01bbd94e45ac5d44bfeb73365b5c4b4"
+    sha256 cellar: :any_skip_relocation, arm64_linux:   "8ebddf1814ec5eba84a1728795925adca7c595154257cd23b9644eb328d32014"
+    sha256 cellar: :any_skip_relocation, x86_64_linux:  "de6a09eef1d9b0bb835335b3392b0825b8a60d40b18efbb3856d8338064e68d1"
   end
 
   on_macos do
     on_arm do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.0/snomed-0.67.0-aarch64-apple-darwin.tar.gz"
-      sha256 "93badacf243459256ee6620efec79045f6ff671f0c6fe42583fd472d68507e89"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.1/snomed-0.67.1-aarch64-apple-darwin.tar.gz"
+      sha256 "fc3b5a8a506181503b43cd8ea02a54bf298e821824e835462f036712dfb62111"
     end
     on_intel do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.0/snomed-0.67.0-x86_64-apple-darwin.tar.gz"
-      sha256 "01021ab058e7e1bca0a6db88378e2aa41ed17ddd00ed25f46bb835292ce67ba3"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.1/snomed-0.67.1-x86_64-apple-darwin.tar.gz"
+      sha256 "3aabd5f0a1237383f5c66d5c8389ab599d8d4fc04d3b11cedf81fb13ab6af716"
     end
   end
 
   on_linux do
     on_arm do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.0/snomed-0.67.0-aarch64-unknown-linux-musl.tar.gz"
-      sha256 "66e4b6b0184c3d45c6dcbb8a0723f81dfe86ae35a6fd236be88f28a524c8dcbd"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.1/snomed-0.67.1-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "78c3d053b2db1ad9f642a037fec3563ea061d5e10be2a6d70c17756e47a41220"
     end
     on_intel do
-      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.0/snomed-0.67.0-x86_64-unknown-linux-musl.tar.gz"
-      sha256 "aa6603cacbf8f57ed032a1767adbea23332abc51b8f33ca0c329342edf9fa7c7"
+      url "https://github.com/snomed-rust/snomed-rust/releases/download/v0.67.1/snomed-0.67.1-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "fe2b5b6f7be07497f0dfe7fc96f7f38ead33839e1af447312ef400877b1530e6"
     end
   end
 
