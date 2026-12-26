@@ -151,6 +151,12 @@ cargo add snomed --no-default-features --features ecl`;
 				<a href="https://github.com/snomed-rust/snomed-rust/tree/main/packaging/debian">build a
 				<code>.deb</code></a> and install it with <code>apt</code>.
 			</p>
+			<p>
+				For containers, run the minimal <code>FROM scratch</code> OCI image with rootless Podman
+				(portable <code>.oci.tar</code> release archives, no Docker or Google services required);
+				see
+				<a href="https://github.com/snomed-rust/snomed-rust/blob/main/docs/containers.md"><code>docs/containers.md</code></a>.
+			</p>
 		</div>
 	</section>
 

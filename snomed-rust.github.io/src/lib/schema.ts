@@ -25,6 +25,11 @@ export const faqs: ReadonlyArray<FaqItem> = [
 			'The workspace implements RF2 Full, Snapshot, and Delta parsing (core components, concrete values, alternate identifiers, and 18 reference set patterns), SCTID Verhoeff check-digit validation, deterministic in-memory snapshot and point-in-time history stores, Expression Constraint Language (ECL) parsing and evaluation, FHIR terminology service building blocks ($lookup, $subsumes, and $expand), OWL 2 functional-syntax axiom parsing, and EL-profile subsumption classification with necessary normal form generation.'
 	},
 	{
+		question: 'Can I run the snomed CLI in an OCI container with Podman?',
+		answer:
+			'Yes. The repository includes a digest-pinned Containerfile and rootless Podman tooling that build a static musl FROM scratch OCI image (non-root UID:GID 65532:65532, no shell, and zero Docker or Google dependencies). Releases publish portable .oci.tar archives with SPDX and CycloneDX SBOMs, SLSA v1.0 provenance, and Trivy coverage and policy gating.'
+	},
+	{
 		question: 'What licenses is snomed-rust offered under?',
 		answer:
 			"The Rust workspace is offered under any one of seven licenses at the recipient's option: MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0."
@@ -71,6 +76,8 @@ export const schemaJsonLd = {
 				'OWL',
 				'classification',
 				'Rust',
+				'Podman',
+				'OCI container',
 				'healthcare',
 				'terminology'
 			],

@@ -146,7 +146,7 @@ RUN set -eu; \
 # ---------------------------------------------------------------------------
 FROM scratch AS runtime
 
-ARG OCI_VERSION=0.67.0
+ARG OCI_VERSION=0.67.1
 ARG OCI_REVISION=unknown
 ARG OCI_CREATED=unknown
 

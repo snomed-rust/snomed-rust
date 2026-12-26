@@ -103,7 +103,9 @@ Or download an archive for macOS, Linux, or Windows from the
 against `SHA256SUMS`, and put `snomed` on your `PATH`.
 
 To run `snomed` in a minimal `FROM scratch` OCI container with rootless Podman
-(no Docker or Google services required), build and run from a checkout:
+(no Docker or Google services required), download an `.oci.tar` archive from
+the [releases page](https://github.com/snomed-rust/snomed-rust/releases) and
+load it with `podman load -i`, or build and run from a checkout:
 
 ```sh
 bin/container-build
@@ -137,7 +139,7 @@ Verhoeff check digit — so it is the fastest way to confirm the install worked.
 To install a specific version, or to reinstall over an existing copy:
 
 ```sh
-cargo install snomed-cli --version 0.67.0 --force
+cargo install snomed-cli --version 0.67.1 --force
 ```
 
 ## Build from source
@@ -243,7 +245,7 @@ winget upgrade snomed        # for the binary, if winget installed it
 ```
 
 `cargo update` alone stays within the minor version in your `Cargo.toml`: it
-can move 0.67.0 to 0.67.1, but not to 0.68.0.
+can move 0.67.1 to 0.67.2, but not to 0.68.0.
 
 All ten crates share one version number and are released together, so keep
 them in step: mixing, say, `snomed-store 0.14.0` with `snomed-ecl 0.13.0` is
