@@ -96,11 +96,22 @@ afterwards, so that it finds `snomed`. The package's full identifier is
 [Microsoft's repository](https://github.com/microsoft/winget-pkgs). Until then
 winget does not find it; use the Windows archive below or `cargo`.
 
-### Archives and Debian packages
+### Archives, containers, and Debian packages
 
 Or download an archive for macOS, Linux, or Windows from the
 [releases page](https://github.com/snomed-rust/snomed-rust/releases), check it
 against `SHA256SUMS`, and put `snomed` on your `PATH`.
+
+To run `snomed` in a minimal `FROM scratch` OCI container with rootless Podman
+(no Docker or Google services required), build and run from a checkout:
+
+```sh
+bin/container-build
+bin/container-run sctid 22298006
+```
+
+See [`docs/containers.md`](docs/containers.md) for hardened runtime limits,
+SBOM/provenance verification, self-hosted zot publishing, and offline rebuilds.
 
 On Debian or Ubuntu, you can build a `.deb` from a checkout and install it
 with `apt`; see [`packaging/debian/`](packaging/debian/README.md).

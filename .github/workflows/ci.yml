@@ -339,3 +339,91 @@ jobs:
       - name: Clean the benches package's own artifacts before caching
         if: steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace --manifest-path benches/Cargo.toml
+
+  # Rootless Podman OCI build, static-binary verification, Trivy coverage and
+  # policy scan, offline --network=none rebuild, and independent-key signing
+  # (spec/containerization-with-podman).
+  container:
+    name: Container (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure rootless Podman is installed
+        run: bin/ensure-rootless-podman
+
+      - name: Cache Trivy binary
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/bin/trivy
+          key: ${{ runner.os }}-${{ matrix.arch }}-trivy-0.77.0
+
+      - name: Install pinned Trivy
+        run: |
+          bin/install-trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run 4-step Podman independence test
+        run: bin/container-test-independence --block-hosts --output-dir target/container
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-${{ matrix.arch }}
+          path: target/container/*
+          if-no-files-found: error
+
+  # Simulate transferring the portable OCI archive and verification bundle to a
+  # separate clean host and running smoke tests without pulling from a registry
+  # (spec/containerization-with-podman, "Test independence" step 3).
+  container-transfer:
+    name: Container transfer (${{ matrix.arch }})
+    needs: container
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure rootless Podman is installed
+        run: bin/ensure-rootless-podman
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: container-${{ matrix.arch }}
+          path: target/transfer
+
+      - name: Block external registries and verify, load, and smoke-test offline
+        run: |
+          set -eu
+          export CONTAINERS_REGISTRIES_CONF="$PWD/packaging/container/registries-offline.conf"
+          for host in docker.io index.docker.io registry-1.docker.io auth.docker.io gcr.io mirror.gcr.io us-docker.pkg.dev; do
+            printf '127.0.0.1 %s\n' "$host" | sudo tee -a /etc/hosts >/dev/null
+          done
+          archive="$(ls target/transfer/*.oci.tar)"
+          verify="$(ls target/transfer/*.verify.json)"
+          bin/container-verify-release \
+            --oci-archive "$archive" \
+            --verify "$verify" \
+            --allowed-signers target/transfer/allowed_signers \
+            --principal "independence-test@snomed-rust.invalid"
+          loaded="$(podman load -i "$archive" | sed -n 's/^Loaded image[^:]*: //p' | tr ',' '\n' | awk '{print $1}' | head -n 1)"
+          [ -n "$loaded" ] || { echo "error: podman load did not report an image reference" >&2; exit 1; }
+          bin/container-verify \
+            --image "$loaded" \
+            --oci-archive "$archive" \
+            --output-dir target/transfer \
+            --skip-scan

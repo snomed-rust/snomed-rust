@@ -35,4 +35,5 @@ checksums. Then copy `homebrew-X.Y.Z/snomed.rb` here and to the tap's
 files that must exist.
 
 To check, run `brew install snomed-rust/tap/snomed`; it must say `Pouring`. The
-`homebrew/brew` container does this without changing your own Homebrew.
+`ghcr.io/homebrew/brew` container run with rootless Podman does this without
+changing your own Homebrew.

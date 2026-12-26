@@ -1,0 +1,139 @@
+#!/bin/sh
+# Verify signed OCI release archive(s) and publish them to a replaceable OCI
+# registry (such as self-hosted zot). Refuses Docker and Google registries.
+#
+# Usage:
+#   bin/container-publish --destination REGISTRY/REPO:TAG \
+#                         --oci-archive FILE --verify FILE \
+#                         --allowed-signers FILE --principal IDENTITY \
+#                         [--oci-archive FILE2 --verify FILE2 ...] \
+#                         [--dry-run]
+#
+# For multi-arch publishing, pass matching pairs of --oci-archive and --verify
+# (in order); a single multi-arch OCI manifest list is pushed to --destination.
+set -eu
+
+usage() {
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+DESTINATION=""
+ALLOWED_SIGNERS=""
+PRINCIPAL=""
+DRY_RUN=0
+ARCHIVES=""
+VERIFIES=""
+COUNT=0
+
+# Use newline-delimited lists; file paths passed here must not contain newlines.
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --destination)
+            [ "$#" -ge 2 ] || { echo "error: --destination requires a value" >&2; exit 2; }
+            DESTINATION="$2"
+            shift 2
+            ;;
+        --oci-archive)
+            [ "$#" -ge 2 ] || { echo "error: --oci-archive requires a value" >&2; exit 2; }
+            ARCHIVES="${ARCHIVES}${2}
+"
+            COUNT=$((COUNT + 1))
+            shift 2
+            ;;
+        --verify)
+            [ "$#" -ge 2 ] || { echo "error: --verify requires a value" >&2; exit 2; }
+            VERIFIES="${VERIFIES}${2}
+"
+            shift 2
+            ;;
+        --allowed-signers)
+            [ "$#" -ge 2 ] || { echo "error: --allowed-signers requires a value" >&2; exit 2; }
+            ALLOWED_SIGNERS="$2"
+            shift 2
+            ;;
+        --principal)
+            [ "$#" -ge 2 ] || { echo "error: --principal requires a value" >&2; exit 2; }
+            PRINCIPAL="$2"
+            shift 2
+            ;;
+        --dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+[ -n "$DESTINATION" ] || { echo "error: --destination is required" >&2; usage >&2; exit 2; }
+[ "$COUNT" -ge 1 ] || { echo "error: at least one --oci-archive is required" >&2; exit 2; }
+
+# Refuse unqualified references and Docker/Google registries.
+registry="${DESTINATION%%/*}"
+if [ "$registry" = "$DESTINATION" ]; then
+    echo "error: destination must be a fully qualified registry reference (got $DESTINATION)" >&2
+    exit 1
+fi
+case "$registry" in
+    docker.io | *.docker.io | gcr.io | *.gcr.io | pkg.dev | *.pkg.dev)
+        echo "error: refusing Docker or Google registry '$registry' (spec/containerization-with-podman)" >&2
+        exit 1
+        ;;
+esac
+
+verify_count="$(printf '%s' "$VERIFIES" | grep -c . || true)"
+if [ "$verify_count" -ne "$COUNT" ]; then
+    echo "error: pass one --verify FILE for each --oci-archive FILE (got $COUNT archives, $verify_count verifies)" >&2
+    exit 2
+fi
+
+# Verify every archive BEFORE loading or pushing anything.
+i=1
+while [ "$i" -le "$COUNT" ]; do
+    archive="$(printf '%s' "$ARCHIVES" | sed -n "${i}p")"
+    verify="$(printf '%s' "$VERIFIES" | sed -n "${i}p")"
+    "$SCRIPT_DIR/container-verify-release" \
+        --oci-archive "$archive" \
+        --verify "$verify" \
+        --allowed-signers "$ALLOWED_SIGNERS" \
+        --principal "$PRINCIPAL"
+    i=$((i + 1))
+done
+
+if [ "$DRY_RUN" -eq 1 ]; then
+    echo "Dry run complete: verified $COUNT archive(s) for $DESTINATION."
+    exit 0
+fi
+
+command -v podman >/dev/null 2>&1 || { echo "error: podman is required" >&2; exit 1; }
+
+if [ "$COUNT" -eq 1 ]; then
+    archive="$(printf '%s' "$ARCHIVES" | sed -n '1p')"
+    loaded_ref="$(podman load -i "$archive" | sed -n 's/^Loaded image[^:]*: //p' | tr ',' '\n' | awk '{print $1}' | head -n 1)"
+    [ -n "$loaded_ref" ] || { echo "error: podman load did not report an image reference" >&2; exit 1; }
+    podman tag "$loaded_ref" "$DESTINATION"
+    podman push --format oci "$DESTINATION"
+    echo "Published $DESTINATION"
+    exit 0
+fi
+
+podman manifest rm "$DESTINATION" >/dev/null 2>&1 || true
+podman manifest create "$DESTINATION"
+i=1
+while [ "$i" -le "$COUNT" ]; do
+    archive="$(printf '%s' "$ARCHIVES" | sed -n "${i}p")"
+    loaded_ref="$(podman load -i "$archive" | sed -n 's/^Loaded image[^:]*: //p' | tr ',' '\n' | awk '{print $1}' | head -n 1)"
+    [ -n "$loaded_ref" ] || { echo "error: podman load did not report an image reference" >&2; exit 1; }
+    podman manifest add "$DESTINATION" "$loaded_ref"
+    i=$((i + 1))
+done
+podman manifest push --format oci "$DESTINATION" "docker://${DESTINATION}"
+echo "Published multi-arch OCI index $DESTINATION"

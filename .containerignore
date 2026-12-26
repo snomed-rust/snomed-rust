@@ -1,0 +1,52 @@
+# Keep secrets, build artifacts, licensed RF2 content, and unrelated docs out
+# of the container build context (spec/containerization-with-podman).
+.git
+.gitignore
+.gitattributes
+.containerignore
+.github
+.githooks
+.claude
+.vibe
+.vscode
+.config
+
+target
+dist
+fuzz
+benches
+snomed-rust.github.io
+docs
+help
+agents
+skills
+packaging/*
+!packaging/container
+!packaging/container/cache
+!packaging/container/cache/**
+
+# Do not ship a local lockfile; offline builds supply packaging/container/cache/Cargo.lock.
+Cargo.lock
+
+# Never send licensed SNOMED CT content into a build context.
+data
+sct2_*.txt
+der2_*.txt
+
+# Archives, packages, signatures, and secrets.
+*.tar
+*.tar.gz
+*.tgz
+*.oci
+*.zip
+*.deb
+*.sig
+*.pem
+*.key
+*.p12
+*.pfx
+*secret*
+*token*
+*credential*
+.env
+.env.*

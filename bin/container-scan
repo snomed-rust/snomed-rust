@@ -1,0 +1,344 @@
+#!/bin/sh
+# Scan the Containerfile and OCI image archive with Trivy, emit SPDX and
+# CycloneDX SBOMs, verify static-binary scanner coverage, and enforce the
+# vulnerability, KEV, and exception policy (spec/containerization-with-podman).
+#
+# Overrides Trivy's default Google mirror (mirror.gcr.io) with ghcr.io or a
+# caller-supplied self-hosted OCI mirror:
+#   TRIVY_DB_REPOSITORY      (default: ghcr.io/aquasecurity/trivy-db:2)
+#   TRIVY_CHECKS_REPOSITORY  (default: ghcr.io/aquasecurity/trivy-checks:2)
+#
+# Usage:
+#   bin/container-scan --oci-archive FILE [--output-dir DIR] [--exceptions FILE]
+#                      [--kev-file FILE] [--offline]
+#   bin/container-scan --self-test
+set -eu
+
+usage() {
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OCI_ARCHIVE=""
+OUTPUT_DIR="dist/container"
+EXCEPTIONS="$ROOT/packaging/container/vulnerability-exceptions.json"
+KEV_FILE=""
+OFFLINE=0
+SELF_TEST=0
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --oci-archive)
+            [ "$#" -ge 2 ] || { echo "error: --oci-archive requires a value" >&2; exit 2; }
+            OCI_ARCHIVE="$2"
+            shift 2
+            ;;
+        --output-dir)
+            [ "$#" -ge 2 ] || { echo "error: --output-dir requires a value" >&2; exit 2; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --exceptions)
+            [ "$#" -ge 2 ] || { echo "error: --exceptions requires a value" >&2; exit 2; }
+            EXCEPTIONS="$2"
+            shift 2
+            ;;
+        --kev-file)
+            [ "$#" -ge 2 ] || { echo "error: --kev-file requires a value" >&2; exit 2; }
+            KEV_FILE="$2"
+            shift 2
+            ;;
+        --offline)
+            OFFLINE=1
+            shift
+            ;;
+        --self-test)
+            SELF_TEST=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+policy_check() {
+    python3 - "$@" <<'PY'
+import datetime
+import json
+import sys
+
+report_path, exceptions_path, kev_path = sys.argv[1:4]
+today = datetime.date.today().isoformat()
+
+with open(report_path, encoding="utf-8") as f:
+    report = json.load(f)
+
+with open(exceptions_path, encoding="utf-8") as f:
+    exc_doc = json.load(f)
+
+if exc_doc.get("schema_version") != 1 or not isinstance(exc_doc.get("exceptions"), list):
+    raise SystemExit(f"error: invalid exceptions schema in {exceptions_path}")
+
+exceptions = {}
+for idx, item in enumerate(exc_doc["exceptions"]):
+    required = ("id", "reason", "owner", "mitigation", "expiry")
+    missing = [k for k in required if not isinstance(item.get(k), str) or not item[k].strip()]
+    if missing:
+        raise SystemExit(
+            f"error: exception #{idx} in {exceptions_path} missing required non-empty fields: {missing}"
+        )
+    try:
+        datetime.date.fromisoformat(item["expiry"])
+    except ValueError as err:
+        raise SystemExit(
+            f"error: exception {item['id']} has invalid expiry date {item['expiry']!r}: {err}"
+        )
+    exceptions[item["id"]] = item
+
+kev_ids = set()
+if kev_path:
+    with open(kev_path, encoding="utf-8") as f:
+        kev_doc = json.load(f)
+    for entry in kev_doc.get("vulnerabilities", []):
+        cve = entry.get("cveID")
+        if cve:
+            kev_ids.add(cve)
+
+# 1. Verify scanner coverage before trusting zero findings.
+results = report.get("Results") or []
+rust_targets = [r for r in results if r.get("Type") == "rustbinary"]
+if not rust_targets:
+    raise SystemExit(
+        "error: scanner coverage failed: no 'rustbinary' target detected in OCI image "
+        "(expected usr/bin/snomed with .dep-v0 cargo-auditable metadata)"
+    )
+
+pkg_names = set()
+for r in rust_targets:
+    for pkg in r.get("Packages") or []:
+        name = pkg.get("Name")
+        if name:
+            pkg_names.add(name)
+
+for required_pkg in ("snomed-cli", "clap"):
+    if required_pkg not in pkg_names:
+        raise SystemExit(
+            f"error: scanner coverage failed: expected package {required_pkg!r} "
+            f"in rustbinary Packages, found {sorted(pkg_names)}"
+        )
+
+# 2. Enforce KEV, fixable HIGH/CRITICAL, and structured exceptions policy.
+blocked = []
+excepted = []
+for r in results:
+    target = r.get("Target", "<unknown>")
+    for vuln in r.get("Vulnerabilities") or []:
+        vid = vuln.get("VulnerabilityID", "<unknown>")
+        pkg = vuln.get("PkgName", "<unknown>")
+        severity = (vuln.get("Severity") or "UNKNOWN").upper()
+        fixed_version = (vuln.get("FixedVersion") or "").strip()
+
+        if vid in kev_ids:
+            blocked.append(f"KEV BLOCK: {vid} ({severity}) in {pkg} [{target}]")
+            continue
+
+        if severity not in ("HIGH", "CRITICAL"):
+            continue
+
+        if fixed_version:
+            blocked.append(
+                f"FIXABLE {severity} BLOCK: {vid} in {pkg} (fixed in {fixed_version}) [{target}]"
+            )
+            continue
+
+        exc = exceptions.get(vid)
+        if exc is None:
+            blocked.append(
+                f"UNFIXED {severity} BLOCK (no exception): {vid} in {pkg} [{target}]"
+            )
+        elif exc["expiry"] < today:
+            blocked.append(
+                f"EXPIRED EXCEPTION ({exc['expiry']}): {vid} in {pkg} (owner={exc['owner']}) [{target}]"
+            )
+        else:
+            excepted.append(
+                f"EXCEPTED {severity}: {vid} in {pkg} (owner={exc['owner']}, expiry={exc['expiry']})"
+            )
+
+for line in excepted:
+    print(line, file=sys.stderr)
+
+if blocked:
+    print("Vulnerability policy gate FAILED:", file=sys.stderr)
+    for line in blocked:
+        print(f"  - {line}", file=sys.stderr)
+    sys.exit(1)
+
+print(
+    f"Scanner coverage verified ({len(pkg_names)} Rust package(s) enumerated, including snomed-cli and clap); "
+    f"policy gate PASSED ({len(excepted)} active exception(s))."
+)
+PY
+}
+
+if [ "$SELF_TEST" -eq 1 ]; then
+    work="$(mktemp -d "${TMPDIR:-/tmp}/container-scan-selftest.XXXXXX")"
+    trap 'rm -rf "$work"' EXIT INT TERM
+
+    base_report() {
+        python3 - "$1" "$2" <<'PY'
+import json, sys
+path, vulns_json = sys.argv[1:3]
+doc = {
+    "Results": [
+        {
+            "Target": "usr/bin/snomed",
+            "Type": "rustbinary",
+            "Packages": [
+                {"Name": "snomed-cli", "Version": "0.67.0"},
+                {"Name": "clap", "Version": "4.6.10"},
+            ],
+            "Vulnerabilities": json.loads(vulns_json),
+        }
+    ]
+}
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(doc, f)
+PY
+    }
+
+    write_exc() {
+        cat > "$1" <<EOF
+{
+  "schema_version": 1,
+  "exceptions": [$2]
+}
+EOF
+    }
+
+    echo '{"vulnerabilities":[{"cveID":"CVE-2026-9999"}]}' > "$work/kev.json"
+    write_exc "$work/exc-empty.json" ""
+    write_exc "$work/exc-valid.json" '{"id":"CVE-2026-0002","reason":"not reachable","owner":"maintainer","mitigation":"network=none","expiry":"2099-12-31"}'
+    write_exc "$work/exc-expired.json" '{"id":"CVE-2026-0002","reason":"expired","owner":"maintainer","mitigation":"none","expiry":"2020-01-01"}'
+    write_exc "$work/exc-fixable.json" '{"id":"CVE-2026-0001","reason":"ignored","owner":"maintainer","mitigation":"none","expiry":"2099-12-31"}'
+    write_exc "$work/exc-kev.json" '{"id":"CVE-2026-9999","reason":"ignored","owner":"maintainer","mitigation":"none","expiry":"2099-12-31"}'
+
+    # 1. Clean report with valid coverage passes.
+    base_report "$work/clean.json" '[]'
+    policy_check "$work/clean.json" "$work/exc-empty.json" "" >/dev/null
+
+    # 2. Missing coverage fails.
+    echo '{"Results":[]}' > "$work/nocov.json"
+    if policy_check "$work/nocov.json" "$work/exc-empty.json" "" >/dev/null 2>&1; then
+        echo "self-test FAIL: missing coverage should fail" >&2; exit 1
+    fi
+    echo '{"Results":[{"Target":"usr/bin/snomed","Type":"rustbinary","Packages":[{"Name":"snomed-cli","Version":"0.67.0"}],"Vulnerabilities":[]}]}' > "$work/noclap.json"
+    if policy_check "$work/noclap.json" "$work/exc-empty.json" "" >/dev/null 2>&1; then
+        echo "self-test FAIL: missing clap package should fail" >&2; exit 1
+    fi
+
+    # 3. Fixable HIGH fails even with exception.
+    base_report "$work/fixable.json" '[{"VulnerabilityID":"CVE-2026-0001","PkgName":"clap","Severity":"HIGH","FixedVersion":"4.6.11"}]'
+    if policy_check "$work/fixable.json" "$work/exc-fixable.json" "" >/dev/null 2>&1; then
+        echo "self-test FAIL: fixable HIGH should fail even with exception" >&2; exit 1
+    fi
+
+    # 4. KEV fails even when unfixed and excepted.
+    base_report "$work/kev-hit.json" '[{"VulnerabilityID":"CVE-2026-9999","PkgName":"clap","Severity":"MEDIUM","FixedVersion":""}]'
+    if policy_check "$work/kev-hit.json" "$work/exc-kev.json" "$work/kev.json" >/dev/null 2>&1; then
+        echo "self-test FAIL: KEV finding should fail unconditionally" >&2; exit 1
+    fi
+
+    # 5. Unfixed HIGH without exception fails.
+    base_report "$work/unfixed.json" '[{"VulnerabilityID":"CVE-2026-0002","PkgName":"clap","Severity":"HIGH","FixedVersion":""}]'
+    if policy_check "$work/unfixed.json" "$work/exc-empty.json" "" >/dev/null 2>&1; then
+        echo "self-test FAIL: unfixed HIGH without exception should fail" >&2; exit 1
+    fi
+
+    # 6. Unfixed HIGH with valid non-expired exception passes.
+    policy_check "$work/unfixed.json" "$work/exc-valid.json" "" >/dev/null 2>&1
+
+    # 7. Unfixed HIGH with expired exception fails.
+    if policy_check "$work/unfixed.json" "$work/exc-expired.json" "" >/dev/null 2>&1; then
+        echo "self-test FAIL: expired exception should fail" >&2; exit 1
+    fi
+
+    echo "container-scan --self-test passed: 7 policy cases verified."
+    exit 0
+fi
+
+[ -n "$OCI_ARCHIVE" ] || { echo "error: --oci-archive is required" >&2; usage >&2; exit 2; }
+[ -f "$OCI_ARCHIVE" ] || { echo "error: OCI archive not found: $OCI_ARCHIVE" >&2; exit 1; }
+command -v trivy >/dev/null 2>&1 || { echo "error: trivy is required (run bin/install-trivy on Linux or install via package manager)" >&2; exit 1; }
+
+mkdir -p "$OUTPUT_DIR"
+stem="$(basename "$OCI_ARCHIVE" .oci.tar)"
+TRIVY_JSON="${OUTPUT_DIR%/}/${stem}.trivy.json"
+SBOM_SPDX="${OUTPUT_DIR%/}/${stem}.sbom.spdx.json"
+SBOM_CDX="${OUTPUT_DIR%/}/${stem}.sbom.cdx.json"
+
+TRIVY_DB_REPO="${TRIVY_DB_REPOSITORY:-ghcr.io/aquasecurity/trivy-db:2}"
+TRIVY_CHECKS_REPO="${TRIVY_CHECKS_REPOSITORY:-ghcr.io/aquasecurity/trivy-checks:2}"
+
+if [ "$OFFLINE" -eq 1 ]; then
+    CACHE_DIR="$ROOT/packaging/container/cache/trivy"
+    [ -d "$CACHE_DIR" ] || { echo "error: offline scan requires $CACHE_DIR" >&2; exit 1; }
+    set -- --offline-scan --skip-db-update --skip-java-db-update --cache-dir "$CACHE_DIR"
+else
+    set -- --db-repository "$TRIVY_DB_REPO" --skip-java-db-update
+fi
+
+if [ "$OFFLINE" -eq 0 ]; then
+    echo "==> Scanning Containerfile misconfigurations (checks: $TRIVY_CHECKS_REPO)" >&2
+    trivy config \
+        --checks-bundle-repository "$TRIVY_CHECKS_REPO" \
+        --misconfig-scanners dockerfile \
+        --severity HIGH,CRITICAL \
+        --exit-code 1 \
+        --quiet \
+        "$ROOT/Containerfile"
+fi
+
+# Trivy accepts either a Docker archive tar or an unpacked OCI layout
+# directory. Extract the portable OCI archive tar to a temporary OCI layout
+# directory so the release artifact remains pure OCI without Docker format.
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/container-scan-oci.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT INT TERM
+mkdir -p "$WORK/oci-layout"
+tar -C "$WORK/oci-layout" -xf "$OCI_ARCHIVE"
+
+echo "==> Scanning OCI archive $OCI_ARCHIVE" >&2
+trivy image "$@" \
+    --input "$WORK/oci-layout" \
+    --scanners vuln \
+    --pkg-types os,library \
+    --list-all-pkgs \
+    --ignorefile "" \
+    --format json \
+    --output "$TRIVY_JSON" \
+    --no-progress
+
+echo "==> Generating SPDX SBOM: $SBOM_SPDX" >&2
+trivy image "$@" \
+    --input "$WORK/oci-layout" \
+    --pkg-types os,library \
+    --format spdx-json \
+    --output "$SBOM_SPDX" \
+    --no-progress
+
+echo "==> Generating CycloneDX SBOM: $SBOM_CDX" >&2
+trivy image "$@" \
+    --input "$WORK/oci-layout" \
+    --pkg-types os,library \
+    --format cyclonedx \
+    --output "$SBOM_CDX" \
+    --no-progress
+
+policy_check "$TRIVY_JSON" "$EXCEPTIONS" "$KEV_FILE"

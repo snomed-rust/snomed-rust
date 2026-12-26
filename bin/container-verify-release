@@ -1,0 +1,219 @@
+#!/bin/sh
+# Verify an OCI release archive, its verification manifest, SLSA provenance,
+# SBOM checksums, every OCI blob digest, and OpenSSH Ed25519 signatures
+# against a separately trusted allowed_signers file before loading or
+# deploying (spec/containerization-with-podman).
+#
+# Usage:
+#   bin/container-verify-release --oci-archive FILE --verify FILE
+#                                --allowed-signers FILE --principal IDENTITY
+#                                [--allow-unsigned]
+set -eu
+
+usage() {
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+NAMESPACE="snomed-oci-release@snomed-rust"
+OCI_ARCHIVE=""
+VERIFY_FILE=""
+ALLOWED_SIGNERS=""
+PRINCIPAL=""
+ALLOW_UNSIGNED=0
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --oci-archive)
+            [ "$#" -ge 2 ] || { echo "error: --oci-archive requires a value" >&2; exit 2; }
+            OCI_ARCHIVE="$2"
+            shift 2
+            ;;
+        --verify)
+            [ "$#" -ge 2 ] || { echo "error: --verify requires a value" >&2; exit 2; }
+            VERIFY_FILE="$2"
+            shift 2
+            ;;
+        --allowed-signers)
+            [ "$#" -ge 2 ] || { echo "error: --allowed-signers requires a value" >&2; exit 2; }
+            ALLOWED_SIGNERS="$2"
+            shift 2
+            ;;
+        --principal)
+            [ "$#" -ge 2 ] || { echo "error: --principal requires a value" >&2; exit 2; }
+            PRINCIPAL="$2"
+            shift 2
+            ;;
+        --allow-unsigned)
+            ALLOW_UNSIGNED=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+[ -n "$OCI_ARCHIVE" ] && [ -f "$OCI_ARCHIVE" ] || { echo "error: --oci-archive FILE is required" >&2; exit 2; }
+[ -n "$VERIFY_FILE" ] && [ -f "$VERIFY_FILE" ] || { echo "error: --verify FILE is required" >&2; exit 2; }
+
+if [ "$ALLOW_UNSIGNED" -eq 0 ]; then
+    [ -n "$ALLOWED_SIGNERS" ] && [ -f "$ALLOWED_SIGNERS" ] || { echo "error: --allowed-signers FILE is required" >&2; exit 2; }
+    [ -n "$PRINCIPAL" ] || { echo "error: --principal IDENTITY is required" >&2; exit 2; }
+    command -v ssh-keygen >/dev/null 2>&1 || { echo "error: ssh-keygen is required to verify signatures" >&2; exit 1; }
+fi
+
+VERIFY_DIR="$(cd "$(dirname "$VERIFY_FILE")" && pwd)"
+VERIFY_BASE="$(basename "$VERIFY_FILE")"
+VERIFY_ABS="${VERIFY_DIR}/${VERIFY_BASE}"
+
+if [ "$ALLOW_UNSIGNED" -eq 0 ]; then
+    [ -f "${VERIFY_ABS}.sig" ] || { echo "error: missing signature file ${VERIFY_ABS}.sig" >&2; exit 1; }
+    ssh-keygen -Y verify \
+        -f "$ALLOWED_SIGNERS" \
+        -I "$PRINCIPAL" \
+        -n "$NAMESPACE" \
+        -s "${VERIFY_ABS}.sig" < "$VERIFY_ABS"
+fi
+
+python3 - "$OCI_ARCHIVE" "$VERIFY_ABS" "$VERIFY_DIR" "$ALLOW_UNSIGNED" "$ALLOWED_SIGNERS" "$PRINCIPAL" "$NAMESPACE" <<'PY'
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tarfile
+
+archive_path, verify_path, verify_dir, allow_unsigned, allowed_signers, principal, namespace = sys.argv[1:8]
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+with open(verify_path, encoding="utf-8") as f:
+    v = json.load(f)
+
+if v.get("schema_version") != 1:
+    raise SystemExit(f"error: unsupported verify manifest schema_version: {v.get('schema_version')}")
+
+# 1. Verify OCI archive SHA-256.
+actual_archive_sha = sha256_file(archive_path)
+if actual_archive_sha != v.get("archive_sha256"):
+    raise SystemExit(
+        f"error: archive SHA-256 mismatch: got {actual_archive_sha}, expected {v.get('archive_sha256')}"
+    )
+
+# 2. Verify every OCI blob digest, config digest, and manifest digest inside the archive.
+with tarfile.open(archive_path, "r:") as tf:
+    names = set(tf.getnames())
+    if "oci-layout" not in names or "index.json" not in names:
+        raise SystemExit(f"error: {archive_path} is missing oci-layout or index.json")
+    layout = json.load(tf.extractfile("oci-layout"))
+    if layout.get("imageLayoutVersion") != "1.0.0":
+        raise SystemExit(f"error: unexpected imageLayoutVersion: {layout}")
+    index = json.load(tf.extractfile("index.json"))
+    manifests = index.get("manifests") or []
+    if not manifests:
+        raise SystemExit("error: OCI archive index.json has no manifests")
+
+    def read_blob(digest):
+        if not digest.startswith("sha256:"):
+            raise SystemExit(f"error: unsupported digest algorithm: {digest}")
+        hex_digest = digest.split(":", 1)[1]
+        member = f"blobs/sha256/{hex_digest}"
+        if member not in names:
+            raise SystemExit(f"error: missing blob {member}")
+        raw = tf.extractfile(member).read()
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != hex_digest:
+            raise SystemExit(f"error: blob digest mismatch for {member}: got {actual}")
+        return raw
+
+    actual_manifest_digest = manifests[0]["digest"]
+    if actual_manifest_digest != v.get("manifest_digest"):
+        raise SystemExit(
+            f"error: manifest digest mismatch: got {actual_manifest_digest}, expected {v.get('manifest_digest')}"
+        )
+    manifest = json.loads(read_blob(actual_manifest_digest))
+    actual_config_digest = manifest["config"]["digest"]
+    if actual_config_digest != v.get("config_digest"):
+        raise SystemExit(
+            f"error: config digest mismatch: got {actual_config_digest}, expected {v.get('config_digest')}"
+        )
+    read_blob(actual_config_digest)
+    actual_layers = []
+    for layer in manifest.get("layers") or []:
+        read_blob(layer["digest"])
+        actual_layers.append(layer["digest"])
+    if actual_layers != v.get("layer_digests"):
+        raise SystemExit(
+            f"error: layer digests mismatch: got {actual_layers}, expected {v.get('layer_digests')}"
+        )
+
+# 3. Verify provenance checksum, signature, and subject binding.
+prov_info = v.get("provenance") or {}
+prov_path = os.path.join(verify_dir, prov_info.get("file", ""))
+if not os.path.isfile(prov_path):
+    raise SystemExit(f"error: provenance file not found: {prov_path}")
+actual_prov_sha = sha256_file(prov_path)
+if actual_prov_sha != prov_info.get("sha256"):
+    raise SystemExit(
+        f"error: provenance SHA-256 mismatch: got {actual_prov_sha}, expected {prov_info.get('sha256')}"
+    )
+if allow_unsigned == "0":
+    sig_path = f"{prov_path}.sig"
+    if not os.path.isfile(sig_path):
+        raise SystemExit(f"error: missing provenance signature: {sig_path}")
+    with open(prov_path, "rb") as f_in:
+        res = subprocess.run(
+            [
+                "ssh-keygen", "-Y", "verify",
+                "-f", allowed_signers,
+                "-I", principal,
+                "-n", namespace,
+                "-s", sig_path,
+            ],
+            stdin=f_in,
+            capture_output=True,
+            text=True,
+        )
+    if res.returncode != 0:
+        raise SystemExit(f"error: provenance signature verification failed: {res.stderr.strip()}")
+
+with open(prov_path, encoding="utf-8") as f:
+    prov = json.load(f)
+subjects = prov.get("subject") or []
+if not subjects or subjects[0].get("digest", {}).get("sha256") != actual_archive_sha:
+    raise SystemExit("error: provenance subject archive SHA-256 does not match archive")
+expected_man_hex = actual_manifest_digest.split(":", 1)[1]
+if subjects[0].get("digest", {}).get("oci-manifest-sha256") != expected_man_hex:
+    raise SystemExit("error: provenance subject oci-manifest-sha256 does not match manifest digest")
+
+# 4. Verify SBOM checksums if listed.
+for kind, entry in (v.get("sboms") or {}).items():
+    sbom_path = os.path.join(verify_dir, entry.get("file", ""))
+    if not os.path.isfile(sbom_path):
+        raise SystemExit(f"error: SBOM ({kind}) not found: {sbom_path}")
+    actual_sbom_sha = sha256_file(sbom_path)
+    if actual_sbom_sha != entry.get("sha256"):
+        raise SystemExit(
+            f"error: SBOM ({kind}) SHA-256 mismatch: got {actual_sbom_sha}, expected {entry.get('sha256')}"
+        )
+
+print(
+    f"Verified OCI release {archive_path}: "
+    f"manifest={actual_manifest_digest} "
+    f"archive_sha256={actual_archive_sha} "
+    f"signature={'unsigned-allowed' if allow_unsigned == '1' else principal}"
+)
+PY

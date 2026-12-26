@@ -5,6 +5,13 @@
 Cargo.lock
 *.zip
 
+# Cached offline container build inputs (spec/containerization-with-podman).
+/packaging/container/cache/vendor/
+/packaging/container/cache/config.toml
+/packaging/container/cache/Cargo.lock
+/packaging/container/cache/trivy/
+/packaging/container/cache/kev.json
+
 # Fuzzing output: the working corpus and crash reproducers are generated.
 # Hand-written seeds live in fuzz/seeds/ and ARE committed (spec/rust-fuzz.md).
 /fuzz/corpus/

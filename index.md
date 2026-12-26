@@ -79,7 +79,7 @@ stale pointers behind in silence.
 | [14-necessary-normal-form.md](spec/14-necessary-normal-form.md) — RF2 relationship generation | `snomed-classify` |
 | [15-fake.md](spec/15-fake.md) — fake fictional releases | `snomed-fake`, `snomed-cli` |
 
-Twenty-two further `spec/` files are project policy rather than a distillation
+Twenty-three further `spec/` files are project policy rather than a distillation
 of an external specification, and bind the same way:
 
 | Policy | Covers | Lives in |
@@ -106,6 +106,7 @@ of an external specification, and bind the same way:
 | [node-current-version/](spec/node-current-version/index.md) | the GitHub Pages site's Node.js version: current major (26), enforced at CI and install time | `snomed-rust.github.io/.github/workflows/deploy.yml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc` |
 | [monorepo-github-pages/](spec/monorepo-github-pages/index.md) | the GitHub Pages site publishes via `git subtree` to a read-only sibling repo, never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
 | [tests/optimizations/](spec/tests/optimizations/index.md) | local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and multi-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
+| [containerization-with-podman/](spec/containerization-with-podman/index.md) | rootless Podman, `Containerfile`, `FROM scratch` OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification | `Containerfile`, `packaging/container/`, `bin/container-*`, `docs/containers.md` |
 
 `snomed` (the facade) and `snomed-cli` (the terminal binary) both sit on
 top of every crate above rather than implementing a spec of their own —

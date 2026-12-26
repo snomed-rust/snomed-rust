@@ -12,6 +12,23 @@ Method: **specification-driven development.** Each behavior is written down in
 before it is implemented; code cites the spec file it implements; tests encode
 the spec's normative rules. Day-to-day execution items live in `tasks.md`.
 
+## Containerization with Podman (2026-12-25)
+
+The `snomed` CLI ships a rootless Podman `Containerfile` producing a minimal
+`FROM scratch` OCI image (`USER 65532:65532`, exec-form
+`ENTRYPOINT ["/usr/bin/snomed"]`, zero shell, zero network, zero Docker or
+Google dependencies; `spec/containerization-with-podman/`, `docs/containers.md`).
+The builder stage uses Fedora 45 pinned by multi-arch OCI digest on
+`registry.fedoraproject.org`, compiles a static musl binary with
+`cargo-auditable` `0.7.8` (no new Cargo dependency inside the workspace), and
+verifies via `readelf` that `PT_INTERP` and `DT_NEEDED` are absent while
+`.dep-v0` survives `strip --strip-debug`. Tooling in `bin/container-*` covers
+offline cached rebuilds, hardened execution, Trivy scanning with overridden
+non-Google DB endpoints and coverage/KEV/fixable/exception gates, SPDX and
+CycloneDX SBOMs, SLSA v1.0 provenance, OpenSSH Ed25519 signing, replaceable
+OCI registry publishing (such as self-hosted zot), and 4-step independence
+testing.
+
 ## Audit follow-up (2026-12-25)
 
 Keep direct and role-grouped attributes in separate redundancy pools so a

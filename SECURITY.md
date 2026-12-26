@@ -127,6 +127,13 @@ Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
 - **Transport and signing are not all post-quantum.** The crates open no
   connection, but publishing them does. What is used, and what was measured, is
   in the [cryptography inventory](docs/cryptography.md).
+- **Container supply-chain posture.** The `snomed` CLI ships a `FROM scratch`
+  OCI image built with rootless Podman (`Containerfile`,
+  [`docs/containers.md`](docs/containers.md)) using zero Docker or Google
+  services, verified static musl linkage with embedded `.dep-v0` dependency
+  metadata, Trivy coverage/policy gating (blocking KEV and fixable
+  high/critical findings), SPDX/CycloneDX SBOMs, SLSA v1.0 provenance, and
+  detached OpenSSH Ed25519 signatures.
 - **No archival deposit exists.** There is no DOI, so a release's permanence
   depends on crates.io and GitHub.
 - **No third-party audit has occurred**, and none is claimed anywhere in this

@@ -104,6 +104,16 @@ eval "$(printf 'packaging/debian/build-deb\n' | "$ROOT/bin/ci-changes" --stdin -
 assert_eq "packaging-only scripts" "$scripts" "true"
 assert_eq "packaging-only rust" "$rust" "false"
 
+eval "$(printf 'Containerfile\n.containerignore\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "container-only scripts" "$scripts" "true"
+assert_eq "container-only rust" "$rust" "false"
+
+# 7b. Container scanner policy and release signing self-tests
+SCAN_SELFTEST="$("$ROOT/bin/container-scan" --self-test)"
+assert_contains "container-scan self-test" "$SCAN_SELFTEST" "passed"
+RELEASE_SELFTEST="$("$ROOT/bin/container-release" --self-test)"
+assert_contains "container-release self-test" "$RELEASE_SELFTEST" "passed"
+
 # 7a. A classifier failure fails ci-local instead of looking like "no changes"
 if BAD_BASE="$("$ROOT/bin/ci-local" --changed no-such-ref --list 2>&1)"; then
 	BAD_BASE_STATUS=passed

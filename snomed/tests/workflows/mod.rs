@@ -222,3 +222,101 @@ fn homebrew_bottles_hold_the_release_binaries() {
     assert!(!write().status.success(), "replaced existing bottles");
     fs::remove_dir_all(&work).unwrap();
 }
+
+#[test]
+fn containerfile_is_digest_pinned_scratch_non_root_and_independent() {
+    let Some(root) = root() else { return };
+    assert!(
+        !root.join("Dockerfile").exists(),
+        "use Containerfile, not Dockerfile (spec/containerization-with-podman)"
+    );
+    assert!(
+        root.join(".containerignore").is_file(),
+        ".containerignore is missing"
+    );
+    let text = fs::read_to_string(root.join("Containerfile")).unwrap();
+    let mut from_stages: Vec<&str> = Vec::new();
+    let mut user_line: Option<&str> = None;
+    let mut entrypoint_line: Option<&str> = None;
+    let mut has_expose = false;
+    for raw in text.lines() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = line.strip_prefix("FROM ") {
+            let image = rest.split_whitespace().next().unwrap_or("");
+            from_stages.push(image);
+            if image != "scratch" && !image.starts_with("${") {
+                let (registry, _) = image.split_once('/').expect("fully qualified image");
+                assert!(registry.contains('.'), "unqualified base image: {image}");
+                assert!(
+                    !registry.ends_with("docker.io")
+                        && !registry.ends_with("gcr.io")
+                        && !registry.ends_with("pkg.dev"),
+                    "forbidden Docker/Google base image: {image}"
+                );
+                let (_, digest) = image
+                    .split_once("@sha256:")
+                    .expect("external FROM must be pinned by @sha256:<64 hex>");
+                assert_eq!(digest.len(), 64_usize, "bad sha256 digest in {image}");
+                assert!(
+                    digest.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "non-hex digest in {image}"
+                );
+            }
+        } else if let Some(rest) = line.strip_prefix("USER ") {
+            user_line = Some(rest.trim());
+        } else if let Some(rest) = line.strip_prefix("ENTRYPOINT ") {
+            entrypoint_line = Some(rest.trim());
+        } else if line.starts_with("EXPOSE ") {
+            has_expose = true;
+        }
+    }
+    assert_eq!(
+        from_stages.last().copied(),
+        Some("scratch"),
+        "final stage must be FROM scratch"
+    );
+    let user = user_line.expect("Containerfile must set non-root numeric USER uid:gid");
+    let (uid, gid) = user.split_once(':').expect("USER must be uid:gid");
+    let uid_num: u32 = uid.parse().expect("USER uid must be numeric");
+    let gid_num: u32 = gid.parse().expect("USER gid must be numeric");
+    assert!(uid_num > 0_u32 && gid_num > 0_u32, "USER must be non-root");
+    assert_eq!(
+        entrypoint_line,
+        Some("[\"/usr/bin/snomed\"]"),
+        "ENTRYPOINT must be executable JSON-array form"
+    );
+    assert!(!has_expose, "CLI image must not expose ports");
+}
+
+#[test]
+fn dependabot_watches_containerfile_digests() {
+    let Some(root) = root() else { return };
+    let text = fs::read_to_string(root.join(".github/dependabot.yml")).unwrap();
+    assert!(
+        text.contains("package-ecosystem: \"docker\""),
+        "dependabot.yml must automate Containerfile digest update PRs"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn container_scan_and_release_self_tests_pass() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    for script in ["bin/container-scan", "bin/container-release"] {
+        let output = Command::new(root.join(script))
+            .arg("--self-test")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{script} --self-test failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}

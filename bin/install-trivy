@@ -1,0 +1,87 @@
+#!/bin/sh
+# Install pinned Trivy v0.77.0 on Linux with SHA-256 verification.
+# Used by CI and local Linux contributors; macOS users can install via Homebrew.
+#
+# Environment overrides:
+#   TRIVY_INSTALL_DIR        Destination directory (default: $HOME/.local/bin)
+#   TRIVY_DOWNLOAD_BASE_URL  Mirror base URL (default: GitHub release URL)
+#
+# See docs/containers.md for the dependency inventory and replacement options.
+set -eu
+
+TRIVY_VERSION="0.77.0"
+SHA256_X86_64="c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
+SHA256_AARCH64="fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595"
+
+install_dir="${TRIVY_INSTALL_DIR:-$HOME/.local/bin}"
+
+if [ -x "$install_dir/trivy" ] && "$install_dir/trivy" --version 2>/dev/null | grep -q "^Version: ${TRIVY_VERSION}$"; then
+    "$install_dir/trivy" --version
+    exit 0
+fi
+
+os="$(uname -s)"
+if command -v trivy >/dev/null 2>&1; then
+    if trivy --version 2>/dev/null | grep -q "^Version: ${TRIVY_VERSION}$"; then
+        trivy --version
+        exit 0
+    fi
+    if [ "$os" != "Linux" ]; then
+        trivy --version
+        exit 0
+    fi
+fi
+
+if [ "$os" != "Linux" ]; then
+    echo "error: trivy is not installed and bin/install-trivy only fetches Linux archives (got $os)" >&2
+    echo "install trivy via your package manager (for example: brew install trivy)" >&2
+    exit 1
+fi
+
+arch="$(uname -m)"
+case "$arch" in
+    x86_64 | amd64)
+        archive="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+        expected_sha256="$SHA256_X86_64"
+        ;;
+    aarch64 | arm64)
+        archive="trivy_${TRIVY_VERSION}_Linux-ARM64.tar.gz"
+        expected_sha256="$SHA256_AARCH64"
+        ;;
+    *)
+        echo "error: unsupported architecture for trivy: $arch" >&2
+        exit 1
+        ;;
+esac
+
+base_url="${TRIVY_DOWNLOAD_BASE_URL:-https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}}"
+mkdir -p "$install_dir"
+
+work="$(mktemp -d "${TMPDIR:-/tmp}/install-trivy.XXXXXX")"
+cleanup() {
+    rm -rf "$work"
+}
+trap cleanup EXIT INT TERM
+
+url="${base_url%/}/$archive"
+echo "downloading $url" >&2
+curl -fsSL -o "$work/$archive" "$url"
+
+if command -v sha256sum >/dev/null 2>&1; then
+    actual_sha256="$(sha256sum "$work/$archive" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+    actual_sha256="$(shasum -a 256 "$work/$archive" | awk '{print $1}')"
+else
+    echo "error: sha256sum or shasum is required to verify trivy checksum" >&2
+    exit 1
+fi
+
+if [ "$actual_sha256" != "$expected_sha256" ]; then
+    echo "error: SHA-256 mismatch for $archive: got $actual_sha256, expected $expected_sha256" >&2
+    exit 1
+fi
+
+tar -C "$work" -xzf "$work/$archive" trivy
+install -m 0755 "$work/trivy" "$install_dir/trivy"
+echo "installed $install_dir/trivy" >&2
+"$install_dir/trivy" --version

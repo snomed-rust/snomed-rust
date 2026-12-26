@@ -108,6 +108,9 @@ cargo clippy --all-targets    # must be warning-free
 cargo fmt                     # before finishing
 make test-coverage            # cargo-llvm-cov line coverage, 95% floor
 make test-benchmarks          # criterion, measured
+make container-build          # rootless Podman FROM scratch OCI build (see docs/containers.md)
+make container-verify         # hardened runtime checks + Trivy coverage/policy scan + SBOMs
+make container-test-independence  # 4-step Docker/Google independence test
 # Integration tests are one binary per crate: tests/main.rs + tests/<name>/mod.rs.
 
 # Outside the workspace — see spec/rust-fuzz.md and spec/rust-bench.md.

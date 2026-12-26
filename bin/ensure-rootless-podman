@@ -1,0 +1,64 @@
+#!/bin/sh
+# Ensure rootless Podman is installed and configured for building and running
+# the `snomed` OCI image (spec/containerization-with-podman).
+#
+# On Linux CI runners (Ubuntu 24.04 x86_64/arm64), installs Podman together
+# with its rootless user-namespace dependencies (uidmap, passt/slirp4netns,
+# fuse-overlayfs), provisions subordinate UID/GID ranges covering 65532:65532,
+# and relaxes Ubuntu's unprivileged-userns AppArmor restriction when needed.
+# On non-Linux hosts, verifies an existing rootless Podman installation.
+set -eu
+
+os="$(uname -s)"
+if [ "$os" != "Linux" ]; then
+    command -v podman >/dev/null 2>&1 || {
+        echo "error: podman is required (spec/containerization-with-podman)" >&2
+        exit 1
+    }
+    rootless="$(podman info --format '{{.Host.Security.Rootless}}')"
+    if [ "$rootless" != "true" ]; then
+        echo "error: podman is not running rootless (got rootless=$rootless)" >&2
+        exit 1
+    fi
+    podman --version
+    exit 0
+fi
+
+need_install=0
+if ! command -v podman >/dev/null 2>&1; then
+    need_install=1
+elif ! command -v newuidmap >/dev/null 2>&1; then
+    need_install=1
+elif ! command -v pasta >/dev/null 2>&1 && ! command -v slirp4netns >/dev/null 2>&1; then
+    need_install=1
+fi
+
+if [ "$need_install" -eq 1 ]; then
+    sudo apt-get update
+    sudo apt-get install -y podman uidmap passt slirp4netns fuse-overlayfs
+fi
+
+user="$(id -un)"
+if ! grep -q "^${user}:" /etc/subuid 2>/dev/null; then
+    printf '%s:100000:65536\n' "$user" | sudo tee -a /etc/subuid >/dev/null
+fi
+if ! grep -q "^${user}:" /etc/subgid 2>/dev/null; then
+    printf '%s:100000:65536\n' "$user" | sudo tee -a /etc/subgid >/dev/null
+fi
+
+if ! podman unshare true >/dev/null 2>&1; then
+    if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || printf '0')" = "1" ]; then
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 >/dev/null
+    fi
+fi
+
+podman system migrate >/dev/null 2>&1 || true
+
+rootless="$(podman info --format '{{.Host.Security.Rootless}}')"
+if [ "$rootless" != "true" ]; then
+    echo "error: podman is not running rootless (got rootless=$rootless)" >&2
+    podman info >&2 || true
+    exit 1
+fi
+
+podman --version

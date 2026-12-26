@@ -15,7 +15,7 @@ semantics; where a file disagrees with the spec, fix the file or change the spec
 `snomed-owl`, `snomed-classify`, `snomed-fake`, `snomed-cli` (installs the `snomed` binary). Outside the workspace on purpose: `fuzz/` (libFuzzer, 14 targets,
 nightly) and `benches/` (criterion) so published crates keep zero dependencies. Also `spec/` (numbered RF2/ECL/FHIR/OWL
 specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, rust-checked-arithmetic, rust-coverage.md, ai-release-authority, trusted-publishing,
-docs-budget-and-links, professionalization, tests/optimizations), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
+docs-budget-and-links, professionalization, tests/optimizations, containerization-with-podman), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
 cli-engineer, qa-reviewer), `docs/` (tutorial, troubleshooting, cryptography.md, many `*-archive*.md`), `bin/`, `plan.md`, `tasks.md`,
 `CHANGELOG.md`, `snomed-rust.github.io/`, `Makefile`. Toolchain pinned in `rust-toolchain.toml` (1.100.1); workspace
 `rust-version` 1.98 (current stable minus two; move the CI `msrv` pin in the same change).

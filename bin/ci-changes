@@ -254,7 +254,9 @@ for p in paths:
     if p.startswith(".github/"):
         ci = True
         continue
-    if p == "Makefile" or p.startswith(("bin/", ".githooks/", "packaging/")):
+    if p in ("Makefile", "Containerfile", ".containerignore") or p.startswith(
+        ("bin/", ".githooks/", "packaging/")
+    ):
         scripts = True
         continue
     if p.endswith(".md") or p in doc_exact or p.startswith(doc_prefixes):

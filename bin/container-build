@@ -1,0 +1,298 @@
+#!/bin/sh
+# Build the `snomed` OCI container image with rootless Podman and save a
+# portable OCI archive with validated blob digests.
+#
+# Usage:
+#   bin/container-build [OPTIONS]
+#
+# Options:
+#   --cache-inputs            Cache toolchain image, vendored Cargo crates, and Trivy DB
+#   --offline                 Rebuild with --no-cache --network=none from cached inputs
+#   --independent-registries  Use packaging/container/registries-independent.conf
+#   --allow-rootful-ci        Permit rootful Podman (disabled by default)
+#   --tag TAG                 Image tag (default: localhost/snomed:<version>-linux-<arch>)
+#   --output-dir DIR          Output directory for OCI archive (default: dist/container)
+#   --arch ARCH               Target arch: amd64 or arm64 (default: podman host arch)
+#   -h, --help                Show this help
+set -eu
+
+usage() {
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+CACHE_INPUTS=0
+OFFLINE=0
+INDEPENDENT_REGISTRIES=0
+ALLOW_ROOTFUL_CI=0
+TAG=""
+OUTPUT_DIR="dist/container"
+ARCH=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --cache-inputs)
+            CACHE_INPUTS=1
+            shift
+            ;;
+        --offline)
+            OFFLINE=1
+            shift
+            ;;
+        --independent-registries)
+            INDEPENDENT_REGISTRIES=1
+            shift
+            ;;
+        --allow-rootful-ci)
+            ALLOW_ROOTFUL_CI=1
+            shift
+            ;;
+        --tag)
+            [ "$#" -ge 2 ] || { echo "error: --tag requires a value" >&2; exit 2; }
+            TAG="$2"
+            shift 2
+            ;;
+        --output-dir)
+            [ "$#" -ge 2 ] || { echo "error: --output-dir requires a value" >&2; exit 2; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --arch)
+            [ "$#" -ge 2 ] || { echo "error: --arch requires a value" >&2; exit 2; }
+            ARCH="$2"
+            shift 2
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+command -v podman >/dev/null 2>&1 || { echo "error: podman is required (spec/containerization-with-podman)" >&2; exit 1; }
+
+if [ "$OFFLINE" -eq 1 ]; then
+    export CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-offline.conf"
+elif [ "$INDEPENDENT_REGISTRIES" -eq 1 ]; then
+    export CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-independent.conf"
+fi
+
+rootless="$(podman info --format '{{.Host.Security.Rootless}}')"
+if [ "$rootless" != "true" ] && [ "$ALLOW_ROOTFUL_CI" -ne 1 ]; then
+    echo "error: podman is not running rootless (got rootless=$rootless); pass --allow-rootful-ci only if unavoidable" >&2
+    exit 1
+fi
+
+if [ -z "$ARCH" ]; then
+    host_arch="$(podman info --format '{{.Host.Arch}}')"
+    case "$host_arch" in
+        amd64 | x86_64) ARCH="amd64" ;;
+        arm64 | aarch64) ARCH="arm64" ;;
+        *) echo "error: unsupported podman architecture: $host_arch" >&2; exit 1 ;;
+    esac
+fi
+
+case "$ARCH" in
+    amd64 | arm64) ;;
+    *) echo "error: --arch must be amd64 or arm64 (got $ARCH)" >&2; exit 2 ;;
+esac
+
+VERSION="$(sed -n '/^\[workspace\.package\]/,/^version/s/^version *= *"\([^"]*\)".*/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
+[ -n "$VERSION" ] || { echo "error: could not read workspace version from Cargo.toml" >&2; exit 1; }
+
+if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+    REVISION="$(git -C "$ROOT" rev-parse HEAD)"
+    # Deterministic source timestamp from HEAD commit when building cleanly.
+    CREATED="$(git -C "$ROOT" show -s --format=%cI HEAD)"
+else
+    REVISION="unknown"
+    CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
+
+if [ -z "$TAG" ]; then
+    TAG="localhost/snomed:${VERSION}-linux-${ARCH}"
+fi
+
+TOOLCHAIN_CACHE_TAG="localhost/snomed-toolchain:cached"
+CACHE_DIR="$ROOT/packaging/container/cache"
+
+if [ "$CACHE_INPUTS" -eq 1 ]; then
+    echo "==> Caching toolchain image as $TOOLCHAIN_CACHE_TAG" >&2
+    podman build \
+        --format oci \
+        --platform "linux/${ARCH}" \
+        --target toolchain \
+        -f "$ROOT/Containerfile" \
+        -t "$TOOLCHAIN_CACHE_TAG" \
+        "$ROOT"
+
+    echo "==> Vendoring Cargo dependencies into packaging/container/cache/" >&2
+    rm -rf "$CACHE_DIR/vendor" "$CACHE_DIR/config.toml" "$CACHE_DIR/Cargo.lock"
+    mkdir -p "$CACHE_DIR"
+
+    # Pipe workspace manifests and crate sources via stdin/stdout tar so this
+    # works on both native Linux Podman and macOS podman-remote without host
+    # bind-mounts or a host Cargo installation.
+    COPYFILE_DISABLE=1 tar -C "$ROOT" -cf - \
+        Cargo.toml clippy.toml \
+        snomed snomed-core snomed-rf2 snomed-store snomed-ecl \
+        snomed-fhir snomed-owl snomed-classify snomed-fake snomed-cli \
+    | podman run --rm -i \
+        --cap-drop=ALL \
+        --security-opt=no-new-privileges \
+        --user 0:0 \
+        "$TOOLCHAIN_CACHE_TAG" \
+        sh -eu -c '
+            mkdir -p /tmp/ws /tmp/out
+            tar -C /tmp/ws --no-same-owner -xf -
+            cd /tmp/ws
+            cargo generate-lockfile
+            cargo vendor --locked /tmp/out/vendor >/dev/null
+            cp Cargo.lock /tmp/out/Cargo.lock
+            cat > /tmp/out/config.toml <<EOF
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "/tmp/cargo-vendor-cache/vendor"
+EOF
+            tar -C /tmp/out -cf - Cargo.lock config.toml vendor
+        ' \
+    | tar -C "$CACHE_DIR" -xf -
+
+    if [ ! -f "$CACHE_DIR/config.toml" ] || [ ! -d "$CACHE_DIR/vendor" ]; then
+        echo "error: vendoring failed: $CACHE_DIR/config.toml or vendor/ was not created" >&2
+        exit 1
+    fi
+
+    if command -v trivy >/dev/null 2>&1; then
+        trivy_db_repo="${TRIVY_DB_REPOSITORY:-ghcr.io/aquasecurity/trivy-db:2}"
+        trivy_cache="$CACHE_DIR/trivy"
+        mkdir -p "$trivy_cache"
+        echo "==> Downloading Trivy vulnerability DB from $trivy_db_repo" >&2
+        trivy image \
+            --download-db-only \
+            --cache-dir "$trivy_cache" \
+            --db-repository "$trivy_db_repo" \
+            --no-progress
+    else
+        echo "note: trivy not installed; skipped caching Trivy DB" >&2
+    fi
+
+    echo "Cached offline build inputs in $CACHE_DIR" >&2
+    exit 0
+fi
+
+set -- \
+    --format oci \
+    --platform "linux/${ARCH}" \
+    -f "$ROOT/Containerfile" \
+    --build-arg "OCI_VERSION=${VERSION}" \
+    --build-arg "OCI_REVISION=${REVISION}" \
+    --build-arg "OCI_CREATED=${CREATED}" \
+    -t "$TAG"
+
+if [ "$OFFLINE" -eq 1 ]; then
+    [ -f "$CACHE_DIR/config.toml" ] || {
+        echo "error: offline build requires $CACHE_DIR/config.toml; run bin/container-build --cache-inputs first" >&2
+        exit 1
+    }
+    podman image exists "$TOOLCHAIN_CACHE_TAG" || {
+        echo "error: offline build requires $TOOLCHAIN_CACHE_TAG; run bin/container-build --cache-inputs first" >&2
+        exit 1
+    }
+    echo "==> Building $TAG offline (--no-cache --network=none)" >&2
+    set -- "$@" \
+        --no-cache \
+        --network=none \
+        --pull=never \
+        --build-arg "TOOLCHAIN_IMAGE=${TOOLCHAIN_CACHE_TAG}" \
+        --build-arg "CARGO_OFFLINE=1"
+else
+    echo "==> Building $TAG with rootless Podman (platform=linux/${ARCH})" >&2
+fi
+
+podman build "$@" "$ROOT"
+
+mkdir -p "$OUTPUT_DIR"
+ARCHIVE_NAME="snomed-${VERSION}-linux-${ARCH}.oci.tar"
+ARCHIVE_PATH="${OUTPUT_DIR%/}/${ARCHIVE_NAME}"
+DIGEST_PATH="${OUTPUT_DIR%/}/snomed-${VERSION}-linux-${ARCH}.digest"
+
+rm -f "$ARCHIVE_PATH"
+podman save --format oci-archive -o "$ARCHIVE_PATH" "$TAG"
+
+# Validate every blob SHA-256 inside the OCI archive and extract the exact
+# manifest digest + archive SHA-256.
+python3 - "$ARCHIVE_PATH" "$DIGEST_PATH" "$TAG" "$VERSION" "$ARCH" "$REVISION" <<'PY'
+import hashlib
+import json
+import sys
+import tarfile
+
+archive_path, digest_path, tag, version, arch, revision = sys.argv[1:7]
+
+h_archive = hashlib.sha256()
+with open(archive_path, "rb") as f:
+    for chunk in iter(lambda: f.read(1024 * 1024), b""):
+        h_archive.update(chunk)
+archive_sha256 = h_archive.hexdigest()
+
+with tarfile.open(archive_path, "r:") as tf:
+    names = set(tf.getnames())
+    if "oci-layout" not in names or "index.json" not in names:
+        raise SystemExit(f"error: {archive_path} is not a valid OCI archive (missing oci-layout or index.json)")
+    layout = json.load(tf.extractfile("oci-layout"))
+    if layout.get("imageLayoutVersion") != "1.0.0":
+        raise SystemExit(f"error: unexpected imageLayoutVersion: {layout}")
+    index = json.load(tf.extractfile("index.json"))
+    manifests = index.get("manifests", [])
+    if not manifests:
+        raise SystemExit("error: OCI archive index.json has no manifests")
+
+    def read_blob(digest):
+        if not digest.startswith("sha256:"):
+            raise SystemExit(f"error: unsupported digest algorithm: {digest}")
+        hex_digest = digest.split(":", 1)[1]
+        member_name = f"blobs/sha256/{hex_digest}"
+        if member_name not in names:
+            raise SystemExit(f"error: missing blob {member_name} in {archive_path}")
+        raw = tf.extractfile(member_name).read()
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != hex_digest:
+            raise SystemExit(f"error: blob digest mismatch for {member_name}: got {actual}")
+        return raw
+
+    manifest_desc = manifests[0]
+    manifest_digest = manifest_desc["digest"]
+    manifest = json.loads(read_blob(manifest_digest))
+    read_blob(manifest["config"]["digest"])
+    for layer in manifest.get("layers", []):
+        read_blob(layer["digest"])
+
+    record = {
+        "schema_version": 1,
+        "image_tag": tag,
+        "version": version,
+        "platform": f"linux/{arch}",
+        "revision": revision,
+        "archive": archive_path.rsplit("/", 1)[-1],
+        "archive_sha256": archive_sha256,
+        "manifest_digest": manifest_digest,
+        "layer_count": len(manifest.get("layers", [])),
+    }
+    with open(digest_path, "w", encoding="utf-8") as out:
+        json.dump(record, out, indent=2)
+        out.write("\n")
+
+    print(f"archive={archive_path}")
+    print(f"manifest_digest={manifest_digest}")
+    print(f"archive_sha256={archive_sha256}")
+PY

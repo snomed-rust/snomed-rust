@@ -22,7 +22,7 @@ workspace = true
 # agents/cli-engineer.md. Default features off keeps it to clap's core plus
 # the builder API: no derive macros (so no proc-macro crates), no color, no
 # suggestions; `string` lets help text show defaults computed at run time.
-clap = { version = "4.5", default-features = false, features = ["std", "help", "usage", "error-context", "string"] }
+clap = { version = "4.6", default-features = false, features = ["std", "help", "usage", "error-context", "string"] }
 snomed-classify.workspace = true
 snomed-core.workspace = true
 snomed-ecl.workspace = true

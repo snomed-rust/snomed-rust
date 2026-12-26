@@ -1,0 +1,449 @@
+#!/bin/sh
+# Generate SLSA v1.0 / in-toto provenance and a verification manifest for a
+# portable OCI archive, and sign both with an independently controlled OpenSSH
+# Ed25519 key (spec/containerization-with-podman).
+#
+# Usage:
+#   bin/container-release --oci-archive FILE [--output-dir DIR]
+#                         [--sbom-spdx FILE] [--sbom-cdx FILE]
+#                         [--signing-key FILE] [--identity EMAIL] [--unsigned]
+#   bin/container-release --self-test
+set -eu
+
+usage() {
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+NAMESPACE="snomed-oci-release@snomed-rust"
+
+OCI_ARCHIVE=""
+OUTPUT_DIR=""
+SBOM_SPDX=""
+SBOM_CDX=""
+SIGNING_KEY=""
+IDENTITY="joel@joelparkerhenderson.com"
+UNSIGNED=0
+SELF_TEST=0
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --oci-archive)
+            [ "$#" -ge 2 ] || { echo "error: --oci-archive requires a value" >&2; exit 2; }
+            OCI_ARCHIVE="$2"
+            shift 2
+            ;;
+        --output-dir)
+            [ "$#" -ge 2 ] || { echo "error: --output-dir requires a value" >&2; exit 2; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --sbom-spdx)
+            [ "$#" -ge 2 ] || { echo "error: --sbom-spdx requires a value" >&2; exit 2; }
+            SBOM_SPDX="$2"
+            shift 2
+            ;;
+        --sbom-cdx)
+            [ "$#" -ge 2 ] || { echo "error: --sbom-cdx requires a value" >&2; exit 2; }
+            SBOM_CDX="$2"
+            shift 2
+            ;;
+        --signing-key)
+            [ "$#" -ge 2 ] || { echo "error: --signing-key requires a value" >&2; exit 2; }
+            SIGNING_KEY="$2"
+            shift 2
+            ;;
+        --identity)
+            [ "$#" -ge 2 ] || { echo "error: --identity requires a value" >&2; exit 2; }
+            IDENTITY="$2"
+            shift 2
+            ;;
+        --unsigned)
+            UNSIGNED=1
+            shift
+            ;;
+        --self-test)
+            SELF_TEST=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+generate_bundle() {
+    python3 - "$@" <<'PY'
+import datetime
+import hashlib
+import json
+import os
+import re
+import sys
+import tarfile
+
+(
+    archive_path,
+    output_dir,
+    sbom_spdx,
+    sbom_cdx,
+    containerfile_path,
+    cargo_toml_path,
+    revision,
+    created,
+    namespace,
+    identity,
+    unsigned_flag,
+) = sys.argv[1:12]
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+archive_name = os.path.basename(archive_path)
+stem = archive_name[:-8] if archive_name.endswith(".oci.tar") else archive_name
+archive_sha256 = sha256_file(archive_path)
+
+with tarfile.open(archive_path, "r:") as tf:
+    names = set(tf.getnames())
+    if "oci-layout" not in names or "index.json" not in names:
+        raise SystemExit(f"error: {archive_path} is missing oci-layout or index.json")
+    layout = json.load(tf.extractfile("oci-layout"))
+    if layout.get("imageLayoutVersion") != "1.0.0":
+        raise SystemExit(f"error: unsupported OCI imageLayoutVersion: {layout}")
+    index = json.load(tf.extractfile("index.json"))
+    manifests = index.get("manifests") or []
+    if not manifests:
+        raise SystemExit("error: OCI archive index.json contains no manifests")
+
+    def read_blob(digest):
+        if not digest.startswith("sha256:"):
+            raise SystemExit(f"error: unsupported digest algorithm: {digest}")
+        hex_digest = digest.split(":", 1)[1]
+        member = f"blobs/sha256/{hex_digest}"
+        if member not in names:
+            raise SystemExit(f"error: missing blob {member}")
+        raw = tf.extractfile(member).read()
+        actual = hashlib.sha256(raw).hexdigest()
+        if actual != hex_digest:
+            raise SystemExit(f"error: blob digest mismatch for {member}: got {actual}")
+        return raw
+
+    manifest_digest = manifests[0]["digest"]
+    manifest = json.loads(read_blob(manifest_digest))
+    config_digest = manifest["config"]["digest"]
+    config = json.loads(read_blob(config_digest))
+    layer_digests = []
+    for layer in manifest.get("layers") or []:
+        read_blob(layer["digest"])
+        layer_digests.append(layer["digest"])
+
+base_image = ""
+rust_version = ""
+cargo_auditable_version = ""
+with open(containerfile_path, encoding="utf-8") as f:
+    cf = f.read()
+m_base = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+toolchain\s*$", cf)
+if m_base:
+    base_image = m_base.group(1)
+m_rust = re.search(r"(?m)^ARG\s+RUST_VERSION=(\S+)\s*$", cf)
+if m_rust:
+    rust_version = m_rust.group(1)
+m_aud = re.search(r"(?m)^ARG\s+CARGO_AUDITABLE_VERSION=(\S+)\s*$", cf)
+if m_aud:
+    cargo_auditable_version = m_aud.group(1)
+
+version = ""
+with open(cargo_toml_path, encoding="utf-8") as f:
+    m_ver = re.search(r'(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"', f.read())
+    if m_ver:
+        version = m_ver.group(1)
+
+sboms = {}
+if sbom_spdx:
+    sboms["spdx_json"] = {
+        "file": os.path.basename(sbom_spdx),
+        "sha256": sha256_file(sbom_spdx),
+    }
+if sbom_cdx:
+    sboms["cyclonedx_json"] = {
+        "file": os.path.basename(sbom_cdx),
+        "sha256": sha256_file(sbom_cdx),
+    }
+
+os_name = config.get("os", "linux")
+arch_name = config.get("architecture", "unknown")
+now = created or datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
+
+provenance = {
+    "_type": "https://in-toto.io/Statement/v1",
+    "subject": [
+        {
+            "name": archive_name,
+            "digest": {
+                "sha256": archive_sha256,
+                "oci-manifest-sha256": manifest_digest.split(":", 1)[1],
+            },
+        }
+    ],
+    "predicateType": "https://slsa.dev/provenance/v1",
+    "predicate": {
+        "buildDefinition": {
+            "buildType": "https://snomed-rust.github.io/buildtypes/podman-oci/v1",
+            "externalParameters": {
+                "containerfile": "Containerfile",
+                "platform": f"{os_name}/{arch_name}",
+                "sourceRevision": revision,
+                "baseImage": base_image,
+            },
+            "internalParameters": {
+                "rustVersion": rust_version,
+                "cargoAuditableVersion": cargo_auditable_version,
+            },
+            "resolvedDependencies": [
+                {
+                    "uri": f"oci://{base_image}" if base_image else "",
+                    "digest": {
+                        "sha256": base_image.split("@sha256:", 1)[1]
+                        if "@sha256:" in base_image
+                        else ""
+                    },
+                }
+            ],
+        },
+        "runDetails": {
+            "builder": {
+                "id": "https://snomed-rust.github.io/builders/rootless-podman",
+            },
+            "metadata": {
+                "startedOn": now,
+                "finishedOn": now,
+            },
+        },
+    },
+}
+
+provenance_path = os.path.join(output_dir, f"{stem}.provenance.json")
+with open(provenance_path, "w", encoding="utf-8") as f:
+    json.dump(provenance, f, indent=2, sort_keys=True)
+    f.write("\n")
+
+verify_doc = {
+    "schema_version": 1,
+    "archive": archive_name,
+    "archive_sha256": archive_sha256,
+    "manifest_digest": manifest_digest,
+    "config_digest": config_digest,
+    "layer_digests": layer_digests,
+    "platform": f"{os_name}/{arch_name}",
+    "version": version,
+    "revision": revision,
+    "base_image": base_image,
+    "toolchain": {
+        "rust_version": rust_version,
+        "cargo_auditable_version": cargo_auditable_version,
+    },
+    "sboms": sboms,
+    "provenance": {
+        "file": os.path.basename(provenance_path),
+        "sha256": sha256_file(provenance_path),
+    },
+    "signing": {
+        "method": "unsigned" if unsigned_flag == "1" else "openssh-sshsig-ed25519",
+        "namespace": namespace,
+        "identity": "" if unsigned_flag == "1" else identity,
+    },
+}
+
+verify_path = os.path.join(output_dir, f"{stem}.verify.json")
+with open(verify_path, "w", encoding="utf-8") as f:
+    json.dump(verify_doc, f, indent=2, sort_keys=True)
+    f.write("\n")
+
+print(f"provenance={provenance_path}")
+print(f"verify={verify_path}")
+PY
+}
+
+if [ "$SELF_TEST" -eq 1 ]; then
+    work="$(mktemp -d "${TMPDIR:-/tmp}/container-release-selftest.XXXXXX")"
+    trap 'rm -rf "$work"' EXIT INT TERM
+
+    # Build a tiny valid OCI archive tarball.
+    python3 - "$work/snomed-0.0.0-linux-arm64.oci.tar" "$work/snomed-0.0.0-linux-arm64.sbom.spdx.json" "$work/snomed-0.0.0-linux-arm64.sbom.cdx.json" <<'PY'
+import hashlib, io, json, sys, tarfile
+
+oci_path, spdx_path, cdx_path = sys.argv[1:4]
+with open(spdx_path, "w", encoding="utf-8") as f:
+    f.write('{"spdxVersion":"SPDX-2.3"}\n')
+with open(cdx_path, "w", encoding="utf-8") as f:
+    f.write('{"bomFormat":"CycloneDX"}\n')
+
+def blob(data):
+    return hashlib.sha256(data).hexdigest(), data
+
+layer_hex, layer_raw = blob(b"synthetic-layer")
+cfg_hex, cfg_raw = blob(json.dumps({"architecture": "arm64", "os": "linux"}).encode())
+manifest_obj = {
+    "schemaVersion": 2,
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "config": {
+        "mediaType": "application/vnd.oci.image.config.v1+json",
+        "size": len(cfg_raw),
+        "digest": f"sha256:{cfg_hex}",
+    },
+    "layers": [
+        {
+            "mediaType": "application/vnd.oci.image.layer.v1.tar",
+            "size": len(layer_raw),
+            "digest": f"sha256:{layer_hex}",
+        }
+    ],
+}
+man_hex, man_raw = blob(json.dumps(manifest_obj).encode())
+index_raw = json.dumps({
+    "schemaVersion": 2,
+    "manifests": [
+        {
+            "mediaType": "application/vnd.oci.image.manifest.v1+json",
+            "size": len(man_raw),
+            "digest": f"sha256:{man_hex}",
+        }
+    ],
+}).encode()
+layout_raw = b'{"imageLayoutVersion":"1.0.0"}'
+
+with tarfile.open(oci_path, "w") as tf:
+    for name, raw in [
+        ("oci-layout", layout_raw),
+        ("index.json", index_raw),
+        (f"blobs/sha256/{layer_hex}", layer_raw),
+        (f"blobs/sha256/{cfg_hex}", cfg_raw),
+        (f"blobs/sha256/{man_hex}", man_raw),
+    ]:
+        info = tarfile.TarInfo(name)
+        info.size = len(raw)
+        tf.addfile(info, io.BytesIO(raw))
+PY
+
+    ssh-keygen -q -t ed25519 -N "" -C "selftest@example.invalid" -f "$work/signing_key"
+    ssh-keygen -q -t ed25519 -N "" -C "wrong@example.invalid" -f "$work/wrong_key"
+    printf '%s %s %s\n' "selftest@example.invalid" "namespaces=\"$NAMESPACE\"" "$(cat "$work/signing_key.pub")" > "$work/allowed_signers"
+    printf '%s %s %s\n' "selftest@example.invalid" "namespaces=\"$NAMESPACE\"" "$(cat "$work/wrong_key.pub")" > "$work/wrong_signers"
+
+    "$SCRIPT_DIR/container-release" \
+        --oci-archive "$work/snomed-0.0.0-linux-arm64.oci.tar" \
+        --output-dir "$work/out" \
+        --sbom-spdx "$work/snomed-0.0.0-linux-arm64.sbom.spdx.json" \
+        --sbom-cdx "$work/snomed-0.0.0-linux-arm64.sbom.cdx.json" \
+        --signing-key "$work/signing_key" \
+        --identity "selftest@example.invalid" >/dev/null
+
+    cp "$work/snomed-0.0.0-linux-arm64.oci.tar" "$work/out/"
+    cp "$work/snomed-0.0.0-linux-arm64.sbom.spdx.json" "$work/out/"
+    cp "$work/snomed-0.0.0-linux-arm64.sbom.cdx.json" "$work/out/"
+
+    # 1. Valid bundle verifies cleanly.
+    "$SCRIPT_DIR/container-verify-release" \
+        --oci-archive "$work/out/snomed-0.0.0-linux-arm64.oci.tar" \
+        --verify "$work/out/snomed-0.0.0-linux-arm64.verify.json" \
+        --allowed-signers "$work/allowed_signers" \
+        --principal "selftest@example.invalid" >/dev/null
+
+    # 2. Wrong signer key fails.
+    if "$SCRIPT_DIR/container-verify-release" \
+        --oci-archive "$work/out/snomed-0.0.0-linux-arm64.oci.tar" \
+        --verify "$work/out/snomed-0.0.0-linux-arm64.verify.json" \
+        --allowed-signers "$work/wrong_signers" \
+        --principal "selftest@example.invalid" >/dev/null 2>&1; then
+        echo "self-test FAIL: wrong signer key should fail" >&2; exit 1
+    fi
+
+    # 3. Tampered verification manifest fails.
+    printf ' ' >> "$work/out/snomed-0.0.0-linux-arm64.verify.json"
+    if "$SCRIPT_DIR/container-verify-release" \
+        --oci-archive "$work/out/snomed-0.0.0-linux-arm64.oci.tar" \
+        --verify "$work/out/snomed-0.0.0-linux-arm64.verify.json" \
+        --allowed-signers "$work/allowed_signers" \
+        --principal "selftest@example.invalid" >/dev/null 2>&1; then
+        echo "self-test FAIL: tampered verify.json should fail" >&2; exit 1
+    fi
+
+    # Restore verify.json and tamper with OCI archive.
+    "$SCRIPT_DIR/container-release" \
+        --oci-archive "$work/snomed-0.0.0-linux-arm64.oci.tar" \
+        --output-dir "$work/out" \
+        --sbom-spdx "$work/snomed-0.0.0-linux-arm64.sbom.spdx.json" \
+        --sbom-cdx "$work/snomed-0.0.0-linux-arm64.sbom.cdx.json" \
+        --signing-key "$work/signing_key" \
+        --identity "selftest@example.invalid" >/dev/null
+    printf 'x' >> "$work/out/snomed-0.0.0-linux-arm64.oci.tar"
+    if "$SCRIPT_DIR/container-verify-release" \
+        --oci-archive "$work/out/snomed-0.0.0-linux-arm64.oci.tar" \
+        --verify "$work/out/snomed-0.0.0-linux-arm64.verify.json" \
+        --allowed-signers "$work/allowed_signers" \
+        --principal "selftest@example.invalid" >/dev/null 2>&1; then
+        echo "self-test FAIL: tampered OCI archive should fail" >&2; exit 1
+    fi
+
+    echo "container-release --self-test passed: sign, verify, wrong-key, and tamper checks verified."
+    exit 0
+fi
+
+[ -n "$OCI_ARCHIVE" ] || { echo "error: --oci-archive is required" >&2; usage >&2; exit 2; }
+[ -f "$OCI_ARCHIVE" ] || { echo "error: OCI archive not found: $OCI_ARCHIVE" >&2; exit 1; }
+
+if [ -z "$OUTPUT_DIR" ]; then
+    OUTPUT_DIR="$(dirname "$OCI_ARCHIVE")"
+fi
+mkdir -p "$OUTPUT_DIR"
+
+if [ "$UNSIGNED" -eq 0 ]; then
+    [ -n "$SIGNING_KEY" ] || { echo "error: pass --signing-key FILE or --unsigned" >&2; exit 2; }
+    [ -f "$SIGNING_KEY" ] || { echo "error: signing key not found: $SIGNING_KEY" >&2; exit 1; }
+    command -v ssh-keygen >/dev/null 2>&1 || { echo "error: ssh-keygen is required for signing" >&2; exit 1; }
+fi
+
+if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
+    REVISION="$(git -C "$ROOT" rev-parse HEAD)"
+    CREATED="$(git -C "$ROOT" show -s --format=%cI HEAD)"
+else
+    REVISION="unknown"
+    CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+fi
+
+stem="$(basename "$OCI_ARCHIVE" .oci.tar)"
+generate_bundle \
+    "$OCI_ARCHIVE" \
+    "$OUTPUT_DIR" \
+    "$SBOM_SPDX" \
+    "$SBOM_CDX" \
+    "$ROOT/Containerfile" \
+    "$ROOT/Cargo.toml" \
+    "$REVISION" \
+    "$CREATED" \
+    "$NAMESPACE" \
+    "$IDENTITY" \
+    "$UNSIGNED"
+
+if [ "$UNSIGNED" -eq 0 ]; then
+    verify_path="${OUTPUT_DIR%/}/${stem}.verify.json"
+    provenance_path="${OUTPUT_DIR%/}/${stem}.provenance.json"
+    rm -f "${verify_path}.sig" "${provenance_path}.sig"
+    ssh-keygen -q -Y sign -f "$SIGNING_KEY" -n "$NAMESPACE" "$verify_path"
+    ssh-keygen -q -Y sign -f "$SIGNING_KEY" -n "$NAMESPACE" "$provenance_path"
+    echo "verify_sig=${verify_path}.sig"
+    echo "provenance_sig=${provenance_path}.sig"
+fi
