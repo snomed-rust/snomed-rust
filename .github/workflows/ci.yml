@@ -26,11 +26,10 @@ jobs:
       - name: Make room only if the disk is nearly full
         run: bin/free-runner-disk 20
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
+      # `rust-toolchain.toml` pins the compiler and components; running `rustc`
+      # lets preinstalled `rustup` install that single toolchain once.
+      - name: Install pinned Rust toolchain
+        run: rustc -Vv
 
       - name: Cache cargo registry and build artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -176,6 +175,8 @@ jobs:
   msrv:
     name: MSRV (current stable minus 2)
     runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: "1.98"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,8 +186,8 @@ jobs:
         run: bin/free-runner-disk 20
 
       # Per spec/rust-msrv-n-minus-2/index.md: MSRV is the current stable
-      # release minus two. Keep this pin and `rust-version` in Cargo.toml in
-      # step, in the same change that recomputes the MSRV.
+      # release minus two. Keep this pin, `RUSTUP_TOOLCHAIN` above, and
+      # `rust-version` in Cargo.toml in step (checked by snomed/tests/workflows).
       - name: Install Rust
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
         with:
@@ -204,25 +205,24 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-cargo-msrv-
 
-      # `rust-toolchain.toml` pins a newer compiler and would override the
-      # one installed above, so select the MSRV explicitly (as
-      # bin/make-ci-minimum-supported-rust-version does) and log what ran.
       - name: Check with the MSRV toolchain
         run: |
-          msrv="$(sed -nE 's/^rust-version *= *"(1\.[0-9]+)".*/\1/p' Cargo.toml | head -1)"
-          export RUSTUP_TOOLCHAIN="${msrv}"
+          set -eu
           rustc -Vv
+          actual="$(rustc -V | sed -nE 's/^rustc ([0-9]+\.[0-9]+)\..*/\1/p')"
+          msrv="$(sed -nE 's/^rust-version *= *"(1\.[0-9]+)".*/\1/p' Cargo.toml | head -1)"
+          if [ "$actual" != "$msrv" ]; then
+            echo "::error::MSRV job installed Rust $actual, but Cargo.toml rust-version is $msrv"
+            exit 1
+          fi
           cargo check --all-targets --workspace
 
       # See the `test` job above for why this workspace's target/ is worth
       # emptying before it gets cached rather than kept around. Run only on a
-      # cache miss (actions/cache skips saving on exact hits) and pass the
-      # MSRV toolchain so rustup does not download rust-toolchain.toml's pin.
+      # cache miss (actions/cache skips saving on exact hits).
       - name: Clean workspace-member artifacts before caching
         if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          msrv="$(sed -nE 's/^rust-version *= *"(1\.[0-9]+)".*/\1/p' Cargo.toml | head -1)"
-          RUSTUP_TOOLCHAIN="${msrv}" cargo clean --workspace
+        run: cargo clean --workspace
 
   fuzz:
     name: Fuzz targets (build + smoke run)
@@ -302,11 +302,8 @@ jobs:
       - name: Make room only if the disk is nearly full
         run: bin/free-runner-disk 20
 
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master, 2026-12-10
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
+      - name: Install pinned Rust toolchain
+        run: rustc -Vv
 
       - name: Cache cargo registry and build artifacts
         id: cache
