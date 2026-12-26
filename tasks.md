@@ -94,6 +94,14 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Code audit (2026-12-26)
+
+- [x] [Audit of 0.67.1 at `52901f4`](docs/audits/2026-12-26.md), including
+      published OCI artifacts, workflow logs, synthetic releases, and test gates.
+- [ ] Wire the known-exploited catalog into release scans and rescans.
+- [ ] Resolve the generated case-significance ID collision and follow up on
+      the provenance, verification, export, and benchmark findings in the audit.
+
 ### Release 0.67.1 (2026-12-26)
 
 - [x] Prepare maintenance and containerization release 0.67.1 (no Rust API
