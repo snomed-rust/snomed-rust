@@ -320,3 +320,48 @@ fn container_scan_and_release_self_tests_pass() {
         );
     }
 }
+
+fn quoted_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let value = line.trim().strip_prefix(key)?;
+        value.strip_prefix('"')?.strip_suffix('"')
+    })
+}
+
+#[test]
+fn toolchain_and_msrv_pins_stay_synchronized() {
+    let Some(root) = root() else { return };
+
+    let workspace_toml = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let benches_toml = fs::read_to_string(root.join("benches/Cargo.toml")).unwrap();
+    let ci_yml = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    let toolchain_toml = fs::read_to_string(root.join("rust-toolchain.toml")).unwrap();
+    let containerfile = fs::read_to_string(root.join("Containerfile")).unwrap();
+
+    let workspace_msrv = quoted_value(&workspace_toml, "rust-version = ").unwrap();
+    let benches_msrv = quoted_value(&benches_toml, "rust-version = ").unwrap();
+    assert_eq!(
+        benches_msrv, workspace_msrv,
+        "benches/Cargo.toml MSRV drift"
+    );
+
+    let msrv_block = ci_yml
+        .split_once("\n  msrv:\n")
+        .and_then(|(_, rest)| rest.split_once("\n  fuzz:\n"))
+        .map(|(block, _)| block)
+        .expect("msrv job block in .github/workflows/ci.yml");
+    let ci_env_msrv = quoted_value(msrv_block, "RUSTUP_TOOLCHAIN: ").unwrap();
+    let ci_toolchain_msrv = quoted_value(msrv_block, "toolchain: ").unwrap();
+    assert_eq!(ci_env_msrv, workspace_msrv, "ci.yml RUSTUP_TOOLCHAIN drift");
+    assert_eq!(ci_toolchain_msrv, workspace_msrv, "ci.yml toolchain drift");
+
+    let pinned_rust = quoted_value(&toolchain_toml, "channel = ").unwrap();
+    let container_rust = containerfile
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("ARG RUST_VERSION="))
+        .expect("ARG RUST_VERSION in Containerfile");
+    assert_eq!(
+        container_rust, pinned_rust,
+        "Containerfile RUST_VERSION drift vs rust-toolchain.toml"
+    );
+}

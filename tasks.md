@@ -137,7 +137,8 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       current checkout instead of detaching onto a pre-containerization tag;
       enforced exact `0.77.0` version checks and cache hits in
       `bin/install-trivy`; and cleared all `shellcheck` warnings across
-      `bin/container-*`.
+      `bin/container-*`. Committed signed `174fd84`, merged to `main` as
+      `f10fea2`, and pushed to GitHub, GitLab, and Codefloe (2026-12-26).
 - [x] Cleanup (2026-12-25): deleted all 26 merged local git branches (`-d`,
       only `main` remains), pruned worktree metadata (`git worktree prune -v`),
       removed obsolete `random_generate` fuzz corpus/artifacts, `fuzz/target/`,
@@ -382,10 +383,13 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `bin/free-runner-disk`. Runners had 85 GB free and nothing was deleted.
       Fuzz took 177 s (was 495-541), stable 54 s (was 134-210), MSRV 17 s (was
       97-112), and bench 71 s (was 128-223).
-- [ ] **Medium: one toolchain per job.** Install the `rust-toolchain.toml`
-      pin once in the stable and bench jobs; in MSRV use the toolchain its
-      setup step installed and assert `rustc`'s major.minor matches
-      `Cargo.toml` `rust-version`; keep `rustc -Vv` in the logs.
+- [x] **Medium: one toolchain per job.** (2026-12-26): `test` and `bench`
+      now let `rust-toolchain.toml` install the single pinned toolchain via
+      `rustc -Vv`; `msrv` pins `RUSTUP_TOOLCHAIN: "1.98"` at job level and
+      asserts `rustc`'s `major.minor` matches `Cargo.toml` `rust-version`;
+      `snomed/tests/workflows/mod.rs` checks that `Cargo.toml`,
+      `benches/Cargo.toml`, `ci.yml`, `rust-toolchain.toml`, and
+      `Containerfile` stay synchronized.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Check a cold run too.
 
