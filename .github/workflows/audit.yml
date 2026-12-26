@@ -35,3 +35,40 @@ jobs:
           for dir in . fuzz benches; do
             (cd "$dir" && cargo generate-lockfile && cargo audit)
           done
+
+  # Regularly rescan the released OCI image against a fresh vulnerability DB,
+  # even when application code has not changed (spec/containerization-with-podman).
+  container-rescan:
+    if: github.server_url == 'https://github.com'
+    name: container rescan
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Ensure rootless Podman is installed
+        run: bin/ensure-rootless-podman
+
+      - name: Install pinned Trivy
+        run: |
+          bin/install-trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Rescan latest released OCI archive (or build current main)
+        run: |
+          set -eu
+          mkdir -p target/rescan
+          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
+          if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.oci.tar' --dir target/rescan; then
+            for archive in target/rescan/*.oci.tar; do
+              bin/container-scan --oci-archive "$archive" --output-dir target/rescan
+            done
+          else
+            echo "note: release $tag has no .oci.tar asset; building from current checkout for rescan" >&2
+            bin/container-build --independent-registries --arch amd64 --output-dir target/rescan
+            archive="$(ls target/rescan/*.oci.tar)"
+            bin/container-scan --oci-archive "$archive" --output-dir target/rescan
+          fi

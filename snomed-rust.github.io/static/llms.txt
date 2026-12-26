@@ -81,6 +81,7 @@ Details, upgrading, and uninstalling: [INSTALL.md](https://github.com/snomed-rus
 - [spec/professionalization/index.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/professionalization/index.md): verified plans, accurate special files, CI-backed claims, trademark notice presence
 - [spec/llms-json-and-llms-txt/index.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/llms-json-and-llms-txt/index.md): this file and `llms.json` — purpose, size budget, and link-target rule
 - [spec/tests/optimizations/index.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/tests/optimizations/index.md): local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication
+- [spec/containerization-with-podman/index.md](https://github.com/snomed-rust/snomed-rust/blob/main/spec/containerization-with-podman/index.md): rootless Podman, `Containerfile`, `FROM scratch` OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification
 
 ## Process
 
@@ -95,6 +96,7 @@ Details, upgrading, and uninstalling: [INSTALL.md](https://github.com/snomed-rus
 - [COMPARISONS.md](https://github.com/snomed-rust/snomed-rust/blob/main/COMPARISONS.md): how this compares to Snowstorm, hermes, and the rest — and what it doesn't do
 - [BENCHMARKS.md](https://github.com/snomed-rust/snomed-rust/blob/main/BENCHMARKS.md): measured performance, methodology
 - [docs/troubleshooting.md](https://github.com/snomed-rust/snomed-rust/blob/main/docs/troubleshooting.md): common errors and questions, answered
+- [docs/containers.md](https://github.com/snomed-rust/snomed-rust/blob/main/docs/containers.md): rootless Podman OCI container guide, supply-chain inventory, zot publishing, and offline rebuilds
 - [docs/cryptography.md](https://github.com/snomed-rust/snomed-rust/blob/main/docs/cryptography.md): where cryptography is used around this project, and its post-quantum status
 - [CONTRIBUTING.md](https://github.com/snomed-rust/snomed-rust/blob/main/CONTRIBUTING.md): how to help, and what would help most
 - [SECURITY.md](https://github.com/snomed-rust/snomed-rust/blob/main/SECURITY.md): how to report a vulnerability

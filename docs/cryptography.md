@@ -30,7 +30,7 @@ them, are outside this repository.
 | `gh` and the GitHub website | TLS | **Key exchange, now**: carries a GitHub token | GitHub | GitHub |
 | The documentation site | TLS served by GitHub Pages | Key exchange, now (public pages) | Browsers | GitHub |
 | Continuous integration | TLS and checkout inside GitHub Actions | Theirs | GitHub | GitHub |
-| Commit and tag signing | Ed25519 SSH key | Later | Anyone who verifies history | Maintainer |
+| Commit, tag, and OCI release signing | Ed25519 SSH key (`git` and `ssh-keygen -Y`) | Later | Anyone who verifies history or OCI archives | Maintainer |
 | SSH host and authentication keys | Elliptic curve or RSA | Later | Forges | Maintainer, forges |
 | Registry and lockfile checksums | SHA-256 | No | crates.io, npm | Theirs |
 

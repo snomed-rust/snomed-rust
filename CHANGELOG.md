@@ -14,6 +14,20 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Added
+
+- Rootless Podman `Containerfile` and `.containerignore` building a static musl
+  `FROM scratch` OCI image for `snomed` with zero Docker or Google
+  dependencies (`spec/containerization-with-podman/`, `docs/containers.md`).
+- Container build, hardened run, Trivy coverage/policy scan, SPDX/CycloneDX
+  SBOM, SLSA v1.0 provenance, OpenSSH Ed25519 signing/verification, replaceable
+  OCI registry publishing (e.g. zot), and 4-step independence test scripts in
+  `bin/` plus `packaging/container/` policy files.
+- CI `container` and `container-transfer` matrix jobs (`amd64`/`arm64`),
+  release OCI artifact builds and attestations, weekly `container-rescan` in
+  `audit.yml`, Dependabot `docker` updates for `Containerfile` digests, and
+  workflow checks in `snomed/tests/workflows/mod.rs`.
+
 ## [0.67.0] — 2026-12-25
 
 ### Added

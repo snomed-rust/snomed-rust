@@ -94,6 +94,56 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Containerization with Podman (2026-12-25)
+
+- [x] Registered [`spec/containerization-with-podman/`](spec/containerization-with-podman/index.md)
+      (`README.md -> index.md` symlink and `spec/README.md` table entry).
+- [x] Added root `Containerfile` (pinned Fedora 45 multi-arch OCI digest,
+      static musl build with `cargo-auditable 0.7.8`, `strip --strip-debug`
+      preserving `.dep-v0`, `readelf` linkage/metadata checks, minimal
+      `FROM scratch` runtime as `USER 65532:65532` with exec-form
+      `ENTRYPOINT ["/usr/bin/snomed"]`) and `.containerignore`.
+- [x] Added `packaging/container/` (`registries-independent.conf`,
+      `registries-offline.conf`, `vulnerability-exceptions.json`, `cache/`,
+      `README.md`) and `bin/` scripts (`install-trivy`, `container-build`,
+      `container-run`, `container-scan`, `container-release`,
+      `container-verify-release`, `container-publish`, `container-verify`,
+      `container-test-independence`).
+- [x] Wired `bin/ci-changes`, `bin/test-ci-local`, `Makefile`,
+      `.github/dependabot.yml` (`package-ecosystem: "docker"`), CI
+      (`container` and `container-transfer` matrix jobs), `release.yml`,
+      `audit.yml` (`container-rescan`), and `snomed/tests/workflows/mod.rs`.
+- [x] Documented supply-chain inventory, `mmdebstrap` alternative, privilege
+      limits, zot publishing/restore, and independence testing in
+      [`docs/containers.md`](docs/containers.md); updated packaging, root,
+      skill, `llms.*`, and `plan.md` docs.
+- [x] Verified end-to-end `bin/container-test-independence` (2026-12-26,
+      `linux/arm64` via rootless Podman + Trivy `0.77.0` with PID-scoped
+      `-indep-$$` tag): `FROM scratch` image `3,258,232` bytes
+      (`sha256:92b378960b77d2f2cc7d4fab3e348683d4ed22a68433c3477c949907ad144eae`,
+      archive SHA-256 `10b5f74384bd02597333bc73b9d6dd135923e3d9bc1b3f67cd485df81c2fd7e8`),
+      0 `Containerfile` misconfigurations, 12 Rust packages enumerated from
+      `.dep-v0` (including `snomed-cli` and `clap`), 0 active exceptions,
+      offline `--no-cache --network=none` rebuild + `--offline-scan` passed,
+      detached OpenSSH Ed25519 signature + provenance verification passed after
+      destroying the private key, and hardened `bin/container-run` smoke tests
+      passed. Skipped on macOS `podman-remote`: client-side registry block test
+      and `--block-hosts` `/etc/hosts` sinkhole (enabled on Linux CI).
+- [x] Hardening fixes (2026-12-26): excluded `packaging/container/cache`
+      (plus `benches` and `fuzz`) in root `Cargo.toml` and pruned `vendor` in
+      `bin/make-ci-minimum-supported-rust-version` (fixing `SC2337` too); gated
+      `Containerfile` Stage 2's vendored cache strictly on `CARGO_OFFLINE=1`;
+      kept `.github/workflows/audit.yml`'s `container-rescan` fallback on the
+      current checkout instead of detaching onto a pre-containerization tag;
+      enforced exact `0.77.0` version checks and cache hits in
+      `bin/install-trivy`; and cleared all `shellcheck` warnings across
+      `bin/container-*`.
+- [x] Cleanup (2026-12-25): deleted all 26 merged local git branches (`-d`,
+      only `main` remains), pruned worktree metadata (`git worktree prune -v`),
+      removed obsolete `random_generate` fuzz corpus/artifacts, `fuzz/target/`,
+      `target/`, leftover `snomed-*` temp mutant dirs, and unused
+      `[profile.mutants]` sections from `fuzz/Cargo.toml` and `benches/Cargo.toml`.
+
 ### Release 0.67.0 (2026-12-25)
 
 - [x] Prepare the minor release for the new store and fake APIs. Link
@@ -203,31 +253,6 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [ ] Decide on publishing: attach to GitHub releases, or host a signed APT
   repository (needed for a bare `apt install snomed`)
 
-### Homebrew formula (2026-12-21)
-
-- [x] `packaging/homebrew/snomed.rb` (first for 0.63.0); its build and test steps
-  run by hand (not through `brew`)
-- [x] Publish it to `snomed-rust/homebrew-tap`; add the command to INSTALL.md
-- [x] Check `brew install snomed-rust/tap/snomed`, 2026-12-24: in the
-  `homebrew/brew` container and in a temporary Homebrew on macOS ARM
-- [x] Bottles, 2026-12-24 (`packaging/homebrew/write-formula`): without them the
-  install fails on a Mac whose Command Line Tools are out of date
-- [x] Point it at the first release that has `snomed fake` (0.64.0)
-
-### Rename to `snomed-fake` and review of 0.63.0 (2026-12-21)
-
-- [x] Renamed `snomed-random` to `snomed-fake` and `snomed random` to
-      `snomed fake`, with the types, facade path, spec/15, playbook, and fuzz
-      target. Entries below that predate this keep the old names.
-- [x] Fixed: reserved ids from a low `first_item`, invalid `effective_time`,
-      repeated CLI flags, and stale dependency, crate-count, and command text.
-- [x] Enable the lints `spec/rust-checked-arithmetic` (RCA-ENF-1) lists that
-      `Cargo.toml` lacked, 2026-12-23: `indexing_slicing`, `string_slice`, and
-      `default_numeric_fallback`. `snomed/tests/checked_arithmetic` now compares
-      the configuration with the spec.
-- [x] `snomed` panicked on a closed stdout pipe (fixed in 0.65.0).
-- [x] `snomed-fake` is published (0.64.0); the yank decision is above.
-
 ### Random releases and clap (2026-12-21)
 
 - [x] `spec/15-random.md`: rules 1-8 (determinism, fictional content,
@@ -290,42 +315,6 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       stopped at `snomed-random` because its dev-dependency `snomed-ecl` was
       not yet published. The order is now `snomed-ecl` before
       `snomed-random`, corrected in CHANGELOG and the maintainer skill.
-
-### Post-0.61.0 review and GCI normal-form attributes, 15 December 2026
-
-- [x] Reviewed recent commits (`08227bf`..`35483bd`) and fixed remaining issues:
-      required `mws` separators between entries in `dialectIdSet`,
-      `dialectAliasSet`, and concept-reference `acceptabilitySet` filters;
-      stopped mixing acceptability tokens with concept references inside
-      `acceptabilitySet` (`spec/10`); updated stale comments in `snomed-ecl`;
-      fixed serial commas in `NEWS.md`, `BENCHMARKS.md`,
-      `spec/lessons/ferrohealth/index.md`, and `tasks.md`; and updated the
-      `benches/` summary, `plan.md` counts, and `fuzz/fuzz_targets/ecl_parse.rs`.
-- [x] Implemented GCI-entailed attribute emission in `snomed-classify` (`Code
-      audit, 3 December 2026` item `3 (rest)`, `spec/14` rule 7) using premise
-      subsumption probes (`ConceptId::Probe` and `GciProfile`), with unit and
-      `classify_axioms` fuzz assertions. Passed 719 workspace tests (plus the
-      ignored opt-in corpus test), formatting, Clippy across all packages, Rust
-      1.98/1.99 MSRV, benchmark smoke tests across all seven Criterion files,
-      10 s fuzz smoke runs (`ecl_parse` and `classify_axioms`), `bin/check-trademarks`,
-      `bin/check-docs`, and exact production coverage (100.00%: `8441/8441`
-      regions, `842/842` functions, `7506/7506` lines, and `986/986` branches).
-- [x] Second improvement pass (2026-12-15): preserved `OwlError::
-      MaxNestingDepthExceeded` ahead of trailing lexical/SCTID errors (`spec/12`
-      rule 5); removed heap allocation and string slicing from `MemberId::fmt`;
-      added `#![forbid(unsafe_code)]` to the three integration-test crate roots
-      plus `snomed/tests/crate_roots/` across all 41 crate roots; added
-      `snomed/tests/checked_arithmetic/` enforcing `RCA-ENF-5` and `RCA-ENF-7`;
-      strengthened property assertions in `sctid_parse`, `owl_parse`,
-      `rf2_reader`, `store_snapshot`, `history_point_in_time`, and
-      `spec/rust-fuzz.md`; synced `Cargo.toml` descriptions, crate `README.md`s,
-      `agents/*.md`, `skills/*/SKILL.md`, root policy docs (`index.md`,
-      `CODE_OF_CONDUCT.md`, `MAINTAINERS.md`, `SECURITY.md`, `NEWS.md`),
-      `llms.{txt,json}`, and `snomed-rust.github.io/`. Passed 725 tests (1
-      ignored), MSRV `1.98`/`1.99`, Criterion smoke benchmarks, 7 fuzz target
-      smoke runs, website check/build, `bin/check-trademarks`, `bin/check-docs`,
-      and exact production coverage (`8435/8435` regions, `842/842` functions,
-      `7506/7506` lines, and `986/986` branches).
 
 ### Release 0.61.0 (2026-12-15)
 
@@ -399,73 +388,6 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `Cargo.toml` `rust-version`; keep `rustc -Vv` in the logs.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Check a cold run too.
-
-### Code audit, 7 December 2026
-
-- [x] Reviewed 0.59.0 (`c0fed7b`) and recorded six findings, all fixed below
-      (finding 6: the spec/14 overview named the wrong restriction as
-      redundant). The audit file was deleted on 10 December 2026; it remains
-      in git history at `416ae47`.
-- [x] Protect every release view during directory export and detect output
-      links that share a publication path (findings 1 and 3): updated
-      `spec/02-release-types.md`, `snomed-cli` (`cmd_export_dir` and
-      `publication_key`), and CLI integration tests so `Full`, `Snapshot`, and
-      `Delta` inputs are protected and colliding resolved publication paths are
-      rejected before creating directories or writing files.
-- [x] Preserve a role-group restriction when property chains imply one
-      another cyclically, and correct the redundancy overview (findings 2 and 6):
-      updated `spec/14-necessary-normal-form.md`, `snomed-classify`
-      (`reduce_by_implication`), unit tests, and
-      `fuzz/fuzz_targets/classify_axioms.rs` to compute transitive implications
-      and keep one representative group per mutual-implication cycle.
-- [x] Distinguish unknown module versions during validation (finding 4) and
-      enforce the separator between typed ECL search terms (finding 5): updated
-      `spec/08-refset-files.md`, `snomed-store` (`add_module_version`,
-      `add_module_versions`, `module_version`, `validate_with_module_versions`,
-      `ValidationReport::unverified_module_dependencies`, and
-      `examples/rehearse_release.rs`), `snomed-cli` (`validate
-      --module-version`), `spec/10-ecl-filters.md`, `snomed-ecl`
-      (`parse_typed_search_term_set`, parser, and eval tests),
-      `fuzz/fuzz_targets/ecl_parse.rs`, and `CHANGELOG.md` (all gates green,
-      exact production coverage 100% at `8295/8295` regions and `952/952`
-      branches).
-
-### Code audit, 3 December 2026 (closed)
-
-A Codex audit of `2102319` (0.58.0). The report was assessed on 2026-12-04, turned
-into these tasks, and removed. All eight findings match the current code. 1, 2,
-4, and 5 were reproduced with the CLI; 3, 6, 7, and 8 were confirmed by reading
-the code only, so reproduce each with a failing test first. Advised order: as
-listed. 1–3 justify a patch release.
-
-- [x] **1. High: `export` can destroy its input.** Fixed 2026-12-04: an output
-      that is an input (path, symlink, or hard link) is refused, in both modes.
-      Non-Unix builds do not detect a hard link; the rename keeps the content.
-- [x] **2. High: a failed export replaces a good file with a prefix.** Fixed
-      2026-12-04: temporary file, then rename (`spec/02`, "Exporting"). Not
-      directory-wide. Not run on Windows.
-- [x] **3 (first step). Report attributes that normal form drops.** Done
-      2026-12-04: `SkippedConstruct::GeneralInclusionAttribute`, and `spec/14` no
-      longer says this is not a gap.
-- [x] **3 (rest). High for affected axioms: emit those attributes.** Fixed
-      2026-12-15: premise subsumption probes (`ConceptId::Probe`) carry modeled
-      ungrouped and `609096000` role-group GCI conclusions into Pass 1
-      (including `NodeGraph` construction) and Pass 2 redundancy elimination
-      (`spec/14` rule 7), while unmodeled GCI existential shapes keep
-      reporting `SkippedConstruct::GeneralInclusionAttribute`.
-- [x] **4. Medium: a symlink alias can hide a release file.** Fixed 2026-12-04:
-      aliases are merged only after names are parsed and filtered, per resolved
-      file, content type, and summary (`spec/02` rule 2).
-- [x] **5. Medium: parentheses change ECL results on partial releases.** Fixed
-      2026-12-04: an absent literal focus matches nothing, and `<op> *` is
-      `<op> (*)` (`spec/10`, "Wildcard"). Changes results on partial data.
-      `<op> *` is now a graph traversal, not a filter: not benchmarked.
-- [x] **6. Medium: the coverage gate passes with no branch data.** Fixed
-      2026-12-04, with a self-test; the gate passes at 878/878 branches.
-- [x] **7. Low: ECL joins separated parts of a decimal.** Fixed 2026-12-04: no
-      space or comment from `#` to the last digit. Can reject old queries.
-- [x] **8. Low: equivalent fillers give order-dependent normal forms.** Fixed
-      2026-12-04: own before inherited, then the smallest tuples (`spec/14`).
 
 ### Code audit, 30 November 2026 (what is left)
 

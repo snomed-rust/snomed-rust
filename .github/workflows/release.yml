@@ -76,9 +76,57 @@ jobs:
             dist/*.zip
           if-no-files-found: error
 
+  # Build, verify, scan, and generate SBOMs + SLSA provenance for the OCI
+  # container archives on each architecture (spec/containerization-with-podman).
+  # Signing remains a maintainer-local step using the unescrowed Ed25519 key
+  # (MAINTAINERS.md); publish attests the uploaded files via actions/attest.
+  container:
+    needs: ci-passed
+    name: container (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-24.04, arch: amd64 }
+          - { runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Ensure rootless Podman is installed
+        run: bin/ensure-rootless-podman
+
+      - name: Install pinned Trivy
+        run: |
+          bin/install-trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build, verify, scan, and produce SBOMs and provenance
+        run: |
+          set -eu
+          bin/container-build --independent-registries --arch "${{ matrix.arch }}" --output-dir dist/container
+          archive="$(ls dist/container/*.oci.tar)"
+          bin/container-verify --oci-archive "$archive" --output-dir dist/container
+          spdx="$(ls dist/container/*.sbom.spdx.json)"
+          cdx="$(ls dist/container/*.sbom.cdx.json)"
+          bin/container-release \
+            --oci-archive "$archive" \
+            --output-dir dist/container \
+            --sbom-spdx "$spdx" \
+            --sbom-cdx "$cdx" \
+            --unsigned
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: container-${{ matrix.arch }}
+          path: dist/container/*
+          if-no-files-found: error
+
   publish:
     name: Publish to the GitHub release
-    needs: build
+    needs: [build, container]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -99,14 +147,20 @@ jobs:
           subject-path: |
             dist/*.tar.gz
             dist/*.zip
+            dist/*.oci.tar
+            dist/*.sbom.spdx.json
+            dist/*.sbom.cdx.json
+            dist/*.provenance.json
+            dist/*.verify.json
 
       # No --clobber: a published archive is never replaced.
       - name: Create the release and upload
         run: |
           set -eu
           cd dist
-          sha256sum -- *.tar.gz *.zip > SHA256SUMS
+          sha256sum -- *.tar.gz *.zip *.oci.tar *.sbom.spdx.json *.sbom.cdx.json *.provenance.json *.verify.json *.digest > SHA256SUMS
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --title "${TAG#v}" --notes "See CHANGELOG.md."
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" *.tar.gz *.zip SHA256SUMS
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
+            *.tar.gz *.zip *.oci.tar *.sbom.spdx.json *.sbom.cdx.json *.provenance.json *.verify.json *.digest SHA256SUMS

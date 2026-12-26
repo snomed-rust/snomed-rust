@@ -1,0 +1,214 @@
+#!/bin/sh
+# Verify a built `snomed` OCI image with hardened runtime restrictions:
+#   - metadata: non-root UID:GID 65532:65532, exec-form ENTRYPOINT, no ports,
+#     no secret env/labels/history
+#   - startup/readiness: --version, --help, sctid 22298006
+#   - read-only rootfs refuses writes outside mounted paths
+#   - durable named volume persistence across separate container invocations
+#   - every CLI subcommand (fake, load, validate, lookup, two-run byte-identical
+#     ecl, classify, nnf, export)
+#   - graceful broken-pipe termination (spec/16 rule 6)
+#   - Trivy misconfig/vuln scan + static-binary coverage + SBOMs (unless --skip-scan)
+#
+# Usage:
+#   bin/container-verify [--image IMAGE] [--oci-archive FILE]
+#                        [--output-dir DIR] [--skip-scan] [--offline-scan]
+set -eu
+
+usage() {
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+IMAGE=""
+OCI_ARCHIVE=""
+OUTPUT_DIR="dist/container"
+SKIP_SCAN=0
+OFFLINE_SCAN=0
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --image)
+            [ "$#" -ge 2 ] || { echo "error: --image requires a value" >&2; exit 2; }
+            IMAGE="$2"
+            shift 2
+            ;;
+        --oci-archive)
+            [ "$#" -ge 2 ] || { echo "error: --oci-archive requires a value" >&2; exit 2; }
+            OCI_ARCHIVE="$2"
+            shift 2
+            ;;
+        --output-dir)
+            [ "$#" -ge 2 ] || { echo "error: --output-dir requires a value" >&2; exit 2; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --skip-scan)
+            SKIP_SCAN=1
+            shift
+            ;;
+        --offline-scan)
+            OFFLINE_SCAN=1
+            shift
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+command -v podman >/dev/null 2>&1 || { echo "error: podman is required" >&2; exit 1; }
+
+VERSION="$(sed -n '/^\[workspace\.package\]/,/^version/s/^version *= *"\([^"]*\)".*/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
+host_arch="$(podman info --format '{{.Host.Arch}}')"
+case "$host_arch" in
+    amd64 | x86_64) arch="amd64" ;;
+    arm64 | aarch64) arch="arm64" ;;
+    *) echo "error: unsupported podman architecture: $host_arch" >&2; exit 1 ;;
+esac
+
+if [ -z "$IMAGE" ]; then
+    IMAGE="localhost/snomed:${VERSION}-linux-${arch}"
+fi
+if [ -z "$OCI_ARCHIVE" ]; then
+    OCI_ARCHIVE="${OUTPUT_DIR%/}/snomed-${VERSION}-linux-${arch}.oci.tar"
+fi
+
+echo "==> Inspecting image metadata for $IMAGE" >&2
+inspect_json="$(podman image inspect "$IMAGE")"
+printf '%s\n' "$inspect_json" | python3 -c '
+import json, re, sys
+
+items = json.load(sys.stdin)
+if not items:
+    raise SystemExit("error: empty podman inspect output")
+img = items[0]
+cfg = img.get("Config") or {}
+
+user = cfg.get("User") or ""
+if user != "65532:65532":
+    raise SystemExit(f"error: expected User 65532:65532, got {user!r}")
+
+ep = cfg.get("Entrypoint") or []
+if ep != ["/usr/bin/snomed"]:
+    raise SystemExit(f"error: expected exec Entrypoint ['/usr/bin/snomed'], got {ep!r}")
+
+ports = cfg.get("ExposedPorts") or {}
+if ports:
+    raise SystemExit(f"error: expected no exposed ports, got {ports!r}")
+
+secret_re = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|CREDENTIAL)", re.I)
+for entry in cfg.get("Env") or []:
+    key = entry.split("=", 1)[0]
+    if secret_re.search(key):
+        raise SystemExit(f"error: suspicious env variable in image config: {key}")
+
+for key in (cfg.get("Labels") or {}):
+    if secret_re.search(key):
+        raise SystemExit(f"error: suspicious label in image config: {key}")
+
+size = img.get("Size", "unknown")
+print(f"Image metadata OK: user={user}, entrypoint={ep}, size={size} bytes")
+'
+
+echo "==> Checking startup and readiness under hardened limits" >&2
+got_version="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --version | tr -d '\r')"
+if [ "$got_version" != "snomed $VERSION" ]; then
+    echo "error: expected 'snomed $VERSION', got '$got_version'" >&2
+    exit 1
+fi
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --help >/dev/null
+sctid_out="$("$SCRIPT_DIR/container-run" --image "$IMAGE" sctid 22298006)"
+printf '%s\n' "$sctid_out" | grep -q 'component type: Concept' || {
+    echo "error: unexpected sctid output: $sctid_out" >&2
+    exit 1
+}
+
+echo "==> Checking read-only root filesystem enforcement" >&2
+if "$SCRIPT_DIR/container-run" --image "$IMAGE" fake /readonly-probe --concepts 5 >/dev/null 2>&1; then
+    echo "error: expected fake /readonly-probe to fail on read-only rootfs" >&2
+    exit 1
+fi
+
+VOL_NAME="snomed-verify-${VERSION}-$$"
+OUT_VOL="snomed-verify-out-${VERSION}-$$"
+cleanup() {
+    podman volume rm -f "$VOL_NAME" "$OUT_VOL" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT INT TERM
+
+podman volume create "$VOL_NAME" >/dev/null
+podman volume create "$OUT_VOL" >/dev/null
+
+echo "==> Checking durable volume persistence across separate runs" >&2
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --volume "$VOL_NAME" \
+    fake /work/release --concepts 200 --seed 42 >/dev/null
+
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    load /work/release >/dev/null
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    validate /work/release >/dev/null
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    lookup /work/release 138875005 >/dev/null
+
+ecl1="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    ecl /work/release '<< 138875005')"
+ecl2="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    ecl /work/release '<< 138875005')"
+if [ "$ecl1" != "$ecl2" ]; then
+    echo "error: ECL output was not byte-identical across container runs" >&2
+    exit 1
+fi
+
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    classify /work/release >/dev/null
+"$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    nnf /work/release >/dev/null
+
+# Exercise export to a separate writable volume (data mounted :ro at /data).
+podman run --rm \
+    --read-only \
+    --read-only-tmpfs=false \
+    --cap-drop=ALL \
+    --security-opt=no-new-privileges \
+    --network=none \
+    --user 65532:65532 \
+    --cpus="${SNOMED_CONTAINER_CPUS:-2}" \
+    --memory="${SNOMED_CONTAINER_MEMORY:-512m}" \
+    --pids-limit="${SNOMED_CONTAINER_PIDS_LIMIT:-64}" \
+    --tmpfs "/tmp:rw,noexec,nosuid,nodev,size=${SNOMED_CONTAINER_TMPFS_SIZE:-64m}" \
+    -v "${VOL_NAME}:/data:ro" \
+    -v "${OUT_VOL}:/work:rw" \
+    "$IMAGE" export /data/release /work/ndjson >/dev/null
+
+echo "==> Checking graceful broken-pipe termination (spec/16 rule 6)" >&2
+# Capture with a subshell that ignores SIGPIPE in head reader cleanly.
+first_line="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
+    ecl /work/release '<< 138875005' 2>/dev/null | head -n 1)"
+printf '%s\n' "$first_line" | grep -q 'match(es)' || {
+    echo "error: unexpected first line from broken-pipe ecl run: $first_line" >&2
+    exit 1
+}
+
+if [ "$SKIP_SCAN" -eq 0 ]; then
+    if [ "$OFFLINE_SCAN" -eq 1 ]; then
+        "$SCRIPT_DIR/container-scan" \
+            --oci-archive "$OCI_ARCHIVE" \
+            --output-dir "$OUTPUT_DIR" \
+            --offline
+    else
+        "$SCRIPT_DIR/container-scan" \
+            --oci-archive "$OCI_ARCHIVE" \
+            --output-dir "$OUTPUT_DIR"
+    fi
+fi
+
+echo "container-verify passed for $IMAGE"

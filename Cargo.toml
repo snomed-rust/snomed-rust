@@ -12,6 +12,11 @@ members = [
     "snomed-rf2",
     "snomed-store",
 ]
+exclude = [
+    "benches",
+    "fuzz",
+    "packaging/container/cache",
+]
 
 [workspace.package]
 version = "0.67.0"

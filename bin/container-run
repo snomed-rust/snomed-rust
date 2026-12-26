@@ -1,0 +1,160 @@
+#!/bin/sh
+# Hardened rootless Podman runner for the `snomed` CLI container image.
+#
+# Defaults enforce spec/containerization-with-podman privilege limits:
+#   --rm, --read-only, --read-only-tmpfs=false, --cap-drop=ALL,
+#   --security-opt=no-new-privileges, --network=none, --user 65532:65532,
+#   --cpus, --memory, --pids-limit, and tmpfs /tmp:rw,noexec,nosuid,nodev.
+#
+# Usage:
+#   bin/container-run [OPTIONS] [--] <snomed args...>
+#
+# Options:
+#   --image IMAGE      Image ref to run (default: localhost/snomed:<version>-linux-<arch>)
+#   --data-dir DIR     Mount DIR read-only at /data
+#   --output-dir DIR   Mount DIR read-write at /out (for fake/export)
+#   --volume NAME      Mount named Podman volume NAME read-write at /work
+#   --ro-volume NAME   Mount named Podman volume NAME read-only at /work
+#   -h, --help         Show this help
+#
+# Environment overrides:
+#   SNOMED_CONTAINER_CPUS        CPU limit (default: 2)
+#   SNOMED_CONTAINER_MEMORY      Memory limit (default: 512m)
+#   SNOMED_CONTAINER_PIDS_LIMIT  Max processes (default: 64)
+#   SNOMED_CONTAINER_TMPFS_SIZE  /tmp size (default: 64m)
+set -eu
+
+usage() {
+    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+IMAGE=""
+DATA_DIR=""
+OUTPUT_DIR=""
+VOLUME=""
+RO_VOLUME=""
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --image)
+            [ "$#" -ge 2 ] || { echo "error: --image requires a value" >&2; exit 2; }
+            IMAGE="$2"
+            shift 2
+            ;;
+        --data-dir)
+            [ "$#" -ge 2 ] || { echo "error: --data-dir requires a value" >&2; exit 2; }
+            DATA_DIR="$2"
+            shift 2
+            ;;
+        --output-dir)
+            [ "$#" -ge 2 ] || { echo "error: --output-dir requires a value" >&2; exit 2; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        --volume)
+            [ "$#" -ge 2 ] || { echo "error: --volume requires a value" >&2; exit 2; }
+            VOLUME="$2"
+            shift 2
+            ;;
+        --ro-volume)
+            [ "$#" -ge 2 ] || { echo "error: --ro-volume requires a value" >&2; exit 2; }
+            RO_VOLUME="$2"
+            shift 2
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        --)
+            shift
+            break
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+command -v podman >/dev/null 2>&1 || { echo "error: podman is required" >&2; exit 1; }
+
+if [ -z "$IMAGE" ]; then
+    VERSION="$(sed -n '/^\[workspace\.package\]/,/^version/s/^version *= *"\([^"]*\)".*/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
+    host_arch="$(podman info --format '{{.Host.Arch}}')"
+    case "$host_arch" in
+        amd64 | x86_64) arch="amd64" ;;
+        arm64 | aarch64) arch="arm64" ;;
+        *) echo "error: unsupported podman architecture: $host_arch" >&2; exit 1 ;;
+    esac
+    IMAGE="localhost/snomed:${VERSION}-linux-${arch}"
+fi
+
+if [ -n "$VOLUME" ] && [ -n "$RO_VOLUME" ]; then
+    echo "error: pass at most one of --volume or --ro-volume" >&2
+    exit 2
+fi
+
+if [ -n "$DATA_DIR" ]; then
+    DATA_DIR="$(cd "$DATA_DIR" && pwd)"
+fi
+if [ -n "$OUTPUT_DIR" ]; then
+    mkdir -p "$OUTPUT_DIR"
+    OUTPUT_DIR="$(cd "$OUTPUT_DIR" && pwd)"
+fi
+
+IS_REMOTE="$(podman info --format '{{.Host.ServiceIsRemote}}')"
+
+exec env \
+    _SNOMED_IMAGE="$IMAGE" \
+    _SNOMED_DATA_DIR="$DATA_DIR" \
+    _SNOMED_OUTPUT_DIR="$OUTPUT_DIR" \
+    _SNOMED_VOLUME="$VOLUME" \
+    _SNOMED_RO_VOLUME="$RO_VOLUME" \
+    _SNOMED_IS_REMOTE="$IS_REMOTE" \
+    _SNOMED_CPUS="${SNOMED_CONTAINER_CPUS:-2}" \
+    _SNOMED_MEMORY="${SNOMED_CONTAINER_MEMORY:-512m}" \
+    _SNOMED_PIDS_LIMIT="${SNOMED_CONTAINER_PIDS_LIMIT:-64}" \
+    _SNOMED_TMPFS_SIZE="${SNOMED_CONTAINER_TMPFS_SIZE:-64m}" \
+    python3 -c '
+import os, sys
+
+cpus = os.environ["_SNOMED_CPUS"]
+memory = os.environ["_SNOMED_MEMORY"]
+pids_limit = os.environ["_SNOMED_PIDS_LIMIT"]
+tmpfs_size = os.environ["_SNOMED_TMPFS_SIZE"]
+cmd = [
+    "podman", "run",
+    "--rm",
+    "--read-only",
+    "--read-only-tmpfs=false",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--network=none",
+    "--user", "65532:65532",
+    f"--cpus={cpus}",
+    f"--memory={memory}",
+    f"--pids-limit={pids_limit}",
+    "--tmpfs", f"/tmp:rw,noexec,nosuid,nodev,size={tmpfs_size}",
+]
+
+data_dir = os.environ["_SNOMED_DATA_DIR"]
+if data_dir:
+    cmd += ["-v", f"{data_dir}:/data:ro"]
+
+output_dir = os.environ["_SNOMED_OUTPUT_DIR"]
+if output_dir:
+    if os.environ["_SNOMED_IS_REMOTE"] == "false":
+        cmd += ["--userns=keep-id:uid=65532,gid=65532"]
+    cmd += ["-v", f"{output_dir}:/out:rw"]
+
+volume = os.environ["_SNOMED_VOLUME"]
+ro_volume = os.environ["_SNOMED_RO_VOLUME"]
+if volume:
+    cmd += ["-v", f"{volume}:/work:rw"]
+elif ro_volume:
+    cmd += ["-v", f"{ro_volume}:/work:ro"]
+
+cmd.append(os.environ["_SNOMED_IMAGE"])
+cmd.extend(sys.argv[1:])
+os.execvp("podman", cmd)
+' "$@"

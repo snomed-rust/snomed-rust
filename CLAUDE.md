@@ -9,6 +9,7 @@ release generation, and the `snomed` command-line binary.
 ## Commands
 
 - Fast local CI: `bin/ci-local --smoke` (`make smoke`), `bin/ci-local --changed` (`make test-changed`), `bin/ci-local --fast` (`make ci-fast`), `bin/ci-local --full`, and `bin/install-hooks` (`make install-hooks`) — see `spec/tests/optimizations/index.md`
+- Container (rootless Podman, `FROM scratch` OCI): `bin/container-build` (`make container-build`), `bin/container-run`, `bin/container-verify` (`make container-verify`), and `bin/container-test-independence` (`make container-test-independence`) — see `spec/containerization-with-podman/index.md` and `docs/containers.md`
 - Build: `cargo build`
 - Test everything: `cargo test`
 - One crate: `cargo test -p snomed-core`

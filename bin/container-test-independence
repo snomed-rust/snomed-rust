@@ -1,0 +1,304 @@
+#!/bin/sh
+# Run the 4-step independence test from spec/containerization-with-podman:
+#   1. Block Docker and Google services; build and verify with rootless Podman.
+#   2. Cache pinned inputs; repeat the build with --no-cache --network=none
+#      and run the scanner offline.
+#   3. Sign with an ephemeral Ed25519 key, delete the private key, copy the
+#      archive and verification material to a clean directory, block all remote
+#      registries, verify against the separately trusted public key, load the
+#      archive, and run hardened smoke tests without pulling from a registry.
+#   4. Record passed checks, skipped checks, and remaining provider dependencies
+#      in target/container/independence-report.json.
+#
+# Usage:
+#   bin/container-test-independence [--block-hosts] [--allow-rootful-ci]
+#                                   [--output-dir DIR]
+set -eu
+
+usage() {
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+
+BLOCK_HOSTS=0
+ALLOW_ROOTFUL_CI=0
+OUTPUT_DIR="$ROOT/target/container"
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --block-hosts)
+            BLOCK_HOSTS=1
+            shift
+            ;;
+        --allow-rootful-ci)
+            ALLOW_ROOTFUL_CI=1
+            shift
+            ;;
+        --output-dir)
+            [ "$#" -ge 2 ] || { echo "error: --output-dir requires a value" >&2; exit 2; }
+            OUTPUT_DIR="$2"
+            shift 2
+            ;;
+        -h | --help)
+            usage
+            exit 0
+            ;;
+        *)
+            echo "error: unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+done
+
+mkdir -p "$OUTPUT_DIR"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/snomed-independence.XXXXXX")"
+SHIM_DIR="$WORK/blocked-bin"
+EMPTY_AUTH="$WORK/empty-auth.json"
+TRANSFER_DIR="$WORK/transfer"
+mkdir -p "$SHIM_DIR" "$TRANSFER_DIR"
+echo '{"auths":{}}' > "$EMPTY_AUTH"
+
+TAG=""
+cleanup() {
+    if [ -n "$TAG" ]; then
+        podman image rm -f "$TAG" >/dev/null 2>&1 || true
+    fi
+    rm -rf "$WORK"
+}
+trap cleanup EXIT INT TERM
+
+# Create failing shims for Docker and Google CLIs so nothing can use them.
+for cmd in docker docker-compose gcloud gsutil bq; do
+    cat > "$SHIM_DIR/$cmd" <<EOF
+#!/bin/sh
+echo "error: $cmd is blocked during independence testing" >&2
+exit 99
+EOF
+    chmod 0755 "$SHIM_DIR/$cmd"
+done
+
+if [ "$BLOCK_HOSTS" -eq 1 ]; then
+    for host in docker.io index.docker.io registry-1.docker.io auth.docker.io gcr.io mirror.gcr.io us-docker.pkg.dev; do
+        if [ "$(id -u)" -eq 0 ]; then
+            printf '127.0.0.1 %s\n' "$host" >> /etc/hosts
+        elif command -v sudo >/dev/null 2>&1; then
+            printf '127.0.0.1 %s\n' "$host" | sudo tee -a /etc/hosts >/dev/null
+        else
+            echo "note: cannot modify /etc/hosts without root/sudo for $host" >&2
+        fi
+    done
+fi
+
+VERSION="$(sed -n '/^\[workspace\.package\]/,/^version/s/^version *= *"\([^"]*\)".*/\1/p' "$ROOT/Cargo.toml" | head -n 1)"
+HOST_ARCH="$(podman info --format '{{.Host.Arch}}')"
+case "$HOST_ARCH" in
+    amd64 | x86_64) ARCH="amd64" ;;
+    arm64 | aarch64) ARCH="arm64" ;;
+    *) echo "error: unsupported podman architecture: $HOST_ARCH" >&2; exit 1 ;;
+esac
+IS_REMOTE="$(podman info --format '{{.Host.ServiceIsRemote}}')"
+TAG="localhost/snomed:${VERSION}-linux-${ARCH}-indep-$$"
+ARCHIVE="$OUTPUT_DIR/snomed-${VERSION}-linux-${ARCH}.oci.tar"
+STEM="snomed-${VERSION}-linux-${ARCH}"
+
+BUILD_EXTRA=""
+if [ "$ALLOW_ROOTFUL_CI" -eq 1 ]; then
+    BUILD_EXTRA="--allow-rootful-ci"
+fi
+
+PASSED=""
+SKIPPED=""
+record_pass() { PASSED="${PASSED}${1}
+"; }
+record_skip() { SKIPPED="${SKIPPED}${1}
+"; }
+
+# ---------------------------------------------------------------------------
+# Step 1: block Docker and Google; build and verify with rootless Podman.
+# ---------------------------------------------------------------------------
+echo "==> [1/4] Building and verifying with Docker and Google blocked" >&2
+export REGISTRY_AUTH_FILE="$EMPTY_AUTH"
+export PATH="$SHIM_DIR:$PATH"
+record_pass "docker-and-google-cli-shims-blocked"
+
+if [ "$IS_REMOTE" = "false" ]; then
+    if CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-independent.conf" \
+        podman pull docker.io/library/hello-world:latest >/dev/null 2>&1; then
+        echo "error: docker.io pull succeeded despite registries-independent.conf" >&2
+        exit 1
+    fi
+    if CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-independent.conf" \
+        podman pull gcr.io/distroless/static-debian12:nonroot >/dev/null 2>&1; then
+        echo "error: gcr.io pull succeeded despite registries-independent.conf" >&2
+        exit 1
+    fi
+    record_pass "docker-and-google-registry-pulls-blocked"
+else
+    record_skip "docker-and-google-registry-block-check: skipped on podman-remote (client CONTAINERS_REGISTRIES_CONF does not govern remote VM daemon)"
+fi
+
+if [ "$BLOCK_HOSTS" -eq 1 ]; then
+    record_pass "etc-hosts-sinkhole-applied-for-docker-and-google"
+else
+    record_skip "etc-hosts-sinkhole: not requested (pass --block-hosts on Linux CI runners)"
+fi
+
+# shellcheck disable=SC2086
+CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-independent.conf" \
+    "$SCRIPT_DIR/container-build" \
+    --independent-registries \
+    $BUILD_EXTRA \
+    --arch "$ARCH" \
+    --tag "$TAG" \
+    --output-dir "$OUTPUT_DIR"
+record_pass "phase1-online-independent-build"
+
+"$SCRIPT_DIR/container-verify" \
+    --image "$TAG" \
+    --oci-archive "$ARCHIVE" \
+    --output-dir "$OUTPUT_DIR"
+record_pass "phase1-runtime-verify-and-trivy-scan"
+
+# ---------------------------------------------------------------------------
+# Step 2: cache pinned inputs and repeat build with --network=none.
+# ---------------------------------------------------------------------------
+echo "==> [2/4] Caching pinned inputs and rebuilding offline (--network=none)" >&2
+# shellcheck disable=SC2086
+CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-independent.conf" \
+    "$SCRIPT_DIR/container-build" \
+    --cache-inputs \
+    --independent-registries \
+    $BUILD_EXTRA \
+    --arch "$ARCH"
+record_pass "phase2-cache-inputs"
+
+# shellcheck disable=SC2086
+"$SCRIPT_DIR/container-build" \
+    --offline \
+    $BUILD_EXTRA \
+    --arch "$ARCH" \
+    --tag "$TAG" \
+    --output-dir "$OUTPUT_DIR"
+record_pass "phase2-offline-build-network-none"
+
+"$SCRIPT_DIR/container-verify" \
+    --image "$TAG" \
+    --oci-archive "$ARCHIVE" \
+    --output-dir "$OUTPUT_DIR" \
+    --offline-scan
+record_pass "phase2-offline-verify-and-trivy-scan"
+
+# ---------------------------------------------------------------------------
+# Step 3: sign, delete private key, transfer, verify against trusted public
+# key, load archive with remote registries blocked, and smoke-test.
+# ---------------------------------------------------------------------------
+echo "==> [3/4] Testing portable OCI archive transfer and independent key verification" >&2
+ssh-keygen -q -t ed25519 -N "" -C "independence-test@snomed-rust.invalid" -f "$WORK/release_key"
+printf '%s %s %s\n' \
+    "independence-test@snomed-rust.invalid" \
+    'namespaces="snomed-oci-release@snomed-rust"' \
+    "$(cat "$WORK/release_key.pub")" > "$WORK/allowed_signers"
+
+"$SCRIPT_DIR/container-release" \
+    --oci-archive "$ARCHIVE" \
+    --output-dir "$OUTPUT_DIR" \
+    --sbom-spdx "$OUTPUT_DIR/${STEM}.sbom.spdx.json" \
+    --sbom-cdx "$OUTPUT_DIR/${STEM}.sbom.cdx.json" \
+    --signing-key "$WORK/release_key" \
+    --identity "independence-test@snomed-rust.invalid"
+
+# Destroy the private key before verifying the transferred bundle.
+rm -f "$WORK/release_key"
+
+cp \
+    "$ARCHIVE" \
+    "$OUTPUT_DIR/${STEM}.sbom.spdx.json" \
+    "$OUTPUT_DIR/${STEM}.sbom.cdx.json" \
+    "$OUTPUT_DIR/${STEM}.provenance.json" \
+    "$OUTPUT_DIR/${STEM}.provenance.json.sig" \
+    "$OUTPUT_DIR/${STEM}.verify.json" \
+    "$OUTPUT_DIR/${STEM}.verify.json.sig" \
+    "$TRANSFER_DIR/"
+
+# Copy the separately trusted public key alongside the report output so CI can
+# hand it to the separate `container-transfer` runner job.
+cp "$WORK/allowed_signers" "$OUTPUT_DIR/allowed_signers"
+
+CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-offline.conf" \
+    "$SCRIPT_DIR/container-verify-release" \
+    --oci-archive "$TRANSFER_DIR/${STEM}.oci.tar" \
+    --verify "$TRANSFER_DIR/${STEM}.verify.json" \
+    --allowed-signers "$OUTPUT_DIR/allowed_signers" \
+    --principal "independence-test@snomed-rust.invalid"
+record_pass "phase3-detached-signature-and-provenance-verify"
+
+podman image rm -f "$TAG" >/dev/null 2>&1 || true
+CONTAINERS_REGISTRIES_CONF="$ROOT/packaging/container/registries-offline.conf" \
+    podman load -i "$TRANSFER_DIR/${STEM}.oci.tar" >/dev/null
+"$SCRIPT_DIR/container-verify" \
+    --image "$TAG" \
+    --oci-archive "$TRANSFER_DIR/${STEM}.oci.tar" \
+    --output-dir "$TRANSFER_DIR" \
+    --skip-scan
+record_pass "phase3-offline-load-and-smoke-test"
+
+# ---------------------------------------------------------------------------
+# Step 4: record passed checks, skipped checks, and remaining dependencies.
+# ---------------------------------------------------------------------------
+REPORT_PATH="$OUTPUT_DIR/independence-report.json"
+python3 - "$REPORT_PATH" "$VERSION" "$ARCH" "$IS_REMOTE" "$OUTPUT_DIR/${STEM}.digest" "$OUTPUT_DIR/${STEM}.trivy.json" "$PASSED" "$SKIPPED" <<'PY'
+import datetime
+import json
+import os
+import sys
+
+report_path, version, arch, is_remote, digest_path, trivy_path, passed_raw, skipped_raw = sys.argv[1:9]
+
+passed = [line for line in passed_raw.splitlines() if line]
+skipped = [line for line in skipped_raw.splitlines() if line]
+
+digest_info = {}
+if os.path.isfile(digest_path):
+    with open(digest_path, encoding="utf-8") as f:
+        digest_info = json.load(f)
+
+rust_pkgs = 0
+if os.path.isfile(trivy_path):
+    with open(trivy_path, encoding="utf-8") as f:
+        t = json.load(f)
+    for r in t.get("Results") or []:
+        if r.get("Type") == "rustbinary":
+            rust_pkgs = len(r.get("Packages") or [])
+
+report = {
+    "schema_version": 1,
+    "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"),
+    "version": version,
+    "platform": f"linux/{arch}",
+    "podman_service_is_remote": is_remote == "true",
+    "manifest_digest": digest_info.get("manifest_digest", ""),
+    "archive_sha256": digest_info.get("archive_sha256", ""),
+    "rust_packages_enumerated": rust_pkgs,
+    "passed": passed,
+    "skipped": skipped,
+    "remaining_provider_dependencies": [
+        "registry.fedoraproject.org (Fedora 45 builder base; replaceable with self-hosted mirror or mmdebstrap Debian base)",
+        "dl.fedoraproject.org / Fedora RPM mirrors (builder packages only; replaceable with internal RPM mirror)",
+        "static.rust-lang.org (Rust 1.100.1 toolchain via rustup; replaceable with RUSTUP_DIST_SERVER / RUSTUP_UPDATE_ROOT mirror)",
+        "crates.io / static.crates.io (clap, anstyle, clap_lex, clap_builder, and build-time cargo-auditable; replaceable with vendored cache or private registry)",
+        "ghcr.io/aquasecurity/trivy-db:2 and trivy-checks:2 (vulnerability DB and checks; replaceable via TRIVY_DB_REPOSITORY / TRIVY_CHECKS_REPOSITORY or cargo-audit + rustsec/advisory-db)",
+        "github.com/aquasecurity/trivy releases (Linux Trivy binary install via bin/install-trivy; replaceable via TRIVY_DOWNLOAD_BASE_URL or distro package)",
+        "github.com (hosted CI runner and optional GitHub Release asset hosting; all scripts run on any POSIX host or replaceable CI provider)",
+    ],
+}
+
+with open(report_path, "w", encoding="utf-8") as f:
+    json.dump(report, f, indent=2)
+    f.write("\n")
+
+print(json.dumps(report, indent=2))
+PY
+echo "==> [4/4] Independence report written to $REPORT_PATH" >&2

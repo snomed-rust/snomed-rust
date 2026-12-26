@@ -68,7 +68,8 @@
         { "title": "spec/licenses/index.md", "url": "spec/licenses/index.md", "description": "multi-license terms" },
         { "title": "spec/professionalization/index.md", "url": "spec/professionalization/index.md", "description": "verified plans, accurate special files, CI-backed claims, trademark notice presence" },
         { "title": "spec/llms-json-and-llms-txt/index.md", "url": "spec/llms-json-and-llms-txt/index.md", "description": "this file and llms.txt — purpose, size budget, and link-target rule" },
-        { "title": "spec/tests/optimizations/index.md", "url": "spec/tests/optimizations/index.md", "description": "local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication" }
+        { "title": "spec/tests/optimizations/index.md", "url": "spec/tests/optimizations/index.md", "description": "local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication" },
+        { "title": "spec/containerization-with-podman/index.md", "url": "spec/containerization-with-podman/index.md", "description": "rootless Podman, Containerfile, FROM scratch OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification" }
       ]
     },
     {
@@ -87,6 +88,7 @@
         { "title": "COMPARISONS.md", "url": "COMPARISONS.md", "description": "how this compares to Snowstorm, hermes, and the rest — and what it doesn't do" },
         { "title": "BENCHMARKS.md", "url": "BENCHMARKS.md", "description": "measured performance, methodology" },
         { "title": "docs/troubleshooting.md", "url": "docs/troubleshooting.md", "description": "common errors and questions, answered" },
+        { "title": "docs/containers.md", "url": "docs/containers.md", "description": "rootless Podman OCI container guide, supply-chain inventory, zot publishing, and offline rebuilds" },
         { "title": "docs/cryptography.md", "url": "docs/cryptography.md", "description": "where cryptography is used around this project, and its post-quantum status" },
         { "title": "CONTRIBUTING.md", "url": "CONTRIBUTING.md", "description": "how to help, and what would help most" },
         { "title": "SECURITY.md", "url": "SECURITY.md", "description": "how to report a vulnerability" },

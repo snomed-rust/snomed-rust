@@ -65,7 +65,9 @@ Supporting documents:
 - [`docs/tutorial.md`](docs/tutorial.md) — a guided, runnable, six-step
   walkthrough (`cargo run --example tutorial -p snomed`);
   [`docs/troubleshooting.md`](docs/troubleshooting.md) — common errors
-  and questions, answered.
+  and questions, answered;
+  [`docs/containers.md`](docs/containers.md) — rootless Podman `FROM scratch`
+  OCI container build, hardening, scanning, signing, and offline testing.
 - [`spec/`](spec/README.md) — project-local distillation of the official
   [RF2 Release File Specification](https://docs.snomed.org/snomed-ct-specifications/snomed-ct-release-file-specification);
   the normative reference for this codebase. It also holds the project

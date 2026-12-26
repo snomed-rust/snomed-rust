@@ -11,7 +11,7 @@
 PAGES_REMOTE := pages
 PAGES_PREFIX := snomed-rust.github.io
 
-.PHONY: publish github-pages ci-minimum-supported-rust-version test-benchmarks test-coverage smoke test-changed ci-fast test-ci-local install-hooks
+.PHONY: publish github-pages ci-minimum-supported-rust-version test-benchmarks test-coverage smoke test-changed ci-fast test-ci-local install-hooks container-build container-verify container-test-independence
 
 publish:
 	@git diff --quiet --ignore-submodules HEAD -- $(PAGES_PREFIX) \
@@ -63,3 +63,15 @@ test-ci-local:
 # Install repository git hooks (.githooks/).
 install-hooks:
 	bin/install-hooks
+
+# Build the static FROM scratch OCI image with rootless Podman.
+container-build:
+	bin/container-build
+
+# Verify the OCI image under hardened runtime restrictions and scan with Trivy.
+container-verify:
+	bin/container-verify
+
+# Run the 4-step Docker/Google independence test (spec/containerization-with-podman).
+container-test-independence:
+	bin/container-test-independence
