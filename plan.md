@@ -12,6 +12,12 @@ Method: **specification-driven development.** Each behavior is written down in
 before it is implemented; code cites the spec file it implements; tests encode
 the spec's normative rules. Day-to-day execution items live in `tasks.md`.
 
+## Website tooling (2026-12-27)
+
+TypeScript 7 needs `@sveltejs/ts-content-mapper` in the website's development
+dependencies and tsconfig so type checking includes Svelte components.
+This tool runs during site checks only.
+
 ## Containerization with Podman (2026-12-25)
 
 The `snomed` CLI ships a rootless Podman `Containerfile` producing a minimal

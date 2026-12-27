@@ -94,6 +94,11 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Dependencies (2026-12-27)
+
+- [x] Refresh the Fedora 45 multi-architecture pin, local Cargo resolutions
+      and website packages. TypeScript 7 checks Svelte via its content mapper.
+
 ### Review of Claude-assisted changes (2026-12-27)
 
 - [x] Reserve and emit both case significance concepts. Test missing and
