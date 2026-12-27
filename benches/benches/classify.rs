@@ -93,10 +93,37 @@ fn bench_one_attribute(c: &mut Criterion) {
     group.finish();
 }
 
+/// Many different roles on one source and filler exercise both link indexes.
+fn bench_distinct_roles(c: &mut Criterion) {
+    use snomed_core::sctid::{ComponentType, SctId};
+    use snomed_owl::{Axiom, ClassExpression};
+    let mut group = c.benchmark_group("classify_distinct_roles");
+    group.sample_size(10);
+    let concept = |n| SctId::compose(n, ComponentType::Concept, None).unwrap();
+    for n in [4_000u64, 16_000, 32_000] {
+        let axioms: Vec<_> = (0..n)
+            .map(|i| Axiom::SubClassOf {
+                sub: ClassExpression::Concept(concept(1000)),
+                sup: ClassExpression::ObjectSomeValuesFrom {
+                    attribute: concept(5000 + i),
+                    filler: Box::new(ClassExpression::Concept(concept(1001))),
+                },
+            })
+            .collect();
+        assert!(classify(&axioms).skipped.is_empty());
+        group.throughput(Throughput::Elements(n));
+        group.bench_with_input(BenchmarkId::new("classify", n), &axioms, |b, input| {
+            b.iter(|| classify(black_box(input)))
+        });
+    }
+    group.finish();
+}
+
 criterion_group!(
     benches,
     bench_classify,
     bench_shared_value,
-    bench_one_attribute
+    bench_one_attribute,
+    bench_distinct_roles
 );
 criterion_main!(benches);

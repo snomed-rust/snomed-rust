@@ -180,9 +180,9 @@ Single-file mode auto-detects the record type from the file name the same
 way `load` does internally. Every RF2 record type this workspace can
 parse is exportable — the three core component types,
 `RelationshipConcreteValue`, `AlternateIdentifier`, and all 18 refset types (spec/08), including
-MRCM and Ordered/Annotation. Any content type this crate doesn't
-recognize at all is still skipped and reported by name (same as `load`),
-never a hard error. SCTIDs, UUIDs, and `effectiveTime` are always
+MRCM and Ordered/Annotation. Single-file export rejects unsupported
+content. Directory export names skipped files and explains why. The
+binary streams NDJSON to stdout, so an error can leave a partial stream. SCTIDs, UUIDs, and `effectiveTime` are always
 rendered as JSON **strings**, never numbers — SCTIDs can reach 18 digits,
 well past where JSON numbers keep exact precision in common consumers
 (JavaScript's `JSON.parse`, `jq` in some modes). Only genuinely small
@@ -331,12 +331,12 @@ the summary counts such forms.
 ```sh
 $ snomed fake ./release --concepts 300 --seed 9
 wrote 6 file(s) to ./release
-  concepts:               328
-  descriptions:           656
-  inferred relationships: 1239 (329 IS-A)
-  OWL axioms:             327
-  language members:       656
-  simple refset members:  132
+  concepts:               329
+  descriptions:           658
+  inferred relationships: 1240 (330 IS-A)
+  OWL axioms:             328
+  language members:       658
+  simple refset members:  130
   seed:                   9
 ```
 
@@ -348,14 +348,14 @@ It prints the seed, so any run can be repeated: give the same options and that
 `--seed`.
 
 Writes a seeded, fictional RF2 Snapshot release (`snomed-fake`, spec/15).
-It holds the root and 13 metadata concepts, top-level hierarchies, a random
+It holds the root and 14 metadata concepts, top-level hierarchies, a random
 hierarchy below them, attribute types, simple refsets, FSNs and synonyms, one
-OWL axiom per concept, and the inferred relationships. Those are the necessary
+OWL axiom per non-root concept, and the inferred relationships. Those are the necessary
 normal form of the axioms, which is why there are more of them than stated
 attributes: inherited attributes are included. The release loads, validates
 and classifies cleanly. A second run into the same directory fails and names a
 file already there. `--releases N` writes N yearly versions, as Full, Snapshot,
-and Delta views. `snomed help fake` lists each option's default.
+and Delta views. With zero attribute types, both percentages have no effect. `snomed help fake` lists each option's default.
 
 ## Design
 

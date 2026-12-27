@@ -121,7 +121,7 @@ struct Subcommand {
 }
 
 /// Runs a subcommand on its matched arguments and returns its answer.
-type Run = fn(&ArgMatches, Notes<'_>) -> Result<String, Box<dyn Error>>;
+type Run = fn(&ArgMatches, Notes<'_>, Option<&mut dyn io::Write>) -> Result<String, Box<dyn Error>>;
 
 /// Receives one line at a time of what is worth knowing but is not the
 /// answer, such as skipped files and elapsed time (spec/16 rules 1 and 2).
@@ -142,7 +142,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("The SCTID to check"),
                 )
         },
-        run: |m, _| cmd_sctid(text(m, "id")),
+        run: |m, _, _| cmd_sctid(text(m, "id")),
     },
     Subcommand {
         name: "load",
@@ -152,7 +152,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 .arg(release_dir())
                 .arg(full())
         },
-        run: |m, notes| {
+        run: |m, notes, _| {
             cmd_load(
                 text(m, "release_dir"),
                 release_type(m.get_flag("full")),
@@ -173,7 +173,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("The concept SCTID"),
                 )
         },
-        run: |m, notes| cmd_lookup(text(m, "release_dir"), text(m, "id"), notes),
+        run: |m, notes, _| cmd_lookup(text(m, "release_dir"), text(m, "id"), notes),
     },
     Subcommand {
         name: "ecl",
@@ -188,7 +188,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("The ECL expression, as one argument"),
                 )
         },
-        run: |m, notes| cmd_ecl(text(m, "release_dir"), text(m, "expression"), notes),
+        run: |m, notes, _| cmd_ecl(text(m, "release_dir"), text(m, "expression"), notes),
     },
     Subcommand {
         name: "export",
@@ -211,12 +211,13 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 )
                 .arg(full())
         },
-        run: |m, notes| {
+        run: |m, notes, stdout| {
             cmd_export(
                 text(m, "input"),
                 optional_text(m, "output"),
                 m.get_flag("full"),
                 notes,
+                stdout,
             )
         },
     },
@@ -235,7 +236,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .help("An authoritative module version, repeatable"),
                 )
         },
-        run: |m, notes| {
+        run: |m, notes, _| {
             let flags: Vec<String> = m
                 .get_many::<String>("module_version")
                 .into_iter()
@@ -262,7 +263,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 .arg(concept_id())
                 .arg(full())
         },
-        run: |m, notes| {
+        run: |m, notes, _| {
             cmd_classify(
                 text(m, "release_dir"),
                 optional_text(m, "concept_id"),
@@ -283,7 +284,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                 .arg(concept_id())
                 .arg(full())
         },
-        run: |m, notes| {
+        run: |m, notes, _| {
             cmd_nnf(
                 text(m, "release_dir"),
                 optional_text(m, "concept_id"),
@@ -295,7 +296,7 @@ const SUBCOMMANDS: [Subcommand; 9] = [
     Subcommand {
         name: "fake",
         define: fake_command,
-        run: |m, _| cmd_fake(m),
+        run: |m, _, _| cmd_fake(m),
     },
 ];
 
@@ -365,7 +366,7 @@ fn fake_command() -> Command {
         .arg(number(
             "attribute_types",
             defaults.attribute_types.to_string(),
-            "Fictional attribute types",
+            "Fictional attribute types (zero disables both percentages)",
         ))
         .arg(number(
             "refsets",
@@ -488,21 +489,30 @@ pub fn run_with_notes(
     args: &[String],
     notes: &mut dyn FnMut(&str),
 ) -> Result<String, Box<dyn Error>> {
+    dispatch(args, notes, None)
+}
+
+fn dispatch(
+    args: &[String],
+    notes: Notes<'_>,
+    stdout: Option<&mut dyn io::Write>,
+) -> Result<String, Box<dyn Error>> {
     let argv = std::iter::once("snomed").chain(args.iter().map(String::as_str));
-    let matches = match command().try_get_matches_from(argv) {
+    let mut cli = command();
+    let matches = match cli.try_get_matches_from_mut(argv) {
         Ok(matches) => matches,
         Err(error) => return parse_failure(&error),
     };
-    let Some((name, sub_matches)) = matches.subcommand() else {
-        return Ok(command().render_help().to_string());
-    };
-    // clap accepts only the names in SUBCOMMANDS, so the lookup always
-    // succeeds; the help text is the (eagerly built) answer if it did not.
-    let help = Ok(command().render_help().to_string());
-    SUBCOMMANDS
-        .iter()
-        .find(|subcommand| subcommand.name == name)
-        .map_or(help, |subcommand| (subcommand.run)(sub_matches, notes))
+    let selected = matches.subcommand().and_then(|(name, matched)| {
+        SUBCOMMANDS
+            .iter()
+            .find(|sub| sub.name == name)
+            .map(|sub| (sub, matched))
+    });
+    match selected {
+        Some((sub, matched)) => (sub.run)(matched, notes, stdout),
+        None => Ok(cli.render_help().to_string()),
+    }
 }
 
 /// The whole `snomed` binary except the process around it: runs `args`,
@@ -515,9 +525,13 @@ pub fn run_binary(
 ) -> u8 {
     // Nothing useful can be done when standard error itself fails.
     let result = unicode_args(args).and_then(|args| {
-        run_with_notes(&args, &mut |note| {
-            let _ = writeln!(err, "{note}");
-        })
+        dispatch(
+            &args,
+            &mut |note| {
+                let _ = writeln!(err, "{note}");
+            },
+            Some(out),
+        )
     });
     let (answer, mut failure) = match result {
         Ok(answer) => (answer, None),
@@ -1227,6 +1241,7 @@ fn cmd_export(
     output: Option<&str>,
     full: bool,
     notes: Notes<'_>,
+    stdout: Option<&mut dyn io::Write>,
 ) -> Result<String, Box<dyn Error>> {
     let is_dir = Path::new(input).is_dir();
     if full && !is_dir {
@@ -1239,28 +1254,42 @@ fn cmd_export(
         let out_dir = output.ok_or("usage: snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]")?;
         cmd_export_dir(input, out_dir, release_type(full), notes)
     } else {
-        cmd_export_file(input, output)
+        cmd_export_file(input, output, stdout)
     }
 }
 
 /// Converts one RF2 file to NDJSON, dispatching by (content type, summary)
 /// exactly like `SnapshotStoreBuilder::load_release_dir`'s internal
 /// dispatch — same content types, just serialized instead of stored.
-fn cmd_export_file(input: &str, output: Option<&str>) -> Result<String, Box<dyn Error>> {
+fn cmd_export_file(
+    input: &str,
+    output: Option<&str>,
+    stdout: Option<&mut dyn io::Write>,
+) -> Result<String, Box<dyn Error>> {
     let path = Path::new(input);
     let failure = |source| ExportError::new(path, output.map(Path::new), source);
     let file_name = utf8_file_name(path).map_err(failure)?;
     let parsed = ReleaseFileName::parse(file_name).map_err(|e| failure(e.into()))?;
     let export = exporter_for(&parsed).map_err(|e| failure(e.into()))?;
 
-    match output {
-        Some(out_path) => {
+    match (output, stdout) {
+        (Some(out_path), _) => {
             protect_inputs([path])(Path::new(out_path))?;
             let line_count =
                 export(path, ExportTarget::File(Path::new(out_path))).map_err(failure)?;
             Ok(format!("wrote {line_count} line(s) to {out_path}\n"))
         }
-        None => {
+        (None, Some(out)) => match export(path, ExportTarget::Stream(out)) {
+            Ok(_) => Ok(String::new()),
+            Err(e)
+                if e.downcast_ref::<io::Error>()
+                    .is_some_and(|err| err.kind() == io::ErrorKind::BrokenPipe) =>
+            {
+                Ok(String::new())
+            }
+            Err(e) => Err(failure(e).into()),
+        },
+        (None, None) => {
             let mut ndjson = String::new();
             export(path, ExportTarget::Buffer(&mut ndjson)).map_err(failure)?;
             Ok(ndjson)
@@ -1283,10 +1312,13 @@ fn cmd_export_dir(
     release_type: ReleaseType,
     notes: Notes<'_>,
 ) -> Result<String, Box<dyn Error>> {
-    let files = snomed_store::list_all_release_files(Path::new(dir))?;
+    let mut skips = Vec::new();
+    let files =
+        snomed_store::list_all_release_files_with_skips(Path::new(dir), &mut |path, reason| {
+            skips.push((path.to_owned(), reason.to_owned()));
+        })?;
     let check_destination = protect_inputs(files.iter().map(|(path, _)| path.as_path()));
     let mut jobs = Vec::new();
-    let mut skipped = 0_usize;
     let mut outputs = std::collections::BTreeMap::new();
     for (path, parsed) in files
         .iter()
@@ -1295,14 +1327,7 @@ fn cmd_export_dir(
         let export = match exporter_for(parsed) {
             Ok(export) => export,
             Err(reason) => {
-                #[expect(
-                    clippy::arithmetic_side_effects,
-                    reason = "RCA-EXC-2: at most one skip per entry in the files vector"
-                )]
-                {
-                    skipped += 1;
-                }
-                notes(&format!("  skipped {}: {reason}", path.display()));
+                skips.push((path.clone(), reason));
                 continue;
             }
         };
@@ -1321,6 +1346,11 @@ fn cmd_export_dir(
         jobs.push((path, destination, export));
     }
 
+    skips.sort();
+    let skipped = skips.len();
+    for (path, reason) in skips {
+        notes(&format!("  skipped {}: {reason}", path.display()));
+    }
     if jobs.is_empty() {
         return Err(format!("no exportable {release_type} release files in {dir}").into());
     }
@@ -1367,6 +1397,7 @@ fn utf8_file_name(path: &Path) -> Result<&str, Box<dyn Error>> {
 
 enum ExportTarget<'a> {
     Buffer(&'a mut String),
+    Stream(&'a mut dyn io::Write),
     File(&'a Path),
 }
 
@@ -1626,6 +1657,7 @@ where
     let file = File::open(path)?;
     let reader = Rf2Reader::<_, T>::new(BufReader::new(file))?;
     match target {
+        ExportTarget::Stream(out) => write_stream(reader, out, to_json),
         ExportTarget::Buffer(out) => {
             let mut count = 0usize;
             for row in reader {
@@ -1781,8 +1813,8 @@ mod tests {
         assert!(run(&args(&["export", missing_file.to_str().unwrap()])).is_err());
 
         let destination = root.join("missing-input.ndjson");
-        let error =
-            cmd_export_file(missing_file.to_str().unwrap(), destination.to_str()).unwrap_err();
+        let error = cmd_export_file(missing_file.to_str().unwrap(), destination.to_str(), None)
+            .unwrap_err();
         assert!(error.to_string().contains("missing-input.ndjson"));
         assert!(!destination.exists());
 
@@ -1866,7 +1898,7 @@ mod tests {
     #[test]
     fn unchecked_identifier_and_non_utf8_path_helpers_are_total() {
         assert_eq!(component_type_label(SctId::new_unchecked(1)), "unknown");
-        assert!(cmd_export_file("/", None).is_err());
+        assert!(cmd_export_file("/", None, None).is_err());
 
         #[cfg(unix)]
         {

@@ -121,7 +121,6 @@ fi
 
 rust=true
 crates=all
-crate_names=""
 benches=true
 fuzz=true
 docs=true
@@ -149,6 +148,28 @@ if [ "$CHANGED" -eq 1 ]; then
 		echo "ci-local: no changed files detected; nothing to run."
 		exit 0
 	fi
+fi
+
+if [ "$MODE" = full ]; then
+    missing=""
+    require_tool() {
+        command -v "$1" >/dev/null 2>&1 || missing="$missing $1"
+    }
+    if [ "$rust" = true ]; then
+        require_tool cargo-llvm-cov
+    fi
+    if [ "$CHANGED" -eq 0 ] || [ "$fuzz" = true ]; then
+        require_tool cargo-fuzz
+        rustup which --toolchain nightly rustc >/dev/null 2>&1 || missing="$missing nightly"
+    fi
+    if [ "$CHANGED" -eq 0 ] || [ "$site" = true ]; then
+        require_tool pnpm
+        [ -d "$ROOT/snomed-rust.github.io/node_modules" ] || missing="$missing snomed-rust.github.io/node_modules"
+    fi
+    if [ -n "$missing" ]; then
+        echo "ci-local --full missing prerequisites:$missing" >&2
+        exit 2
+    fi
 fi
 
 FAILURES=""
@@ -243,31 +264,23 @@ if [ "$MODE" = "fast" ] && [ "$CHANGED" -eq 1 ] && [ "$site" = "true" ]; then
 	fi
 fi
 
-# 6. Full-only gates (MSRV, fuzz, coverage, site build).
-if [ "$MODE" = "full" ]; then
-	if [ "$rust" = "true" ]; then
-		run_step "MSRV N-2 / N-1" "$ROOT/bin/make-ci-minimum-supported-rust-version"
-	fi
-	if [ "$CHANGED" -eq 0 ] || [ "$fuzz" = "true" ]; then
-		if rustup toolchain list 2>/dev/null | grep -q '^nightly'; then
-			run_step "fuzz fmt check" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo fmt --all -- --check
-			run_step "fuzz clippy" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo clippy --all-targets -- -D warnings
-			if command -v cargo-fuzz >/dev/null 2>&1; then
-				run_step "fuzz build" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo fuzz build
-			fi
-		else
-			echo "SKIP: nightly toolchain not installed for fuzz checks" >&2
-		fi
-	fi
-	if [ "$rust" = "true" ] && command -v cargo-llvm-cov >/dev/null 2>&1; then
-		run_step "coverage floor" "$ROOT/bin/test-coverage"
-	fi
-	if [ "$CHANGED" -eq 0 ] || [ "$site" = "true" ]; then
-		if command -v pnpm >/dev/null 2>&1 && [ -d "$ROOT/snomed-rust.github.io/node_modules" ]; then
-			run_step "site svelte-check" pnpm --dir "$ROOT/snomed-rust.github.io" run check
-			run_step "site build" pnpm --dir "$ROOT/snomed-rust.github.io" run build
-		fi
-	fi
+# 6. Full-only gates. Prerequisites were checked before running any steps.
+if [ "$MODE" = full ]; then
+    if [ "$rust" = true ]; then
+        run_step "MSRV N-2 / N-1" "$ROOT/bin/make-ci-minimum-supported-rust-version"
+    fi
+    if [ "$CHANGED" -eq 0 ] || [ "$fuzz" = true ]; then
+        run_step "fuzz fmt check" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo fmt --all -- --check
+        run_step "fuzz clippy" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo clippy --all-targets -- -D warnings
+        run_step "fuzz build" run_in_dir "$ROOT/fuzz" "$ROOT/bin/with-toolchain" nightly cargo fuzz build
+    fi
+    if [ "$rust" = true ]; then
+        run_step "coverage floor" "$ROOT/bin/test-coverage"
+    fi
+    if [ "$CHANGED" -eq 0 ] || [ "$site" = true ]; then
+        run_step "site svelte-check" pnpm --dir "$ROOT/snomed-rust.github.io" run check
+        run_step "site build" pnpm --dir "$ROOT/snomed-rust.github.io" run build
+    fi
 fi
 
 if [ -n "$FAILURES" ]; then

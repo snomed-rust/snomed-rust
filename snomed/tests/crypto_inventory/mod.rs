@@ -113,36 +113,21 @@ fn only_the_cli_has_an_external_dependency_and_all_are_inventoried() {
     };
     let inventory = read("docs/cryptography.md");
 
-    let is_external = |name: &&str| *name != "snomed" && !name.starts_with("snomed-");
-    let workspace_manifest = read("Cargo.toml");
-    let members: Vec<&str> = workspace_manifest
-        .split_once("members = [")
-        .and_then(|(_, rest)| rest.split_once(']'))
-        .map(|(list, _)| list.split('"').skip(1).step_by(2).collect())
-        .unwrap();
+    // Cargo resolves every dependency spelling, including renamed crates,
+    // optional features, target tables and [dependencies.crate] sections.
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    let check = std::process::Command::new(python)
+        .arg(root.join("bin/check-workspace-dependencies"))
+        .output()
+        .expect("run Cargo dependency check");
     assert!(
-        members.contains(&"snomed-cli"),
-        "members not read: {members:?}"
+        check.status.success(),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
     );
-    for member in members {
-        let manifest = read(&format!("{member}/Cargo.toml"));
-        let external: Vec<&str> = manifest_dependencies(&manifest)
-            .into_iter()
-            .filter(is_external)
-            .collect();
-        let allowed: &[&str] = if member == "snomed-cli" {
-            &["clap"]
-        } else {
-            &[]
-        };
-        assert_eq!(external, allowed, "{member}: external dependencies");
-    }
 
     let workspace = read("Cargo.lock");
-    let external: Vec<&str> = cargo_packages(&workspace)
-        .into_iter()
-        .filter(is_external)
-        .collect();
+    let external = cargo_packages(&workspace);
     assert!(
         external.contains(&"clap"),
         "no packages read from Cargo.lock"

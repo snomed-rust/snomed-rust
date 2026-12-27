@@ -100,13 +100,14 @@ development ports to loopback (`127.0.0.1:<port>`) by default.
 
 | Category | Current source | Purpose | Replacement |
 | --- | --- | --- | --- |
-| Builder base image | `registry.fedoraproject.org/fedora:45@sha256:d6fed9d867dfa666f09fb8b1a2447b8e80bc63fefd59c6b2e1860232f19605e3` | Multi-arch (`amd64`/`arm64`) Koji-built builder from signed RPMs | Mirror into self-hosted zot or substitute a minimal Debian base built with `mmdebstrap` (below) |
+| Builder base image | `registry.fedoraproject.org/fedora:45` pinned by digest in [Containerfile](../Containerfile) | Multi-arch (`amd64`/`arm64`) Koji-built builder from signed RPMs | Mirror into self-hosted zot or substitute a minimal Debian base built with `mmdebstrap` (below) |
 | Runtime base image | `scratch` | Empty OCI root filesystem | Built in |
 | Builder OS packages | Fedora 45 RPM repositories (`binutils`, `ca-certificates`, `findutils`, `gcc`, `jq`, `musl-devel`, `musl-gcc`, `musl-libc-static`, `rustup`) | Compile and inspect static musl binary | Internal RPM mirror via Fedora repo config |
 | Rust toolchain | `static.rust-lang.org` via `rustup-init` (`1.100.1`) | Matches `rust-toolchain.toml` | Internal mirror via `RUSTUP_DIST_SERVER` and `RUSTUP_UPDATE_ROOT` |
 | Rust crate dependencies | `crates.io` (`clap`, `clap_builder`, `clap_lex`, `anstyle`, and build-time `cargo-auditable 0.7.8`) | CLI arg parsing and `.dep-v0` embedding | Offline vendor cache (`bin/container-build --cache-inputs`) or private Cargo registry |
 | Scanner binary | `github.com/aquasecurity/trivy` (`v0.77.0`, SHA-256 verified by `bin/install-trivy`) | Containerfile misconfig, vulnerability scan, and SBOMs | Set `TRIVY_DOWNLOAD_BASE_URL`, install distro package, or run `cargo-audit` |
 | Vulnerability DB and checks | `ghcr.io/aquasecurity/trivy-db:2` and `ghcr.io/aquasecurity/trivy-checks:2` (overriding Trivy's Google `mirror.gcr.io` default) | Offline-capable vulnerability and misconfig data | Set `TRIVY_DB_REPOSITORY` / `TRIVY_CHECKS_REPOSITORY` to a self-hosted zot mirror, or run `cargo-audit` against a local `rustsec/advisory-db` clone |
+| Known Exploited Vulnerabilities (KEV) | [CISA JSON catalog](https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json) | Block listed CVEs at every severity | Set `KEV_URL` to a trusted HTTPS mirror or supply a local catalog with `--kev-file FILE` |
 | Signing and identity | Local OpenSSH Ed25519 key (`ssh-keygen -Y sign` / `verify`) | Detached signatures over provenance and verification manifests | Any independently held Ed25519 key recorded in `allowed_signers` |
 | CI provider | GitHub Actions (`.github/workflows/ci.yml`, `release.yml`, `audit.yml`) | Runs `bin/container-*` scripts on `amd64` and `arm64` | Any CI provider that can execute POSIX `sh`, Python 3, and Podman |
 | Primary artifact / registry | Portable `.oci.tar` archives on GitHub Releases | Public distribution | Self-hosted **zot** OCI registry via `bin/container-publish` |
@@ -148,10 +149,22 @@ Before accepting zero findings, `bin/container-scan` checks scanner coverage:
    `.dep-v0` section).
 2. Both `snomed-cli` and `clap` appear in the enumerated package list.
 
-Policy gate:
+Online scans, including release verification, fetch the CISA catalog over
+HTTPS. The weekly rescan refreshes it once for all architectures. A failed
+download stops the job even if a previous copy exists. Each scan checks the
+release timestamp, requires a nonempty list of unique CVE IDs matching
+`count`, and logs the timestamp and number of IDs checked.
+
+`bin/container-build --cache-inputs` saves a validated copy in
+`packaging/container/cache/kev.json`. Refresh just that file with
+`bin/container-scan --cache-kev` before disconnecting. Offline scans require
+the cached catalog. An explicit `bin/container-scan --kev-file FILE` takes
+precedence in either mode and undergoes the same validation.
+
+The policy applies to all reported vulnerabilities.
 
 - **Block unconditionally**: any finding listed in CISA Known Exploited
-  Vulnerabilities (`--kev-file`), and any **fixable** `HIGH` or `CRITICAL`
+  Vulnerabilities, and any **fixable** `HIGH` or `CRITICAL`
   finding (even if listed in exceptions).
 - **Block unless excepted**: any remaining unfixed `HIGH` or `CRITICAL`
   finding. Exceptions live in
@@ -159,7 +172,8 @@ Policy gate:
   and require non-empty `id`, `reason`, `owner`, `mitigation`, and a future
   ISO date `expiry` (`YYYY-MM-DD`).
 
-`bin/container-scan --self-test` verifies all seven policy branches.
+`bin/container-scan --self-test` exercises the policy, catalog validation,
+download failures, and offline reuse with synthetic inputs.
 
 ## Signing, verifying, publishing, and restoring
 
@@ -168,8 +182,35 @@ and use the same OpenSSH Ed25519 signing format already documented in
 [`MAINTAINERS.md`](../MAINTAINERS.md) and
 [`docs/cryptography.md`](cryptography.md).
 
-Generate SLSA v1.0 / in-toto provenance, a verification manifest, and detached
-signatures:
+### Finish a tagged release
+
+The release workflow creates a **draft**. Run a manual workflow from the
+tag itself so the attestation names the same commit. On a trusted machine
+with the tag fetched and a separately provisioned signer file, run
+
+```sh
+bin/container-finalize "$TAG" --signing-key ~/.ssh/id_ed25519 \
+  --allowed-signers /path/to/trusted/allowed_signers
+```
+
+This command publishes the draft. It checks the full asset inventory,
+GitHub attestations against the local tag commit and release workflow,
+OCI labels, and both SBOMs. It signs the exact verification and provenance
+files on the maintainer's machine, verifies both signatures, uploads the
+four signatures and checksums, and confirms the remote digests before
+publication. A failure leaves the draft unpublished. Inspect any incomplete
+draft before retrying. No hosted job receives the signing key.
+
+The image supplies the version, revision, platform and builder inputs.
+Provenance omits unmeasured start and finish times. The older 0.67.1
+release has GitHub attestations but no detached signatures. Verify those
+archives with `gh attestation verify FILE --repo snomed-rust/snomed-rust`.
+The detached-signature procedure below requires a signed bundle.
+
+### Sign a standalone bundle
+
+Generate SLSA v1.0 / in-toto provenance, a verification manifest and
+detached signatures locally
 
 ```sh
 bin/container-release \
@@ -214,8 +255,8 @@ bin/container-publish \
 To migrate or restore a release without relying on the original registry, keep
 each release's `*.oci.tar`, `*.sbom.spdx.json`, `*.sbom.cdx.json`,
 `*.provenance.json`, `*.provenance.json.sig`, `*.verify.json`,
-`*.verify.json.sig`, and `allowed_signers` together, re-verify with
-`bin/container-verify-release`, and re-run `bin/container-publish` against the
+and `*.verify.json.sig` together. Provision `allowed_signers` separately,
+re-verify with `bin/container-verify-release`, and re-run `bin/container-publish` against the
 new registry.
 
 ## Offline rebuilds and independence testing
@@ -225,17 +266,20 @@ new registry.
 
 1. Blocks Docker and Google CLIs via `PATH` shims, clears registry credentials,
    applies `packaging/container/registries-independent.conf` (and `/etc/hosts`
-   sinkholes when `--block-hosts` is passed on Linux CI), builds with rootless
+   sinkholes when `--block-hosts` is passed on Linux CI). That flag requires
+   root or noninteractive sudo. It checks loopback resolution and removes
+   the marked entries on exit. The script builds with rootless
    Podman, and runs `bin/container-verify`.
 2. Runs `bin/container-build --cache-inputs` (saving
    `localhost/snomed-toolchain:cached`, vendored crates in
-   `packaging/container/cache/`, and the Trivy vulnerability DB), then repeats
+   `packaging/container/cache/`, the KEV catalog, and the Trivy vulnerability DB), then repeats
    the build with `--no-cache --network=none --pull=never` and scans with
    `--offline-scan`.
 3. Signs the archive with an ephemeral Ed25519 key, deletes the private key,
    copies the portable bundle to a clean directory, blocks remote registries
    with `packaging/container/registries-offline.conf`, verifies with
-   `bin/container-verify-release`, removes the local tag, loads with
+   `bin/container-verify-release` using a key delivered via CI job outputs
+   separately from the payload, removes the local tag, loads with
    `podman load`, and runs `bin/container-verify --skip-scan`.
 4. Writes `target/container/independence-report.json` recording passed checks,
    skipped checks (for example `podman-remote` daemon limits on macOS), and
@@ -243,12 +287,14 @@ new registry.
 
 ## Maintenance and automation
 
-- **Digest updates**: `.github/dependabot.yml` tracks `Containerfile` with
-  `package-ecosystem: "docker"` on a weekly schedule, opening PRs to bump the
-  pinned Fedora 45 SHA-256 digest.
+- The weekly audit runs `bin/container-base-digest --update` against the
+  Fedora registry and proposes an updated digest after confirming both
+  Linux architectures. Enable workflow pull request creation in repository
+  settings. Run `bin/container-base-digest` locally for a read-only check.
 - **Regular rescans**: `.github/workflows/audit.yml` runs `container-rescan`
   weekly against a fresh vulnerability database, even when application code
-  has not changed.
+  has not changed. Download errors or missing advertised archives fail the
+  job. Only a release listing no images triggers a local fallback build.
 - **Ownership**: The sole maintainer (`MAINTAINERS.md`) owns base-image digest
   updates, scanner coverage checks, and vulnerability exception reviews.
 

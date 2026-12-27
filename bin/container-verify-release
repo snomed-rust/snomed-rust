@@ -150,7 +150,19 @@ with tarfile.open(archive_path, "r:") as tf:
         raise SystemExit(
             f"error: config digest mismatch: got {actual_config_digest}, expected {v.get('config_digest')}"
         )
-    read_blob(actual_config_digest)
+    config = json.loads(read_blob(actual_config_digest))
+    labels = config["config"]["Labels"]
+    revision = labels["org.opencontainers.image.revision"]
+    version = labels["org.opencontainers.image.version"]
+    platform = config["os"] + "/" + config["architecture"]
+    if not revision or revision == "unknown" or (revision, version, platform) != (
+        v.get("revision"), v.get("version"), v.get("platform")
+    ):
+        raise SystemExit("error: release revision, version or platform differs from OCI image")
+    if allow_unsigned == "0" and v["signing"] != {
+        "method": "openssh-sshsig-ed25519", "namespace": namespace, "identity": principal,
+    }:
+        raise SystemExit("error: unexpected release signing identity or method")
     actual_layers = []
     for layer in manifest.get("layers") or []:
         read_blob(layer["digest"])
@@ -192,6 +204,18 @@ if allow_unsigned == "0":
 
 with open(prov_path, encoding="utf-8") as f:
     prov = json.load(f)
+definition = prov["predicate"]["buildDefinition"]
+params = definition["externalParameters"]
+if params["sourceRevision"] != revision or params["platform"] != platform:
+    raise SystemExit("error: provenance does not match OCI source revision and platform")
+internal = definition["internalParameters"]
+for key, manifest_value, declared in (
+    ("base", v["base_image"], params["baseImage"]),
+    ("rust", v["toolchain"]["rust_version"], internal["rustVersion"]),
+    ("cargo-auditable", v["toolchain"]["cargo_auditable_version"], internal["cargoAuditableVersion"]),
+):
+    if manifest_value != declared or labels.get("org.snomed-rust.builder." + key, declared) != declared:
+        raise SystemExit(f"error: inconsistent builder input: {key}")
 subjects = prov.get("subject") or []
 if not subjects or subjects[0].get("digest", {}).get("sha256") != actual_archive_sha:
     raise SystemExit("error: provenance subject archive SHA-256 does not match archive")

@@ -7,15 +7,17 @@
 # caller-supplied self-hosted OCI mirror:
 #   TRIVY_DB_REPOSITORY      (default: ghcr.io/aquasecurity/trivy-db:2)
 #   TRIVY_CHECKS_REPOSITORY  (default: ghcr.io/aquasecurity/trivy-checks:2)
+#   KEV_URL                  (default: CISA's HTTPS catalog)
 #
 # Usage:
 #   bin/container-scan --oci-archive FILE [--output-dir DIR] [--exceptions FILE]
 #                      [--kev-file FILE] [--offline]
+#   bin/container-scan --cache-kev   Refresh the validated offline catalog
 #   bin/container-scan --self-test
 set -eu
 
 usage() {
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -23,8 +25,60 @@ OCI_ARCHIVE=""
 OUTPUT_DIR="dist/container"
 EXCEPTIONS="$ROOT/packaging/container/vulnerability-exceptions.json"
 KEV_FILE=""
+KEV_CACHE="$ROOT/packaging/container/cache/kev.json"
 OFFLINE=0
 SELF_TEST=0
+
+download_kev() {
+    echo "==> Fetching the known exploited vulnerabilities catalog" >&2
+    curl --disable --proto '=https' --fail --silent --show-error --location \
+        --retry 2 --connect-timeout 10 --max-time 60 --output "$1" \
+        -- "${KEV_URL:-https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json}"
+}
+
+# Extract the policy input from the exact bytes we validate. Never treat a
+# missing field, partial download, or duplicate as a smaller set of CVEs.
+kev_ids() {
+    python3 - "$1" <<'PY'
+import datetime
+import json
+import re
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as f:
+        catalog = json.load(f)
+    entries = catalog["vulnerabilities"]
+    count = catalog["count"]
+    released = catalog["dateReleased"]
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?Z", released):
+        raise ValueError("invalid UTC release timestamp")
+    datetime.datetime.fromisoformat(released[:19])
+    if not isinstance(entries, list) or not entries or type(count) is not int or count != len(entries):
+        raise ValueError("expected a nonempty vulnerabilities array matching count")
+    ids = set()
+    for entry in entries:
+        cve = entry["cveID"]
+        if not re.fullmatch(r"CVE-[0-9]{4}-[0-9]{4,}", cve) or cve in ids:
+            raise ValueError(f"invalid or duplicate cveID {cve!r}")
+        ids.add(cve)
+except (OSError, ValueError, KeyError, TypeError) as err:
+    raise SystemExit(f"error: invalid KEV catalog {sys.argv[1]}: {err}")
+
+print(f"KEV catalog released {released}, {len(ids)} unique CVEs", file=sys.stderr)
+print("\n".join(sorted(ids)))
+PY
+}
+
+if [ "$#" -eq 1 ] && [ "$1" = --cache-kev ]; then
+    mkdir -p "$(dirname "$KEV_CACHE")"
+    pending="$(mktemp "$KEV_CACHE.XXXXXX")"
+    trap 'rm -f "$pending"' EXIT
+    download_kev "$pending"
+    kev_ids "$pending" >/dev/null
+    mv -f "$pending" "$KEV_CACHE"
+    exit 0
+fi
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
@@ -44,7 +98,7 @@ while [ "$#" -gt 0 ]; do
             shift 2
             ;;
         --kev-file)
-            [ "$#" -ge 2 ] || { echo "error: --kev-file requires a value" >&2; exit 2; }
+            [ -n "${2:-}" ] || { echo "error: --kev-file requires a value" >&2; exit 2; }
             KEV_FILE="$2"
             shift 2
             ;;
@@ -75,7 +129,7 @@ import json
 import sys
 
 report_path, exceptions_path, kev_path = sys.argv[1:4]
-today = datetime.date.today().isoformat()
+today = datetime.datetime.now(datetime.timezone.utc).date()
 
 with open(report_path, encoding="utf-8") as f:
     report = json.load(f)
@@ -95,21 +149,20 @@ for idx, item in enumerate(exc_doc["exceptions"]):
             f"error: exception #{idx} in {exceptions_path} missing required non-empty fields: {missing}"
         )
     try:
-        datetime.date.fromisoformat(item["expiry"])
+        date = datetime.date.fromisoformat(item["expiry"])
+        if date.isoformat() != item["expiry"]:
+            raise ValueError("expected YYYY-MM-DD")
+        item["expiry"] = date
     except ValueError as err:
         raise SystemExit(
             f"error: exception {item['id']} has invalid expiry date {item['expiry']!r}: {err}"
         )
     exceptions[item["id"]] = item
 
-kev_ids = set()
-if kev_path:
-    with open(kev_path, encoding="utf-8") as f:
-        kev_doc = json.load(f)
-    for entry in kev_doc.get("vulnerabilities", []):
-        cve = entry.get("cveID")
-        if cve:
-            kev_ids.add(cve)
+with open(kev_path, encoding="utf-8") as f:
+    kev_ids = set(f.read().splitlines())
+if not kev_ids:
+    raise SystemExit("error: no validated KEV IDs")
 
 # 1. Verify scanner coverage before trusting zero findings.
 results = report.get("Results") or []
@@ -163,7 +216,7 @@ for r in results:
             blocked.append(
                 f"UNFIXED {severity} BLOCK (no exception): {vid} in {pkg} [{target}]"
             )
-        elif exc["expiry"] < today:
+        elif exc["expiry"] <= today:
             blocked.append(
                 f"EXPIRED EXCEPTION ({exc['expiry']}): {vid} in {pkg} (owner={exc['owner']}) [{target}]"
             )
@@ -223,60 +276,122 @@ PY
 EOF
     }
 
-    echo '{"vulnerabilities":[{"cveID":"CVE-2026-9999"}]}' > "$work/kev.json"
+    echo '{"dateReleased":"2026-01-01T00:00:00Z","count":1,"vulnerabilities":[{"cveID":"CVE-2026-9999"}]}' > "$work/kev.json"
+    kev_ids "$work/kev.json" > "$work/kev-ids"
     write_exc "$work/exc-empty.json" ""
     write_exc "$work/exc-valid.json" '{"id":"CVE-2026-0002","reason":"not reachable","owner":"maintainer","mitigation":"network=none","expiry":"2099-12-31"}'
     write_exc "$work/exc-expired.json" '{"id":"CVE-2026-0002","reason":"expired","owner":"maintainer","mitigation":"none","expiry":"2020-01-01"}'
     write_exc "$work/exc-fixable.json" '{"id":"CVE-2026-0001","reason":"ignored","owner":"maintainer","mitigation":"none","expiry":"2099-12-31"}'
     write_exc "$work/exc-kev.json" '{"id":"CVE-2026-9999","reason":"ignored","owner":"maintainer","mitigation":"none","expiry":"2099-12-31"}'
 
-    # 1. Clean report with valid coverage passes.
+    expect_failure() {
+        expected="$1"
+        shift
+        if "$@" >"$work/result" 2>&1 || ! grep -Fq -- "$expected" "$work/result"; then
+            echo "self-test FAIL: expected failure containing '$expected' from $*" >&2
+            cat "$work/result" >&2
+            exit 1
+        fi
+    }
+
+    check_policy() {
+        policy_check "$work/$1.json" "$work/exc-$2.json" "$work/kev-ids"
+    }
+
     base_report "$work/clean.json" '[]'
-    policy_check "$work/clean.json" "$work/exc-empty.json" "" >/dev/null
-
-    # 2. Missing coverage fails.
+    check_policy clean empty >/dev/null
     echo '{"Results":[]}' > "$work/nocov.json"
-    if policy_check "$work/nocov.json" "$work/exc-empty.json" "" >/dev/null 2>&1; then
-        echo "self-test FAIL: missing coverage should fail" >&2; exit 1
-    fi
-    echo '{"Results":[{"Target":"usr/bin/snomed","Type":"rustbinary","Packages":[{"Name":"snomed-cli","Version":"0.67.0"}],"Vulnerabilities":[]}]}' > "$work/noclap.json"
-    if policy_check "$work/noclap.json" "$work/exc-empty.json" "" >/dev/null 2>&1; then
-        echo "self-test FAIL: missing clap package should fail" >&2; exit 1
-    fi
+    expect_failure "no 'rustbinary' target" check_policy nocov empty
+    echo '{"Results":[{"Type":"rustbinary","Packages":[{"Name":"snomed-cli"}]}]}' > "$work/noclap.json"
+    expect_failure "expected package 'clap'" check_policy noclap empty
 
-    # 3. Fixable HIGH fails even with exception.
     base_report "$work/fixable.json" '[{"VulnerabilityID":"CVE-2026-0001","PkgName":"clap","Severity":"HIGH","FixedVersion":"4.6.11"}]'
-    if policy_check "$work/fixable.json" "$work/exc-fixable.json" "" >/dev/null 2>&1; then
-        echo "self-test FAIL: fixable HIGH should fail even with exception" >&2; exit 1
-    fi
-
-    # 4. KEV fails even when unfixed and excepted.
-    base_report "$work/kev-hit.json" '[{"VulnerabilityID":"CVE-2026-9999","PkgName":"clap","Severity":"MEDIUM","FixedVersion":""}]'
-    if policy_check "$work/kev-hit.json" "$work/exc-kev.json" "$work/kev.json" >/dev/null 2>&1; then
-        echo "self-test FAIL: KEV finding should fail unconditionally" >&2; exit 1
-    fi
-
-    # 5. Unfixed HIGH without exception fails.
+    expect_failure "FIXABLE HIGH BLOCK" check_policy fixable fixable
     base_report "$work/unfixed.json" '[{"VulnerabilityID":"CVE-2026-0002","PkgName":"clap","Severity":"HIGH","FixedVersion":""}]'
-    if policy_check "$work/unfixed.json" "$work/exc-empty.json" "" >/dev/null 2>&1; then
-        echo "self-test FAIL: unfixed HIGH without exception should fail" >&2; exit 1
-    fi
+    expect_failure "UNFIXED HIGH BLOCK" check_policy unfixed empty
+    check_policy unfixed valid >/dev/null 2>&1
+    expect_failure "EXPIRED EXCEPTION" check_policy unfixed expired
+    sed "s/2020-01-01/$(date -u +%Y-%m-%d)/" "$work/exc-expired.json" > "$work/exc-today.json"
+    expect_failure "EXPIRED EXCEPTION" check_policy unfixed today
+    sed "s/2020-01-01/20991231/" "$work/exc-expired.json" > "$work/exc-format.json"
+    expect_failure "invalid expiry date" check_policy unfixed format
 
-    # 6. Unfixed HIGH with valid non-expired exception passes.
-    policy_check "$work/unfixed.json" "$work/exc-valid.json" "" >/dev/null 2>&1
+    # Run the actual scanner entry point in an isolated tree. Only replace
+    # the external HTTP client and Trivy. Neither requires network access.
+    mkdir -p "$work/bin" "$work/packaging/container/cache/trivy" "$work/empty"
+    cp "$0" "$work/bin/container-scan"
+    tar -cf "$work/image.oci.tar" -C "$work/empty" .
+    base_report "$work/kev-hit.json" '[{"VulnerabilityID":"CVE-2026-9999","PkgName":"clap","Severity":"MEDIUM"}]'
+    cat > "$work/bin/curl" <<'SH'
+#!/bin/sh
+set -eu
+[ -n "$FEED" ] || { echo "simulated download failure" >&2; exit 22; }
+while [ "$1" != --output ]; do shift; done
+cp "$FEED" "$2"
+SH
+    cat > "$work/bin/trivy" <<'SH'
+#!/bin/sh
+set -eu
+if [ "$1" = config ]; then exit 0; fi
+while [ "$1" != --output ]; do shift; done
+cp "$REPORT" "$2"
+SH
+    chmod +x "$work/bin/curl" "$work/bin/trivy"
+    export PATH="$work/bin:$PATH" FEED="$work/kev.json" REPORT="$work/kev-hit.json"
+    scan() {
+        container-scan --oci-archive "$work/image.oci.tar" --output-dir "$work/out" \
+            --exceptions "$work/exc-kev.json" "$@"
+    }
 
-    # 7. Unfixed HIGH with expired exception fails.
-    if policy_check "$work/unfixed.json" "$work/exc-expired.json" "" >/dev/null 2>&1; then
-        echo "self-test FAIL: expired exception should fail" >&2; exit 1
-    fi
+    hit="KEV BLOCK: CVE-2026-9999 (MEDIUM)"
+    expect_failure "$hit" scan
+    expect_failure "invalid KEV catalog" scan --offline
+    container-scan --cache-kev
+    FEED=""
+    expect_failure "simulated download failure" scan
+    expect_failure "$hit" scan --offline
+    expect_failure "$hit" scan --kev-file "$work/kev.json"
+    REPORT="$work/clean.json"
+    scan --offline >/dev/null 2>&1
 
-    echo "container-scan --self-test passed: 7 policy cases verified."
+    # Bad inputs must fail even on a clean report.
+    FEED="$work/bad.json"
+    for bad in '' '{' '{}' \
+        '{"dateReleased":"bad","count":1,"vulnerabilities":[{"cveID":"CVE-2026-9999"}]}' \
+        '{"dateReleased":"2026-01-01T00:00:00Z","count":0,"vulnerabilities":[]}' \
+        '{"dateReleased":"2026-01-01T00:00:00Z","count":2,"vulnerabilities":[{"cveID":"CVE-2026-9999"}]}' \
+        '{"dateReleased":"2026-01-01T00:00:00Z","count":1,"vulnerabilities":[{}]}' \
+        '{"dateReleased":"2026-01-01T00:00:00Z","count":1,"vulnerabilities":[{"cveID":"bad"}]}' \
+        '{"dateReleased":"2026-01-01T00:00:00Z","count":2,"vulnerabilities":[{"cveID":"CVE-2026-9999"},{"cveID":"CVE-2026-9999"}]}'
+    do
+        printf '%s\n' "$bad" > "$FEED"
+        expect_failure "invalid KEV catalog" kev_ids "$FEED"
+    done
+    expect_failure "invalid KEV catalog" scan
+    expect_failure "invalid KEV catalog" scan --kev-file "$FEED"
+    # A broken refresh must leave the last validated copy intact.
+    expect_failure "invalid KEV catalog" container-scan --cache-kev
+    cmp "$work/kev.json" "$work/packaging/container/cache/kev.json"
+
+    echo "container-scan --self-test passed: coverage, policy, KEV download and offline cache verified."
     exit 0
 fi
 
 [ -n "$OCI_ARCHIVE" ] || { echo "error: --oci-archive is required" >&2; usage >&2; exit 2; }
 [ -f "$OCI_ARCHIVE" ] || { echo "error: OCI archive not found: $OCI_ARCHIVE" >&2; exit 1; }
 command -v trivy >/dev/null 2>&1 || { echo "error: trivy is required (run bin/install-trivy on Linux or install via package manager)" >&2; exit 1; }
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/container-scan-oci.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT INT TERM
+if [ -z "$KEV_FILE" ]; then
+    if [ "$OFFLINE" -eq 1 ]; then
+        KEV_FILE="$KEV_CACHE"
+    else
+        KEV_FILE="$WORK/kev.json"
+        download_kev "$KEV_FILE"
+    fi
+fi
+kev_ids "$KEV_FILE" > "$WORK/kev-ids"
 
 mkdir -p "$OUTPUT_DIR"
 stem="$(basename "$OCI_ARCHIVE" .oci.tar)"
@@ -309,8 +424,6 @@ fi
 # Trivy accepts either a Docker archive tar or an unpacked OCI layout
 # directory. Extract the portable OCI archive tar to a temporary OCI layout
 # directory so the release artifact remains pure OCI without Docker format.
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/container-scan-oci.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT INT TERM
 mkdir -p "$WORK/oci-layout"
 tar -C "$WORK/oci-layout" -xf "$OCI_ARCHIVE"
 
@@ -341,4 +454,4 @@ trivy image "$@" \
     --output "$SBOM_CDX" \
     --no-progress
 
-policy_check "$TRIVY_JSON" "$EXCEPTIONS" "$KEV_FILE"
+policy_check "$TRIVY_JSON" "$EXCEPTIONS" "$WORK/kev-ids"

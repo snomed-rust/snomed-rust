@@ -275,6 +275,9 @@ fn export_writes_ndjson_to_stdout() {
     ])
     .unwrap();
 
+    let (status, streamed, _) = run_binary(&["export", concept_file.to_str().unwrap()]);
+    assert_eq!(status, 0);
+    assert_eq!(streamed, out);
     let lines: Vec<&str> = out.lines().collect();
     assert_eq!(lines.len(), 3, "{out}");
     assert!(lines[0].contains("\"id\":\"138875005\""), "{out}");
@@ -429,6 +432,8 @@ fn fake_checks_every_requested_view_before_writing() {
 #[test]
 fn export_dir_skips_content_it_cannot_export_and_reports_it() {
     let tmp = TempDir::new("export-dir-skip");
+    let bad = "sct2_Description_Snapshot-en_INT_20250230.txt";
+    write(tmp.path(), bad, "invalid date\n");
     write_synthetic_release(tmp.path());
     // A parseable name whose (content type, summary) combination has no
     // exporter: `cRefset` is a real pattern letter, but Ordered
@@ -450,12 +455,18 @@ fn export_dir_skips_content_it_cannot_export_and_reports_it() {
     assert_eq!(status, 0, "{err}");
     assert_eq!(summary.lines().count(), 1);
     assert!(
-        summary.contains("exported 3 file(s), skipped 2"),
+        summary.contains("exported 3 file(s), skipped 3"),
         "{summary}"
     );
     let skipped: Vec<_> = err.lines().collect();
-    assert_eq!(skipped.len(), 2);
-    for (line, dir) in skipped.iter().zip(dirs) {
+    assert_eq!(skipped.len(), 3);
+    assert!(
+        err.contains(bad) && err.contains("not an RF2 release file name"),
+        "{err}"
+    );
+    let unsupported: Vec<_> = skipped.iter().filter(|line| line.contains(name)).collect();
+    assert_eq!(unsupported.len(), dirs.len());
+    for (line, dir) in unsupported.iter().zip(dirs) {
         assert!(line.contains(dir.join(name).to_str().unwrap()), "{line}");
         assert!(line.contains("is not yet exportable"), "{line}");
     }
@@ -1384,6 +1395,23 @@ fn a_closed_output_ends_quietly_and_other_write_failures_do_not() {
         (status, String::from_utf8(err).unwrap())
     };
     let closed = std::io::ErrorKind::BrokenPipe;
+    let tmp = TempDir::new("export-broken-pipe");
+    write_synthetic_release(tmp.path());
+    let file = tmp
+        .path()
+        .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20190731.txt");
+    for (kind, expected) in [(closed, 0), (std::io::ErrorKind::StorageFull, 1)] {
+        let args = [
+            std::ffi::OsString::from("export"),
+            file.clone().into_os_string(),
+        ];
+        let mut err = Vec::new();
+        assert_eq!(
+            snomed_cli::run_binary(args, &mut Failing(kind), &mut err),
+            expected
+        );
+        assert_eq!(err.is_empty(), expected == 0);
+    }
     assert_eq!(run("138875005", closed), (0, String::new()));
     let (status, err) = run("138875005", std::io::ErrorKind::StorageFull);
     assert_eq!(status, 1);
@@ -2018,24 +2046,24 @@ fn fake_writes_a_release_every_other_command_accepts() {
         out.starts_with(&format!("wrote 6 file(s) to {dir}\n")),
         "{out}"
     );
-    assert!(out.contains("  concepts:               328\n"), "{out}");
+    assert!(out.contains("  concepts:               329\n"), "{out}");
 
     let load = run(&["load", dir]).unwrap();
     assert!(load.contains("loaded 6 file(s), skipped 0"), "{load}");
-    assert!(load.contains("concepts: 328 (328 active)"), "{load}");
+    assert!(load.contains("concepts: 329 (329 active)"), "{load}");
     let validate = run(&["validate", dir]).unwrap();
     assert!(
-        validate.contains("no issues found (328 concepts checked)"),
+        validate.contains("no issues found (329 concepts checked)"),
         "{validate}"
     );
     let classify = run(&["classify", dir]).unwrap();
     assert!(
-        classify.contains("OWL axioms: 327 parsed, 0 failed to parse"),
+        classify.contains("OWL axioms: 328 parsed, 0 failed to parse"),
         "{classify}"
     );
     assert!(!classify.contains("not modeled"), "{classify}");
     let ecl = run(&["ecl", dir, "<< 138875005"]).unwrap();
-    assert!(ecl.starts_with("328 match(es)"), "{ecl}");
+    assert!(ecl.starts_with("329 match(es)"), "{ecl}");
     let lookup = run(&["lookup", dir, "116680003"]).unwrap();
     assert!(lookup.contains("FSN: Is a (attribute)"), "{lookup}");
 
@@ -2092,10 +2120,10 @@ fn fake_options_reach_the_generator_and_bad_ones_fail() {
         "20240131",
     ])
     .unwrap();
-    // 1 root + 13 metadata + 2 + 20 + 0 + 1; no attribute types means no
+    // 1 root + 14 metadata + 2 + 20 + 0 + 1; no attribute types means no
     // attributes, so no inferred relationship but IS-A.
-    assert!(out.contains("  concepts:               37\n"), "{out}");
-    assert!(out.contains("(36 IS-A)"), "{out}");
+    assert!(out.contains("  concepts:               38\n"), "{out}");
+    assert!(out.contains("(37 IS-A)"), "{out}");
     assert!(Path::new(dir)
         .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20240131.txt")
         .is_file());

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Verify a built `snomed` OCI image with hardened runtime restrictions:
 #   - metadata: non-root UID:GID 65532:65532, exec-form ENTRYPOINT, no ports,
-#     no secret env/labels/history
+#     check env, labels and history for credential markers
 #   - startup/readiness: --version, --help, sctid 22298006
 #   - read-only rootfs refuses writes outside mounted paths
 #   - durable named volume persistence across separate container invocations
@@ -83,11 +83,14 @@ if [ -z "$OCI_ARCHIVE" ]; then
 fi
 
 echo "==> Inspecting image metadata for $IMAGE" >&2
+history="$(podman history --no-trunc --format json "$IMAGE")"
 inspect_json="$(podman image inspect "$IMAGE")"
-printf '%s\n' "$inspect_json" | python3 -c '
+printf '%s\n' "$inspect_json" "$history" | python3 -c '
 import json, re, sys
 
-items = json.load(sys.stdin)
+text = sys.stdin.read().lstrip()
+items, end = json.JSONDecoder().raw_decode(text)
+history = json.loads(text[end:])
 if not items:
     raise SystemExit("error: empty podman inspect output")
 img = items[0]
@@ -106,14 +109,16 @@ if ports:
     raise SystemExit(f"error: expected no exposed ports, got {ports!r}")
 
 secret_re = re.compile(r"(TOKEN|SECRET|PASSWORD|PRIVATE_KEY|API_KEY|CREDENTIAL)", re.I)
+marker = re.compile(r"BEGIN [A-Z ]*PRIVATE KEY|(?:token|secret|password|api[_-]?key|credential)\s*[=:]|Bearer\s+\S+|gh[pousr]_[A-Za-z0-9]+|github_pat_|://[^/\s]+:[^/\s]+@", re.I)
 for entry in cfg.get("Env") or []:
-    key = entry.split("=", 1)[0]
-    if secret_re.search(key):
-        raise SystemExit(f"error: suspicious env variable in image config: {key}")
-
-for key in (cfg.get("Labels") or {}):
-    if secret_re.search(key):
-        raise SystemExit(f"error: suspicious label in image config: {key}")
+    key, _, value = entry.partition("=")
+    if secret_re.search(key) or marker.search(value):
+        raise SystemExit("error: credential marker in image environment")
+for key, value in (cfg.get("Labels") or {}).items():
+    if secret_re.search(key) or marker.search(value):
+        raise SystemExit("error: credential marker in image labels")
+if not history or marker.search(json.dumps(history)):
+    raise SystemExit("error: missing history or credential marker in image history")
 
 size = img.get("Size", "unknown")
 print(f"Image metadata OK: user={user}, entrypoint={ep}, size={size} bytes")
@@ -125,7 +130,11 @@ if [ "$got_version" != "snomed $VERSION" ]; then
     echo "error: expected 'snomed $VERSION', got '$got_version'" >&2
     exit 1
 fi
-"$SCRIPT_DIR/container-run" --image "$IMAGE" --help >/dev/null
+help="$("$SCRIPT_DIR/container-run" --image "$IMAGE" -- --help)"
+case "$help" in
+    *"Usage: snomed [COMMAND]"*) ;;
+    *) echo "error: expected application help" >&2; exit 1 ;;
+esac
 sctid_out="$("$SCRIPT_DIR/container-run" --image "$IMAGE" sctid 22298006)"
 printf '%s\n' "$sctid_out" | grep -q 'component type: Concept' || {
     echo "error: unexpected sctid output: $sctid_out" >&2
@@ -133,10 +142,16 @@ printf '%s\n' "$sctid_out" | grep -q 'component type: Concept' || {
 }
 
 echo "==> Checking read-only root filesystem enforcement" >&2
-if "$SCRIPT_DIR/container-run" --image "$IMAGE" fake /readonly-probe --concepts 5 >/dev/null 2>&1; then
-    echo "error: expected fake /readonly-probe to fail on read-only rootfs" >&2
+# /work belongs to the image user. Require a read-only filesystem error.
+if probe="$("$SCRIPT_DIR/container-run" --image "$IMAGE" fake /work/readonly-probe --concepts 5 2>&1)"; then
+    echo "error: expected fake /work/readonly-probe to fail on read-only rootfs" >&2
     exit 1
 fi
+
+case "$probe" in
+    *"Read-only file system (os error 30)"*) ;;
+    *) echo "error: read-only probe did not report EROFS: $probe" >&2; exit 1 ;;
+esac
 
 VOL_NAME="snomed-verify-${VERSION}-$$"
 OUT_VOL="snomed-verify-out-${VERSION}-$$"
@@ -190,13 +205,23 @@ podman run --rm \
     "$IMAGE" export /data/release /work/ndjson >/dev/null
 
 echo "==> Checking graceful broken-pipe termination (spec/16 rule 6)" >&2
-# Capture with a subshell that ignores SIGPIPE in head reader cleanly.
-first_line="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
-    ecl /work/release '<< 138875005' 2>/dev/null | head -n 1)"
-printf '%s\n' "$first_line" | grep -q 'match(es)' || {
-    echo "error: unexpected first line from broken-pipe ecl run: $first_line" >&2
-    exit 1
-}
+# Check the producer status. Rust writer tests separately inject BrokenPipe
+# independently of Podman buffering.
+python3 - "$SCRIPT_DIR/container-run" "$IMAGE" "$VOL_NAME" <<'PY'
+import re, subprocess, sys, tempfile
+runner, image, volume = sys.argv[1:]
+with tempfile.TemporaryFile() as errors, subprocess.Popen(
+    [runner, "--image", image, "--ro-volume", volume, "ecl", "/work/release", "<< 138875005"],
+    stdout=subprocess.PIPE, stderr=errors, bufsize=0
+) as producer:
+    first = producer.stdout.readline()
+    producer.stdout.close()
+    status = producer.wait()
+    errors.seek(0)
+    diagnostics = errors.read()
+    if status or not re.fullmatch(rb"[0-9]+ match\(es\)\r?\n", first) or b"error:" in diagnostics.lower():
+        raise SystemExit(f"error: ECL pipe producer exited {status}, first line {first!r}, stderr {diagnostics!r}")
+PY
 
 if [ "$SKIP_SCAN" -eq 0 ]; then
     if [ "$OFFLINE_SCAN" -eq 1 ]; then

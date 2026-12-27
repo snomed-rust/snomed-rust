@@ -51,7 +51,7 @@
 //!
 //! | Rows | Where they come from |
 //! |---|---|
-//! | Concepts | the root `138875005`, 13 well-known metadata concepts, then `top_level` hierarchies, `concepts` concepts below them, `attribute_types` attribute types, and `refsets` simple refsets |
+//! | Concepts | the root `138875005`, 14 well-known metadata concepts, then `top_level` hierarchies, `concepts` concepts below them, `attribute_types` attribute types, and `refsets` simple refsets |
 //! | Descriptions | one fully specified name (`<term> (<tag>)`) and one synonym (`<term>`) per concept, made up from this crate's own word lists |
 //! | OWL axiom refset | one `SubClassOf` or `EquivalentClasses` axiom per concept but the root: a parent, and for some concepts a role group of one or two attributes |
 //! | Inferred relationships | [`snomed_classify::necessary_normal_form`] of those axioms — so the stated and inferred views agree by construction (spec/15 rule 4) |

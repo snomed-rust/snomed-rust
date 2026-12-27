@@ -292,13 +292,17 @@ fn containerfile_is_digest_pinned_scratch_non_root_and_independent() {
 }
 
 #[test]
-fn dependabot_watches_containerfile_digests() {
+fn weekly_audit_checks_container_inputs() {
     let Some(root) = root() else { return };
-    let text = fs::read_to_string(root.join(".github/dependabot.yml")).unwrap();
-    assert!(
-        text.contains("package-ecosystem: \"docker\""),
-        "dependabot.yml must automate Containerfile digest update PRs"
-    );
+    let text = fs::read_to_string(root.join(".github/workflows/audit.yml")).unwrap();
+    for step in [
+        "schedule:",
+        "bin/container-base-digest --update",
+        "gh pr create",
+        "bin/container-rescan",
+    ] {
+        assert!(text.contains(step), "missing weekly step {step}");
+    }
 }
 
 #[cfg(unix)]

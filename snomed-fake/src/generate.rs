@@ -53,8 +53,8 @@ pub const DEFAULT_FIRST_ITEM: u64 = 10_000_000_000;
 ///     ..FakeOptions::default()
 /// };
 /// let release = generate(&options).unwrap();
-/// // root + 13 metadata + 3 top-level + 200 + 4 attribute types + 2 refsets
-/// assert_eq!(release.concepts.len(), 223);
+/// // root + 14 metadata + 3 top-level + 200 + 4 attribute types + 2 refsets
+/// assert_eq!(release.concepts.len(), 224);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeOptions {
@@ -164,6 +164,13 @@ impl Counts {
         let top_level = bounded("top_level", options.top_level, MAX_METADATA)?;
         let attribute_types = bounded("attribute_types", options.attribute_types, MAX_METADATA)?;
         let refsets = bounded("refsets", options.refsets, MAX_METADATA)?;
+        // Membership uses one trial per hierarchy concept and refset.
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "RCA-EXC-2: checked above, at most 10,001,000 times 1,000 fits u64"
+        )]
+        let trials = (options.top_level + options.concepts) * options.refsets;
+        bounded("membership trials", trials, 25_000_000)?;
         for (option, value) in [
             ("attribute_percent", options.attribute_percent),
             ("defined_percent", options.defined_percent),
@@ -221,7 +228,7 @@ fn ids(first_item: u64, count: usize, kind: ComponentType) -> Result<Vec<SctId>,
 /// The metadata concepts every generated release carries: the real,
 /// well-known ids its rows refer to (spec/15 rule 2), with short descriptive
 /// labels rather than terms copied from a release.
-const METADATA: [(SctId, &str, &str); 13] = [
+const METADATA: [(SctId, &str, &str); 14] = [
     (constants::IS_A, "Is a", "attribute"),
     (constants::ROLE_GROUP, "Role group", "attribute"),
     (
@@ -237,6 +244,11 @@ const METADATA: [(SctId, &str, &str); 13] = [
         "core metadata concept",
     ),
     (constants::SYNONYM, "Synonym", "core metadata concept"),
+    (
+        constants::CASE_SENSITIVE,
+        "Case sensitive",
+        "core metadata concept",
+    ),
     (
         constants::CASE_INSENSITIVE,
         "Case insensitive",

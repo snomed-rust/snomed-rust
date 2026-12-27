@@ -1,0 +1,43 @@
+#!/usr/bin/env python3
+"""Resolve the pinned Fedora tag anonymously and optionally update Containerfile."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+
+
+def digest(data):
+    index = json.loads(data)
+    platforms = {(item["platform"]["os"], item["platform"]["architecture"])
+                 for item in index["manifests"]}
+    if index["schemaVersion"] != 2 or not {("linux", "amd64"), ("linux", "arm64")} <= platforms:
+        raise ValueError("Fedora index must cover both supported architectures")
+    return "sha256:" + hashlib.sha256(data).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--update", action="store_true")
+    args = parser.parse_args()
+    path = Path("Containerfile")
+    source = path.read_text()
+    match = re.search(r"^FROM registry\.fedoraproject\.org/fedora:([0-9]+)@(sha256:[a-f0-9]{64}) AS toolchain$", source, re.M)
+    if not match:
+        raise SystemExit("expected a pinned Fedora toolchain stage")
+    tag, old = match.groups()
+    data = subprocess.check_output([
+        "curl", "--disable", "--proto", "=https", "--fail", "--silent", "--show-error",
+        "--location", "--retry", "2", "--max-time", "60",
+        "-H", "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+        f"https://registry.fedoraproject.org/v2/fedora/manifests/{tag}",
+    ])
+    new = digest(data)
+    print(f"Fedora {tag} (linux/amd64, linux/arm64) pinned {old}, resolved {new}")
+    if args.update and old != new:
+        path.write_text(source[:match.start(2)] + new + source[match.end(2):])
+
+
+if __name__ == "__main__":
+    main()

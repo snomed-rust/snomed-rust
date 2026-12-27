@@ -33,8 +33,3 @@ updates:
       # job's `toolchain` input move only by hand (spec/dependabot rule 4,
       # spec/rust-msrv-n-minus-2/index.md).
       - dependency-name: "dtolnay/rust-toolchain"
-
-  - package-ecosystem: "docker"
-    directory: "/"
-    schedule:
-      interval: "weekly"

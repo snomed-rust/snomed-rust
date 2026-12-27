@@ -137,7 +137,12 @@ let mut builder = SnapshotStore::builder();
 for concept in Rf2Reader::<_, Concept>::new(file)? {
     builder.add_concept(concept?);
 }
-// ...add descriptions, relationships, language refset members the same way...
+// Load the inferred hierarchy from the same snapshot before querying it.
+let file = std::io::BufReader::new(std::fs::File::open("sct2_Relationship_Snapshot_INT_20250801.txt")?);
+for relationship in Rf2Reader::<_, Relationship>::new(file)? {
+    builder.add_relationship(relationship?);
+}
+// Load descriptions and language members for the optional term lookups.
 let store = builder.build();
 
 // Query.

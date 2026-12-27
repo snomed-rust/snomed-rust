@@ -35,6 +35,10 @@ jobs:
       - name: Find a successful CI run
         run: |
           set -eu
+          if [ "$GITHUB_REF" != "refs/tags/$TAG" ]; then
+            echo "::error::dispatch the workflow from the selected release tag"
+            exit 1
+          fi
           commit="$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)"
           runs="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml \
             --commit "$commit" --status success --json databaseId --jq length)"
@@ -116,7 +120,7 @@ jobs:
             --output-dir dist/container \
             --sbom-spdx "$spdx" \
             --sbom-cdx "$cdx" \
-            --unsigned
+            --prepare-signing
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -125,7 +129,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish to the GitHub release
+    name: Attest and stage a draft for independent signing
     needs: [build, container]
     runs-on: ubuntu-24.04
     permissions:
@@ -152,15 +156,14 @@ jobs:
             dist/*.sbom.cdx.json
             dist/*.provenance.json
             dist/*.verify.json
+            dist/*.digest
 
-      # No --clobber: a published archive is never replaced.
-      - name: Create the release and upload
+      # The maintainer verifies and signs these exact bytes locally with
+      # bin/container-finalize. A public release never waits for signatures.
+      - name: Stage an unpublished draft
         run: |
           set -eu
           cd dist
-          sha256sum -- *.tar.gz *.zip *.oci.tar *.sbom.spdx.json *.sbom.cdx.json *.provenance.json *.verify.json *.digest > SHA256SUMS
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-              --title "${TAG#v}" --notes "See CHANGELOG.md."
-          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" \
-            *.tar.gz *.zip *.oci.tar *.sbom.spdx.json *.sbom.cdx.json *.provenance.json *.verify.json *.digest SHA256SUMS
+          gh release create "$TAG" --draft --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "${TAG#v}" --notes "See CHANGELOG.md." \
+            *.tar.gz *.zip *.oci.tar *.sbom.spdx.json *.sbom.cdx.json *.provenance.json *.verify.json *.digest

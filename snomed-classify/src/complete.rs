@@ -106,22 +106,19 @@ fn slot(id: Id) -> usize {
     usize::try_from(id).unwrap_or(usize::MAX)
 }
 
-/// The concepts linked to one concept, listed per role: few roles, but
-/// possibly very many concepts for one of them.
-type Links = Vec<(Id, Vec<Id>)>;
+/// Index by role, retaining insertion order within each role (spec/13 rule 3).
+type Links = IdMap<Id, Vec<Id>>;
 
 fn link(links: &mut Links, r: Id, c: Id) {
-    match links.iter_mut().find(|(role, _)| *role == r) {
-        Some((_, concepts)) => concepts.push(c),
-        None => links.push((r, vec![c])),
-    }
+    links.entry(r).or_default().push(c);
 }
 
 fn linked(links: Option<&Links>, r: Id) -> impl Iterator<Item = Id> + '_ {
-    let links = links.into_iter().flatten();
     links
-        .filter(move |(role, _)| *role == r)
-        .flat_map(|(_, concepts)| concepts.iter().copied())
+        .and_then(|row| row.get(&r))
+        .into_iter()
+        .flatten()
+        .copied()
 }
 
 /// Precomputed lookup indices over a [`NormalizedTBox`], so each worklist
@@ -425,6 +422,18 @@ mod tests {
     use super::*;
     use snomed_core::sctid::{ComponentType, SctId};
     use snomed_owl::{Axiom, ClassExpression};
+
+    #[test]
+    fn distinct_roles_keep_their_own_targets_in_order() {
+        let mut links = Links::default();
+        for role in 0..4096 {
+            link(&mut links, role, role);
+            link(&mut links, role, 42);
+        }
+        for role in 0..4096 {
+            assert!(linked(Some(&links), role).eq([role, 42]));
+        }
+    }
 
     /// Consecutive ids, which is what the sets hold, spread over the low bits
     /// that pick a bucket and the high bits that tell entries in one apart.

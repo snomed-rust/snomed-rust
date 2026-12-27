@@ -15,6 +15,9 @@ and paths outside workspace crate ``src/`` trees are deliberately excluded.
 
 import json
 import pathlib
+import collections
+import re
+import subprocess
 import sys
 
 
@@ -129,6 +132,49 @@ def analyze(report, root):
             lines[key] = max(lines.get(key, 0), count)
 
     return regions, source_functions, lines, branches
+
+
+def check_inventory(report, root):
+    """Reconcile raw object copies before unioning source coordinates."""
+    meta = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--format-version=1", "--no-deps", "--offline"], cwd=root
+    ))
+    roots = [pathlib.Path(p["manifest_path"]).parent / "src" for p in meta["packages"]
+             if p["id"] in meta["workspace_members"]]
+    sources = {p.relative_to(root).as_posix(): p for directory in roots
+               for p in directory.rglob("*.rs") if "tests" not in p.relative_to(directory).parts}
+    # Declaration-only modules have no LLVM records. Require every module
+    # defining a production function, and check all other reported code too.
+    definition = re.compile(r"^\s*(?:pub(?:\(\w+\))? )?(?:const )?fn \w+", re.M)
+    expected = {name for name, path in sources.items()
+                if definition.search(path.read_text(encoding="utf-8").split("#[cfg(test)]")[0])}
+    found = set()
+    for entry in report["data"]:
+        reconcile(entry, root, sources, found)
+    missing = expected - found
+    if missing:
+        raise CoverageError(f"missing workspace sources: {sorted(missing)}")
+
+
+def reconcile(entry, root, sources, found):
+    counts = collections.Counter()
+    for function in entry["functions"]:
+        path = production_path(function["filenames"][0], root)
+        if path:
+            counts[path] += 1
+    summaries = {}
+    for item in entry["files"]:
+        path = production_path(item["filename"], root)
+        if path:
+            if path not in sources or path in summaries:
+                raise CoverageError(f"unexpected or duplicate source: {path}")
+            total = item["summary"]["instantiations"]["count"]
+            if type(total) is not int or total <= 0:
+                raise CoverageError(f"invalid instantiation count: {path}")
+            summaries[path] = total
+    if dict(counts) != summaries:
+        raise CoverageError("file summaries disagree with function records")
+    found.update(summaries)
 
 
 def require_branches(maps):
@@ -261,6 +307,17 @@ def self_test():
         except CoverageError:
             continue
         raise AssertionError(f"accepted malformed {field} record {bad}")
+    name = "crate/src/lib.rs"
+    sample = report(1, 2)["data"][0]
+    sample["files"] = [{"filename": str(root / name), "summary": {"instantiations": {"count": 2}}}]
+    reconcile(sample, root, {name}, set())
+    sample["functions"].pop(0)
+    try:
+        reconcile(sample, root, {name}, set())
+    except CoverageError:
+        pass
+    else:
+        raise AssertionError("incomplete function list passed")
     print("Production coverage checker self-test passed.")
 
 
@@ -280,7 +337,8 @@ def main():
         with open(sys.argv[1], encoding="utf-8") as handle:
             report = json.load(handle)
         maps = require_branches(analyze(report, pathlib.Path.cwd().resolve()))
-    except (CoverageError, OSError, json.JSONDecodeError) as error:
+        check_inventory(report, pathlib.Path.cwd().resolve())
+    except (CoverageError, OSError, KeyError, TypeError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
         print(f"Exact production coverage failed: {error}")
         return 1
 

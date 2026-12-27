@@ -58,6 +58,15 @@ fuzz_target!(|input: Input| {
     };
     assert_eq!(generate(&options).ok().as_ref(), Some(&release));
 
+    let ids: BTreeSet<_> = release.concepts.iter().map(|row| row.id).collect();
+    for row in release
+        .descriptions
+        .iter()
+        .chain(&release.superseded.descriptions)
+    {
+        assert!(ids.contains(&row.case_significance_id));
+    }
+
     // Rules 4 and 9: the active relationships are the normal form of the active
     // axioms, in the latest version too.
     let axioms: Vec<_> = release

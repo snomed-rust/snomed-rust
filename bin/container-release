@@ -6,7 +6,7 @@
 # Usage:
 #   bin/container-release --oci-archive FILE [--output-dir DIR]
 #                         [--sbom-spdx FILE] [--sbom-cdx FILE]
-#                         [--signing-key FILE] [--identity EMAIL] [--unsigned]
+#                         [--signing-key FILE | --prepare-signing | --unsigned] [--identity EMAIL]
 #   bin/container-release --self-test
 set -eu
 
@@ -15,7 +15,6 @@ usage() {
 }
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 NAMESPACE="snomed-oci-release@snomed-rust"
 
 OCI_ARCHIVE=""
@@ -25,6 +24,7 @@ SBOM_CDX=""
 SIGNING_KEY=""
 IDENTITY="joel@joelparkerhenderson.com"
 UNSIGNED=0
+PREPARE=0
 SELF_TEST=0
 
 while [ "$#" -gt 0 ]; do
@@ -59,6 +59,10 @@ while [ "$#" -gt 0 ]; do
             IDENTITY="$2"
             shift 2
             ;;
+        --prepare-signing)
+            PREPARE=1
+            shift
+            ;;
         --unsigned)
             UNSIGNED=1
             shift
@@ -81,11 +85,9 @@ done
 
 generate_bundle() {
     python3 - "$@" <<'PY'
-import datetime
 import hashlib
 import json
 import os
-import re
 import sys
 import tarfile
 
@@ -94,14 +96,10 @@ import tarfile
     output_dir,
     sbom_spdx,
     sbom_cdx,
-    containerfile_path,
-    cargo_toml_path,
-    revision,
-    created,
     namespace,
     identity,
     unsigned_flag,
-) = sys.argv[1:12]
+) = sys.argv[1:8]
 
 
 def sha256_file(path):
@@ -150,26 +148,15 @@ with tarfile.open(archive_path, "r:") as tf:
         read_blob(layer["digest"])
         layer_digests.append(layer["digest"])
 
-base_image = ""
-rust_version = ""
-cargo_auditable_version = ""
-with open(containerfile_path, encoding="utf-8") as f:
-    cf = f.read()
-m_base = re.search(r"(?m)^FROM\s+(\S+)\s+AS\s+toolchain\s*$", cf)
-if m_base:
-    base_image = m_base.group(1)
-m_rust = re.search(r"(?m)^ARG\s+RUST_VERSION=(\S+)\s*$", cf)
-if m_rust:
-    rust_version = m_rust.group(1)
-m_aud = re.search(r"(?m)^ARG\s+CARGO_AUDITABLE_VERSION=(\S+)\s*$", cf)
-if m_aud:
-    cargo_auditable_version = m_aud.group(1)
-
-version = ""
-with open(cargo_toml_path, encoding="utf-8") as f:
-    m_ver = re.search(r'(?ms)^\[workspace\.package\].*?^version\s*=\s*"([^"]+)"', f.read())
-    if m_ver:
-        version = m_ver.group(1)
+labels = config["config"]["Labels"]
+revision = labels["org.opencontainers.image.revision"]
+version = labels["org.opencontainers.image.version"]
+if not revision or not version or revision == "unknown":
+    raise SystemExit("error: OCI archive lacks a source revision or version")
+# Older archives have no builder labels. Leave unknown inputs empty.
+base_image = labels.get("org.snomed-rust.builder.base", "")
+rust_version = labels.get("org.snomed-rust.builder.rust", "")
+cargo_auditable_version = labels.get("org.snomed-rust.builder.cargo-auditable", "")
 
 sboms = {}
 if sbom_spdx:
@@ -185,8 +172,6 @@ if sbom_cdx:
 
 os_name = config.get("os", "linux")
 arch_name = config.get("architecture", "unknown")
-now = created or datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z")
-
 provenance = {
     "_type": "https://in-toto.io/Statement/v1",
     "subject": [
@@ -221,15 +206,11 @@ provenance = {
                         else ""
                     },
                 }
-            ],
+            ] if base_image else [],
         },
         "runDetails": {
             "builder": {
                 "id": "https://snomed-rust.github.io/builders/rootless-podman",
-            },
-            "metadata": {
-                "startedOn": now,
-                "finishedOn": now,
             },
         },
     },
@@ -295,7 +276,10 @@ def blob(data):
     return hashlib.sha256(data).hexdigest(), data
 
 layer_hex, layer_raw = blob(b"synthetic-layer")
-cfg_hex, cfg_raw = blob(json.dumps({"architecture": "arm64", "os": "linux"}).encode())
+labels = {"org.opencontainers.image.revision": "a" * 40, "org.opencontainers.image.version": "0.0.0",
+          "org.snomed-rust.builder.base": "example.invalid/test@sha256:" + "b" * 64,
+          "org.snomed-rust.builder.rust": "1.99", "org.snomed-rust.builder.cargo-auditable": "0.7.8"}
+cfg_hex, cfg_raw = blob(json.dumps({"architecture": "arm64", "os": "linux", "config": {"Labels": labels}}).encode())
 manifest_obj = {
     "schemaVersion": 2,
     "mediaType": "application/vnd.oci.image.manifest.v1+json",
@@ -362,6 +346,24 @@ PY
         --allowed-signers "$work/allowed_signers" \
         --principal "selftest@example.invalid" >/dev/null
 
+    # Metadata comes from the archive even in a different checkout.
+    python3 - "$work/out" <<'PY'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+v = json.loads(next(root.glob("*.verify.json")).read_text())
+assert v["revision"] == "a"*40 and v["version"] == "0.0.0"
+assert v["toolchain"]["rust_version"] == "1.99"
+p = json.loads(next(root.glob("*.provenance.json")).read_text())
+assert "startedOn" not in p["predicate"]["runDetails"].get("metadata", {})
+v["revision"] = "b"*40
+(root / "wrong.json").write_text(json.dumps(v))
+PY
+    if "$SCRIPT_DIR/container-verify-release" --allow-unsigned \
+        --oci-archive "$work/out/snomed-0.0.0-linux-arm64.oci.tar" \
+        --verify "$work/out/wrong.json" >/dev/null 2>&1; then
+        echo "self-test FAIL: mismatched revision passed" >&2; exit 1
+    fi
+
     # 2. Wrong signer key fails.
     if "$SCRIPT_DIR/container-verify-release" \
         --oci-archive "$work/out/snomed-0.0.0-linux-arm64.oci.tar" \
@@ -409,19 +411,16 @@ if [ -z "$OUTPUT_DIR" ]; then
     OUTPUT_DIR="$(dirname "$OCI_ARCHIVE")"
 fi
 mkdir -p "$OUTPUT_DIR"
+if [ "$UNSIGNED" -eq 1 ] || [ "$PREPARE" -eq 1 ]; then
+    if [ -n "$SIGNING_KEY" ] || [ "$UNSIGNED" = "$PREPARE" ]; then
+        echo "error: choose exactly one signing mode" >&2; exit 2
+    fi
+fi
 
-if [ "$UNSIGNED" -eq 0 ]; then
+if [ "$UNSIGNED" -eq 0 ] && [ "$PREPARE" -eq 0 ]; then
     [ -n "$SIGNING_KEY" ] || { echo "error: pass --signing-key FILE or --unsigned" >&2; exit 2; }
     [ -f "$SIGNING_KEY" ] || { echo "error: signing key not found: $SIGNING_KEY" >&2; exit 1; }
     command -v ssh-keygen >/dev/null 2>&1 || { echo "error: ssh-keygen is required for signing" >&2; exit 1; }
-fi
-
-if command -v git >/dev/null 2>&1 && git -C "$ROOT" rev-parse --verify HEAD >/dev/null 2>&1; then
-    REVISION="$(git -C "$ROOT" rev-parse HEAD)"
-    CREATED="$(git -C "$ROOT" show -s --format=%cI HEAD)"
-else
-    REVISION="unknown"
-    CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 fi
 
 stem="$(basename "$OCI_ARCHIVE" .oci.tar)"
@@ -430,15 +429,11 @@ generate_bundle \
     "$OUTPUT_DIR" \
     "$SBOM_SPDX" \
     "$SBOM_CDX" \
-    "$ROOT/Containerfile" \
-    "$ROOT/Cargo.toml" \
-    "$REVISION" \
-    "$CREATED" \
     "$NAMESPACE" \
     "$IDENTITY" \
     "$UNSIGNED"
 
-if [ "$UNSIGNED" -eq 0 ]; then
+if [ "$UNSIGNED" -eq 0 ] && [ "$PREPARE" -eq 0 ]; then
     verify_path="${OUTPUT_DIR%/}/${stem}.verify.json"
     provenance_path="${OUTPUT_DIR%/}/${stem}.provenance.json"
     rm -f "${verify_path}.sig" "${provenance_path}.sig"

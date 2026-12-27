@@ -29,6 +29,25 @@ CycloneDX SBOMs, SLSA v1.0 provenance, OpenSSH Ed25519 signing, replaceable
 OCI registry publishing (such as self-hosted zot), and 4-step independence
 testing.
 
+## Audit repairs (2026-12-27)
+
+Keep the maintainer's OCI signing key local. Stage attested assets as a
+draft for local verification and signing before publication. Check Fedora
+directly with the existing HTTPS client and propose a reviewed digest
+update. Reconcile LLVM file counts and use Cargo metadata for dependency
+checks. Index classifier links by role and retain insertion order within
+each role. Keep in-process CLI answers as strings and stream binary exports.
+Bound refset membership trials at 25 million to allow the maximum concept
+count with default refsets while rejecting the ten-billion-trial combination.
+This limits work, without guaranteeing a particular memory footprint.
+
+## Container scan follow-up (2026-12-27)
+
+Require the CISA Known Exploited Vulnerabilities catalog in the shared
+scanner. Use HTTPS for fresh release and rescan inputs, and validate a
+local copy for disconnected builds. Keep the catalog replaceable with
+a trusted mirror. The existing curl and Python tools suffice.
+
 ## Audit follow-up (2026-12-25)
 
 Keep direct and role-grouped attributes in separate redundancy pools so a

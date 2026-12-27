@@ -44,7 +44,10 @@ The checker rejects malformed or empty reports, including one with no branch
 records, considers only Rust files in
 workspace crate `src/` trees, excludes test sources, and unions only regions
 and branches whose complete file/start/end coordinates are identical. It
-reports the raw deduplicated denominators so a toolchain instrumentation change
+checks source membership against Cargo's workspace, requires modules
+defining production functions, and reconciles raw LLVM function records
+with file instantiation counts before accepting the result. It reports
+the raw deduplicated denominators so a toolchain instrumentation change
 is visible. Its deterministic smoke suite
 (`bin/check-production-coverage --self-test`) MUST pass in CI before the
 measured report is accepted.

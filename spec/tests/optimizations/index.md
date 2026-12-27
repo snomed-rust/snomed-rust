@@ -56,3 +56,7 @@ Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heav
 | MSRV N-2 / N-1 (`bin/make-ci-minimum-supported-rust-version`) | Deferred | Deferred | Deferred | Yes | `msrv` job (`1.98`) |
 | Nightly libFuzzer build and smoke (`fuzz/`) | Deferred | Deferred | Deferred | Fmt, clippy, build | `fuzz` job (with 20s runs) |
 | Line / exact production coverage (`cargo-llvm-cov`) | Deferred | Deferred | Deferred | 95% line floor | `coverage` job (100% exact) |
+
+Full mode checks prerequisites before starting, including for `--list`.
+Missing nightly, cargo-fuzz, cargo-llvm-cov, pnpm or installed site
+dependencies for a selected gate must be reported and return nonzero.

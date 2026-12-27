@@ -53,7 +53,7 @@ fake-release/Snapshot/
   Refset/Content/der2_Refset_SimpleSnapshot_INT_20250801.txt
 ```
 
-- **Concepts:** the root `138875005`, 13 well-known metadata concepts (IS-A,
+- **Concepts:** the root `138875005`, 14 well-known metadata concepts (IS-A,
   role group, core module, and so on), then the generated ones:
   - `top_level` hierarchies, each with its own semantic tag;
   - `concepts` concepts below them, in a random hierarchy;
@@ -61,7 +61,7 @@ fake-release/Snapshot/
   - `refsets` simple refsets.
 - **Descriptions:** an FSN such as `Acute cebobe (disorder)` and a synonym
   `Acute cebobe` per concept. The words are made up, and every FSN is unique.
-- **OWL axioms:** one per concept. Some concepts carry a role group of one or
+- **OWL axioms:** one per non-root concept. Some concepts carry a role group of one or
   two attributes, and some of those are fully defined (`EquivalentClasses`).
 - **Inferred relationships:** the necessary normal form of those axioms,
   computed by `snomed-classify`. The stated and inferred views therefore
@@ -81,7 +81,13 @@ fake-release/Snapshot/
 | `attribute_percent` | `--attribute-percent` | 50 | concepts with a role group |
 | `defined_percent` | `--defined-percent` | 10 | of those, fully defined |
 | `first_item` | `--first-item` | 10000000000 | first item identifier of generated SCTIDs |
-| `effective_time` | `--effective-time` | 20250801 | every row's `effectiveTime` and the file names' date |
+| `effective_time` | `--effective-time` | 20250801 | first release date |
+| `releases` | `--releases` | 1 | yearly versions, up to 100 |
+
+With zero attribute types, both percentages have no effect. The generator
+keeps the release and classification in memory. The product of hierarchy
+concepts (including top-level concepts) and refsets is capped at 25 million
+trials. Large releases can still exceed the container's 512 MiB default.
 
 An out-of-range value is a typed `FakeError`, never a panic.
 

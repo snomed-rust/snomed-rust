@@ -19,7 +19,7 @@ downstream project's test suite, or published, without any licence question.
 
 | File (Snapshot, `INT`, version date = `effective_time`) | Rows |
 |---|---|
-| `Terminology/sct2_Concept_Snapshot_INT_<date>.txt` | the root `138875005`, 13 metadata concepts, then the generated concepts |
+| `Terminology/sct2_Concept_Snapshot_INT_<date>.txt` | the root `138875005`, 14 metadata concepts, then the generated concepts |
 | `Terminology/sct2_Description_Snapshot-en_INT_<date>.txt` | one FSN and one synonym per concept |
 | `Terminology/sct2_Relationship_Snapshot_INT_<date>.txt` | inferred relationships: the necessary normal form of the OWL axioms |
 | `Terminology/sct2_sRefset_OWLExpressionSnapshot_INT_<date>.txt` | one OWL axiom per concept but the root, in refset `733073007` |
@@ -34,6 +34,7 @@ concepts, each under a uniformly chosen earlier hierarchy concept, of which
 `defined_percent` percent of those are fully defined (`EquivalentClasses`);
 `attribute_types` fictional attribute types; and `refsets` fictional simple
 refsets, each of which every hierarchy concept joins with probability 1/4.
+With no attribute types both percentages have no effect.
 Every row of the first release version is active, in the core module
 `900000000000207008`, at `effective_time`. Rule 9 covers later versions.
 
@@ -47,7 +48,7 @@ Every row of the first release version is active, in the core module
    every release for a given seed, so it is a changelogged behavior change.
 2. **Fictional.** Every term MUST be built from the generator's own word
    lists; none is copied from a release. The only real identifiers are the
-   root and the 13 well-known metadata concepts the rows refer to (labelled
+   root and the 14 well-known metadata concepts the rows refer to (labelled
    with short descriptive names). Every generated SCTID uses an item
    identifier from `first_item` upward (default `10000000000`), per
    component type. A high range makes a clash with a real SCTID unlikely but
@@ -73,7 +74,9 @@ Every row of the first release version is active, in the core module
    15 digits; spec/04), an `effective_time` that is not a date, `releases` 0 or above 100, a later
    version date past
    the year 9999, or a concept id range that reaches the root or one of the
-   13 metadata concepts.
+   14 metadata concepts, including both case significance IDs. Before
+   allocating rows, reject more than 25,000,000 membership trials
+   ((top-level + lower concepts) times refsets) with a typed error.
 7. **No overwriting.** `write_snapshot` MUST NOT replace an existing file:
    it fails with `FakeError::Io` naming the path. Files written before the
    failure stay in place. Nor may it write into a view that already holds an

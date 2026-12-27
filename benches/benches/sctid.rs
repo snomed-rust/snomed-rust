@@ -31,13 +31,24 @@ fn sample_ids() -> Vec<String> {
 
 fn bench_sctid(c: &mut Criterion) {
     let ids = sample_ids();
+    for id in &ids {
+        assert!(verhoeff::validate(id));
+        assert_eq!(SctId::parse(id).expect("valid sample").to_string(), *id);
+    }
+    for (item, kind, namespace) in [
+        (123_456, ComponentType::Concept, None),
+        (42, ComponentType::Concept, Some(1_000_124)),
+    ] {
+        let id = SctId::compose(item, kind, namespace).expect("valid timed composition");
+        assert_eq!(SctId::parse(&id.to_string()).expect("round trip"), id);
+    }
 
     let mut group = c.benchmark_group("sctid");
     group.throughput(Throughput::Elements(ids.len() as u64));
     group.bench_function("parse", |b| {
         b.iter(|| {
             for id in &ids {
-                black_box(SctId::parse(black_box(id))).ok();
+                let _ = black_box(SctId::parse(black_box(id)));
             }
         })
     });

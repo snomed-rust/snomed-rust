@@ -27,8 +27,18 @@ fuzz_target!(|data: &str| {
 
     let report = classify(&axioms);
     let classification = &report.classification;
+    // Changing role insertion order may change the worklist, but the
+    // resulting set of subsumers for each concept must stay the same.
+    let reversed = classify(&axioms.iter().rev().cloned().collect::<Vec<_>>());
     for concept in classification.concepts().collect::<Vec<_>>() {
         let subsumers: HashSet<_> = classification.subsumers(concept).collect();
+        assert_eq!(
+            subsumers,
+            reversed
+                .classification
+                .subsumers(concept)
+                .collect::<HashSet<_>>()
+        );
         assert!(
             !subsumers.contains(&concept),
             "subsumers must be strict (never the concept itself)"

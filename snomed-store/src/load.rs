@@ -155,14 +155,27 @@ pub fn list_release_files(
 /// As with [`list_release_files`], unparseable names are omitted. Aliases
 /// are deduplicated separately per view so one view cannot hide another.
 pub fn list_all_release_files(dir: &Path) -> Result<Vec<(PathBuf, ReleaseFileName)>, LoadError> {
+    list_all_release_files_with_skips(dir, &mut |_, _| {})
+}
+
+/// Lists all views and reports each malformed file name with its reason
+/// in path order (spec/02 rules 1–3). Selection matches [`list_all_release_files`].
+pub fn list_all_release_files_with_skips(
+    dir: &Path,
+    skipped: &mut dyn FnMut(&Path, &str),
+) -> Result<Vec<(PathBuf, ReleaseFileName)>, LoadError> {
     let mut paths = Vec::new();
     collect_txt_files(dir, &mut paths)?;
     paths.sort();
     let mut out = Vec::new();
     let mut selected = HashSet::new();
     for (path, canonical) in paths {
-        let Ok(parsed) = parse_release_path(&path) else {
-            continue;
+        let parsed = match parse_release_path(&path) {
+            Ok(parsed) => parsed,
+            Err(reason) => {
+                skipped(&path, &reason);
+                continue;
+            }
         };
         if selected.insert((parsed.release_type, alias_key(canonical, &parsed))) {
             out.push((path, parsed));

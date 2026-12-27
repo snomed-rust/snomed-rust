@@ -27,5 +27,7 @@ What each one computes is in the spec of the crate it calls.
 6. If the reader of standard output goes away, as in `snomed ecl … | head`,
    the command ends quietly with its usual status. Any other failure to write
    the answer is an error.
+   Single-file export streams to standard output. Earlier rows can already
+   have been written when a later row fails. The embedding API returns text.
 7. The exit status is 0 on success and 1 on any error, findings from
    `validate` included.

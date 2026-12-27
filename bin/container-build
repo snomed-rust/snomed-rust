@@ -6,7 +6,7 @@
 #   bin/container-build [OPTIONS]
 #
 # Options:
-#   --cache-inputs            Cache toolchain image, vendored Cargo crates, and Trivy DB
+#   --cache-inputs            Cache toolchain, Cargo crates, KEV catalog and Trivy DB
 #   --offline                 Rebuild with --no-cache --network=none from cached inputs
 #   --independent-registries  Use packaging/container/registries-independent.conf
 #   --allow-rootful-ci        Permit rootful Podman (disabled by default)
@@ -172,6 +172,7 @@ EOF
         exit 1
     fi
 
+    "$ROOT/bin/container-scan" --cache-kev
     if command -v trivy >/dev/null 2>&1; then
         trivy_db_repo="${TRIVY_DB_REPOSITORY:-ghcr.io/aquasecurity/trivy-db:2}"
         trivy_cache="$CACHE_DIR/trivy"
@@ -190,7 +191,14 @@ EOF
     exit 0
 fi
 
+# Carry the build recipe with the archive across checkouts.
+base="$(awk '$1=="FROM" && $4=="toolchain" {print $2}' "$ROOT/Containerfile")"
+rust="$(sed -n 's/^ARG RUST_VERSION=//p' "$ROOT/Containerfile")"
+auditable="$(sed -n 's/^ARG CARGO_AUDITABLE_VERSION=//p' "$ROOT/Containerfile")"
 set -- \
+    --label "org.snomed-rust.builder.base=$base" \
+    --label "org.snomed-rust.builder.rust=$rust" \
+    --label "org.snomed-rust.builder.cargo-auditable=$auditable" \
     --format oci \
     --platform "linux/${ARCH}" \
     -f "$ROOT/Containerfile" \

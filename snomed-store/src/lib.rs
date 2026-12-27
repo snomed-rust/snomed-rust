@@ -31,5 +31,8 @@ mod load;
 mod store;
 
 pub use history::{HistoryStore, HistoryStoreBuilder};
-pub use load::{list_all_release_files, list_release_files, LoadError, LoadReport};
+pub use load::{
+    list_all_release_files, list_all_release_files_with_skips, list_release_files, LoadError,
+    LoadReport,
+};
 pub use store::{SnapshotStore, SnapshotStoreBuilder, ValidationReport};

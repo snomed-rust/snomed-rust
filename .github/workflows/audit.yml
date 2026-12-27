@@ -57,18 +57,29 @@ jobs:
           bin/install-trivy
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Rescan latest released OCI archive (or build current main)
+      - name: Rescan every image listed by the latest release
+        run: bin/container-rescan
+
+  fedora-digest:
+    if: github.server_url == 'https://github.com' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Resolve both architectures and propose a pinned update
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          mkdir -p target/rescan
-          tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)"
-          if gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern '*.oci.tar' --dir target/rescan; then
-            for archive in target/rescan/*.oci.tar; do
-              bin/container-scan --oci-archive "$archive" --output-dir target/rescan
-            done
-          else
-            echo "note: release $tag has no .oci.tar asset; building from current checkout for rescan" >&2
-            bin/container-build --independent-registries --arch amd64 --output-dir target/rescan
-            archive="$(ls target/rescan/*.oci.tar)"
-            bin/container-scan --oci-archive "$archive" --output-dir target/rescan
-          fi
+          bin/container-base-digest --update
+          if git diff --quiet -- Containerfile; then exit 0; fi
+          branch="automation/fedora-$(git hash-object Containerfile)"
+          existing="$(gh pr list --head "$branch" --state all --json number --jq length)"
+          if [ "$existing" -gt 0 ]; then exit 0; fi
+          git switch -c "$branch"
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Update pinned Fedora base digest" -- Containerfile
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "Update pinned Fedora base digest" \
+            --body "The Fedora registry index includes linux/amd64 and linux/arm64. Run container CI and review the digest before merging."

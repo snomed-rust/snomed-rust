@@ -28,7 +28,11 @@ macOS and Windows.
 6. The workflow MUST refuse a tag whose commit has no successful CI run.
 7. Each archive MUST have a signed build provenance attestation. To check one:
    `gh attestation verify <file> --repo snomed-rust/snomed-rust`. Releases
-   up to 0.64.1 have none.
+   up to 0.64.1 have none. For new releases with OCI images, stage the
+   attested files in an unpublished draft. The maintainer MUST verify and
+   sign the exact staged OCI verification manifests and provenance locally
+   before publication with `bin/container-finalize`. Keep the signing key
+   off hosted runners (spec/containerization-with-podman).
 8. The winget manifests MUST be written by `packaging/winget/write-manifests`
    from the release's `SHA256SUMS`, and it MUST fail when a Windows archive has
    no checksum there. Before they are submitted, `.github/workflows/winget.yml`

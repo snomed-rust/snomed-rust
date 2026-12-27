@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Finish a staged release locally. No signing key is sent to CI."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "snomed-rust/snomed-rust"
+PRINCIPAL = "joel@joelparkerhenderson.com"
+NAMESPACE = "snomed-oci-release@snomed-rust"
+
+
+def run(*args):
+    subprocess.run(args, check=True)
+
+
+def inventory(tag):
+    result = json.loads(subprocess.check_output([
+        "gh", "release", "view", tag, "--repo", REPO, "--json", "isDraft,assets,tagName"
+    ]))
+    if not result["isDraft"] or result["tagName"] != tag:
+        raise SystemExit("expected an unpublished draft of the requested tag")
+    return {a["name"]: a["digest"] for a in result["assets"]}
+
+
+def checksum(path):
+    with path.open("rb") as stream:
+        h = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            h.update(chunk)
+        return h.hexdigest()
+
+
+def finish(args, directory):
+    tag = args.tag
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
+        raise SystemExit("expected a vMAJOR.MINOR.PATCH release tag")
+    revision = subprocess.check_output(
+        ["git", "-C", ROOT, "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"], text=True
+    ).strip()
+    stems = [f"snomed-{tag[1:]}-linux-{arch}" for arch in ("amd64", "arm64")]
+    names = {f"snomed-{tag[1:]}-{cpu}-{platform}" for cpu in ("aarch64", "x86_64")
+             for platform in ("apple-darwin.tar.gz", "unknown-linux-musl.tar.gz", "pc-windows-msvc.zip")}
+    names.update(f"{stem}.{suffix}" for stem in stems for suffix in (
+        "oci.tar", "digest", "sbom.spdx.json", "sbom.cdx.json", "verify.json", "provenance.json"))
+    remote = inventory(tag)
+    if set(remote) != names:
+        raise SystemExit("unexpected or incomplete draft asset set")
+    run("gh", "release", "download", tag, "--repo", REPO, "--dir", directory)
+    for name in sorted(names):
+        path = directory / name
+        if remote[name] != "sha256:" + checksum(path):
+            raise SystemExit(f"asset changed: {name}")
+        run("gh", "attestation", "verify", path, "--repo", REPO,
+            "--signer-workflow", REPO + "/.github/workflows/release.yml",
+            "--source-digest", revision)
+    signatures = []
+    for stem in stems:
+        manifest = directory / (stem + ".verify.json")
+        doc = json.loads(manifest.read_text())
+        if doc["revision"] != revision or doc["version"] != tag[1:] or doc["platform"] != "linux/" + stem.split("-")[-1]:
+            raise SystemExit("OCI release does not match the requested tag and platform")
+        if (doc["provenance"]["file"] != stem + ".provenance.json"
+                or {v["file"] for v in doc["sboms"].values()} != {stem + ".sbom.spdx.json", stem + ".sbom.cdx.json"}):
+            raise SystemExit("unexpected provenance or SBOM binding")
+        verify = [ROOT / "bin/container-verify-release", "--oci-archive", directory / (stem + ".oci.tar"),
+                  "--verify", manifest]
+        run(*verify, "--allow-unsigned")
+        for path in (manifest, directory / (stem + ".provenance.json")):
+            run("ssh-keygen", "-Y", "sign", "-f", args.signing_key, "-n", NAMESPACE, path)
+            signatures.append(Path(str(path) + ".sig"))
+        run(*verify, "--allowed-signers", args.allowed_signers, "--principal", PRINCIPAL)
+
+    sums = directory / "SHA256SUMS"
+    sums.write_text("".join(f"{checksum(p)}  {p.name}\n" for p in sorted(directory.iterdir())))
+    if inventory(tag) != remote:
+        raise SystemExit("draft changed during signing")
+    additions = [*signatures, sums]
+    run("gh", "release", "upload", tag, "--repo", REPO, *additions)
+    remote.update({p.name: "sha256:" + checksum(p) for p in additions})
+    if inventory(tag) != remote:
+        raise SystemExit("signed draft asset verification failed")
+    run("gh", "release", "edit", tag, "--repo", REPO, "--draft=false")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag")
+    parser.add_argument("--signing-key", required=True)
+    parser.add_argument("--allowed-signers", required=True)
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        finish(options, Path(tmp))

@@ -107,11 +107,13 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
 A second public entry point, `list_release_files(dir, release_type)`,
 implements rules 1-2's *file selection* half only (recurse, parse names,
 filter by release type) and returns the matched `(path, ReleaseFileName)`
-pairs without loading them — `snomed export` uses it. One deliberate
+pairs without loading them. One deliberate
 divergence from rule 3: it silently omits files it filters out and
 reports nothing (there is no `LoadReport` in its return shape), unlike
 `load_release_dir`, which records skipped files. Callers needing the
-skip report must use `load_release_dir`.
+skip report can use `load_release_dir` or `list_all_release_files_with_skips`.
+The latter reports malformed names to a callback while selecting every
+view, so export can protect other views and report skips in one walk.
 
 `list_all_release_files(dir)` selects all three views in one walk, applying
 alias selection independently within each view. Generation checks the

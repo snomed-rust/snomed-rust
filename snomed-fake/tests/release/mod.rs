@@ -434,12 +434,48 @@ fn every_concept_has_one_fsn_and_one_preferred_synonym() {
 }
 
 #[test]
+fn case_significance_metadata_is_reserved_across_versions() {
+    let mut settings = options(9, 300);
+    settings.releases = 3;
+    let release = generate(&settings).unwrap();
+    let concepts: HashSet<_> = release.concepts.iter().map(|c| c.id).collect();
+    assert!(release
+        .descriptions
+        .iter()
+        .any(|d| d.case_significance_id == constants::CASE_SENSITIVE));
+    for row in release
+        .descriptions
+        .iter()
+        .chain(&release.superseded.descriptions)
+    {
+        assert!(concepts.contains(&row.case_significance_id));
+    }
+    settings.first_item = constants::CASE_SENSITIVE.item_identifier();
+    assert!(
+        matches!(generate(&settings), Err(FakeError::ReservedId(id)) if id == constants::CASE_SENSITIVE)
+    );
+}
+
+#[test]
+fn oversized_membership_product_is_rejected_before_generation() {
+    let mut settings = options(9, 25_000);
+    settings.refsets = 1_000;
+    assert!(matches!(
+        generate(&settings),
+        Err(FakeError::TooLarge {
+            option: "membership trials",
+            ..
+        })
+    ));
+}
+
+#[test]
 fn generated_ids_start_at_first_item() {
     // spec/15 rule 2.
     let mut options = options(51, 10);
     options.first_item = 5_000;
     let release = generate(&options).unwrap();
-    // The root and the 13 metadata concepts keep their real ids; the 24
+    // The root and the 14 metadata concepts keep their real ids; the 24
     // generated ones (8 top-level, 10 below, 4 attribute types, 2 refsets)
     // start at first_item.
     let generated = release
@@ -447,7 +483,7 @@ fn generated_ids_start_at_first_item() {
         .iter()
         .filter(|c| c.id.item_identifier() >= 5_000 && c.id.item_identifier() < 5_024)
         .count();
-    assert_eq!((release.concepts.len(), generated), (38, 24));
+    assert_eq!((release.concepts.len(), generated), (39, 24));
     assert!(release
         .descriptions
         .iter()

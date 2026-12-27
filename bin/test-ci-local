@@ -46,6 +46,9 @@ assert_not_contains() {
 	fi
 }
 
+# The environment output below must set each flag.
+rust='' crates='' docs='' benches='' fuzz='' site='' scripts='' ci=''
+
 # 1. snomed-cli fan-out (itself, and the facade's `cli` feature)
 eval "$(printf 'snomed-cli/src/main.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "leaf-cli rust" "$rust" "true"
@@ -122,6 +125,15 @@ else
 fi
 assert_eq "unknown base fails" "$BAD_BASE_STATUS" "failed"
 assert_contains "unknown base is reported" "$BAD_BASE" "what changed is unknown"
+
+# Full mode lists every missing prerequisite and cannot report a pass.
+if INCOMPLETE="$(PATH=/usr/bin:/bin "$ROOT/bin/ci-local" --full --list 2>&1)"; then
+    echo "full plan unexpectedly passed with required tools hidden" >&2
+    exit 1
+fi
+for tool in cargo-fuzz cargo-llvm-cov pnpm; do
+    assert_contains "missing full prerequisite" "$INCOMPLETE" "$tool"
+done
 
 # 8. bin/ci-local --list modes
 LIST_DEFAULT="$("$ROOT/bin/ci-local" --list)"

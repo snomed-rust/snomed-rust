@@ -145,8 +145,11 @@ IS-A cycle detection) takes **6.57 ms** [6.38 .. 6.81].
 
 ### ECL
 
-Parsing is unmeasurably cheap next to evaluation, which is the useful finding:
-there is no reason to cache a parsed constraint.
+Parsing takes about five times as long as evaluation for self and direct
+reverse-refset lookup in this run. For descendant traversal, milliseconds
+of evaluation dominate hundreds of nanoseconds of parsing. These timings
+exclude cache lookup and retention costs. Measure repeated queries with
+those costs included before choosing a caching strategy.
 
 | Expression | Parse | Evaluate |
 |---|---|---|

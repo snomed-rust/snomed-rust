@@ -342,6 +342,9 @@ jobs:
   # (spec/containerization-with-podman).
   container:
     name: Container (${{ matrix.arch }})
+    outputs:
+      signer_amd64: ${{ steps.test.outputs.signer_amd64 }}
+      signer_arm64: ${{ steps.test.outputs.signer_arm64 }}
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -369,6 +372,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run 4-step Podman independence test
+        id: test
         run: bin/container-test-independence --block-hosts --output-dir target/container
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -404,18 +408,19 @@ jobs:
           path: target/transfer
 
       - name: Block external registries and verify, load, and smoke-test offline
+        env:
+          TRUSTED_SIGNER: ${{ needs.container.outputs[format('signer_{0}', matrix.arch)] }}
         run: |
           set -eu
           export CONTAINERS_REGISTRIES_CONF="$PWD/packaging/container/registries-offline.conf"
-          for host in docker.io index.docker.io registry-1.docker.io auth.docker.io gcr.io mirror.gcr.io us-docker.pkg.dev; do
-            printf '127.0.0.1 %s\n' "$host" | sudo tee -a /etc/hosts >/dev/null
-          done
+          : "${TRUSTED_SIGNER:?missing independent test signer}"
+          printf '%s\n' "$TRUSTED_SIGNER" > "$RUNNER_TEMP/allowed_signers"
           archive="$(ls target/transfer/*.oci.tar)"
           verify="$(ls target/transfer/*.verify.json)"
           bin/container-verify-release \
             --oci-archive "$archive" \
             --verify "$verify" \
-            --allowed-signers target/transfer/allowed_signers \
+            --allowed-signers "$RUNNER_TEMP/allowed_signers" \
             --principal "independence-test@snomed-rust.invalid"
           loaded="$(podman load -i "$archive" | sed -n 's/^Loaded image[^:]*: //p' | tr ',' '\n' | awk '{print $1}' | head -n 1)"
           [ -n "$loaded" ] || { echo "error: podman load did not report an image reference" >&2; exit 1; }

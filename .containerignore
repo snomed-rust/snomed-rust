@@ -24,6 +24,9 @@ packaging/*
 !packaging/container
 !packaging/container/cache
 !packaging/container/cache/**
+# Scan inputs are consumed on the host, outside the image build.
+packaging/container/cache/kev.json*
+packaging/container/cache/trivy/
 
 # Do not ship a local lockfile; offline builds supply packaging/container/cache/Cargo.lock.
 Cargo.lock
