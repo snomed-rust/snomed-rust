@@ -230,6 +230,25 @@ fn ecl_evaluates_against_a_loaded_release() {
 }
 
 #[test]
+fn ecl_exits_successfully_with_a_closed_stdout_pipe() {
+    // Close before spawning so even the first write hits a broken pipe.
+    let tmp = TempDir::new("ecl-closed-pipe");
+    write_synthetic_release(tmp.path());
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let output = Command::new(env!("CARGO_BIN_EXE_snomed"))
+        .arg("ecl")
+        .arg(tmp.path())
+        .arg("<< 404684003")
+        .stdout(writer)
+        .output()
+        .unwrap();
+    let err = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(0), "{err}");
+    assert!(err.contains("loaded") && !err.contains("error:"), "{err}");
+}
+
+#[test]
 fn ecl_rejects_malformed_expression() {
     let tmp = TempDir::new("ecl-bad");
     write_synthetic_release(tmp.path());

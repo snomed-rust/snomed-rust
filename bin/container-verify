@@ -7,7 +7,7 @@
 #   - durable named volume persistence across separate container invocations
 #   - every CLI subcommand (fake, load, validate, lookup, two-run byte-identical
 #     ecl, classify, nnf, export)
-#   - graceful broken-pipe termination (spec/16 rule 6)
+#   - successful ECL exit and agreement between match count and emitted rows
 #   - Trivy misconfig/vuln scan + static-binary coverage + SBOMs (unless --skip-scan)
 #
 # Usage:
@@ -178,6 +178,13 @@ ecl1="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
     ecl /work/release '<< 138875005')"
 ecl2="$("$SCRIPT_DIR/container-run" --image "$IMAGE" --ro-volume "$VOL_NAME" \
     ecl /work/release '<< 138875005')"
+# Closing the Podman client's pipe tests its attach transport. The CLI
+# integration suite gives the binary itself a pipe without a reader.
+printf '%s\n' "$ecl1" | awk '
+    NR == 1 { valid = /^[1-9][0-9]* match\(es\)$/; count = $1; next }
+    !/^[0-9]+  / { valid = 0 }
+    END { exit !(valid && count == NR - 1) }
+' || { echo "error: truncated or malformed ECL results" >&2; exit 1; }
 if [ "$ecl1" != "$ecl2" ]; then
     echo "error: ECL output was not byte-identical across container runs" >&2
     exit 1
@@ -203,25 +210,6 @@ podman run --rm \
     -v "${VOL_NAME}:/data:ro" \
     -v "${OUT_VOL}:/work:rw" \
     "$IMAGE" export /data/release /work/ndjson >/dev/null
-
-echo "==> Checking graceful broken-pipe termination (spec/16 rule 6)" >&2
-# Check the producer status. Rust writer tests separately inject BrokenPipe
-# independently of Podman buffering.
-python3 - "$SCRIPT_DIR/container-run" "$IMAGE" "$VOL_NAME" <<'PY'
-import re, subprocess, sys, tempfile
-runner, image, volume = sys.argv[1:]
-with tempfile.TemporaryFile() as errors, subprocess.Popen(
-    [runner, "--image", image, "--ro-volume", volume, "ecl", "/work/release", "<< 138875005"],
-    stdout=subprocess.PIPE, stderr=errors, bufsize=0
-) as producer:
-    first = producer.stdout.readline()
-    producer.stdout.close()
-    status = producer.wait()
-    errors.seek(0)
-    diagnostics = errors.read()
-    if status or not re.fullmatch(rb"[0-9]+ match\(es\)\r?\n", first) or b"error:" in diagnostics.lower():
-        raise SystemExit(f"error: ECL pipe producer exited {status}, first line {first!r}, stderr {diagnostics!r}")
-PY
 
 if [ "$SKIP_SCAN" -eq 0 ]; then
     if [ "$OFFLINE_SCAN" -eq 1 ]; then

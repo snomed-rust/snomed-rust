@@ -98,6 +98,9 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 - [x] Prepare all ten crates for the store API addition, changed generator
       output, CLI fixes and signed OCI bundles.
+- [x] Exercise closed stdout on the binary directly. Podman can return
+      attach status 126 on Linux. Require successful, complete ECL results
+      in both container runs.
 
 ### Dependencies (2026-12-27)
 
