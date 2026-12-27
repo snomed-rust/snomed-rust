@@ -244,7 +244,7 @@ fn ecl_exits_successfully_with_a_closed_stdout_pipe() {
         .output()
         .unwrap();
     let err = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.status.code(), Some(0), "{err}");
+    assert!(output.status.success(), "{err}");
     assert!(err.contains("loaded") && !err.contains("error:"), "{err}");
 }
 

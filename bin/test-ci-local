@@ -2,6 +2,9 @@
 # Tests for bin/ci-changes, bin/ci-local, bin/install-hooks, and .githooks/pre-push.
 set -eu
 
+# Exercise both modes even when the parent runner keeps its caches.
+unset CI_KEEP_CACHE
+
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 

@@ -100,7 +100,7 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       output, CLI fixes and signed OCI bundles.
 - [x] Exercise closed stdout on the binary directly. Podman can return
       attach status 126 on Linux. Require successful, complete ECL results
-      in both container runs.
+      in both container runs. Isolate helper tests from CI_KEEP_CACHE.
 
 ### Dependencies (2026-12-27)
 
