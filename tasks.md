@@ -92,6 +92,9 @@ from 2026-11-25 through release 0.59.0 are in
 [`docs/tasks-archive-60.md`](docs/tasks-archive-60.md). Some later completed
 sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
+Release 0.67.1 and the initial container tooling are recorded in
+[`docs/tasks-archive-67.md`](docs/tasks-archive-67.md).
+
 ## Next up
 
 ### Release 0.68.0 (2026-12-27)
@@ -101,6 +104,24 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 - [x] Exercise closed stdout on the binary directly. Podman can return
       attach status 126 on Linux. Require successful, complete ECL results
       in both container runs. Isolate helper tests from CI_KEEP_CACHE.
+- [x] All 13 CI jobs passed on `03d05bd` (run `52038362874`). Verified
+      signed tag `v0.68.0` on all three mirrors. Published all ten crates
+      and verified registry checksums and source commits.
+- [x] Verified 18 GitHub attestations from run `52040273826`, signed the
+      OCI manifests and provenance on the maintainer machine, and published
+      [23 assets](https://github.com/snomed-rust/snomed-rust/releases/tag/v0.68.0).
+      Verified the 22 listed checksums and four signatures after download.
+- [x] Verified four Homebrew bottles, tap commit `11dd157`, and a clean
+      Linux ARM64 bottle install. Verified Pages `2810fa6` (run
+      `52040802033`), live release links, JSON-LD and both llms files.
+- [x] Validated and installed on Windows x64 and ARM64 in run `52040701904`.
+      Compared both sets of manifests with signed commit `9b4e03756` on
+      `joelparkerhenderson/winget-pkgs`. The upstream comparison shows
+      exactly the three expected files.
+- [ ] Submit [winget 0.68.0](https://github.com/microsoft/winget-pkgs/compare/master...joelparkerhenderson:winget-pkgs:snomed-rust.snomed-0.68.0?expand=1)
+      when GitHub permits the account to open a PR. GraphQL denied
+      `CreatePullRequest` and REST returned HTTP 404 on 2026-12-27.
+      No PR exists for 0.68.0. Keep the fork branch for submission.
 
 ### Dependencies (2026-12-27)
 
@@ -136,83 +157,11 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
       correct generator counts and options, cap refset trials, stream stdout,
       validate benchmark inputs and correct the release inventory.
 
-### Release 0.67.1 (2026-12-26)
+### Container distribution
 
-- [x] Prepare maintenance and containerization release 0.67.1 (no Rust API
-      changes): update version metadata, docs, and website install and FAQ
-      entries for rootless Podman OCI containers.
-- [x] All 13 CI jobs passed on `859fa51` (run `51944488983`). Signed `v0.67.1`
-      and pushed to GitHub, GitLab, and Codefloe. Published all ten crates at
-      `0.67.1` on crates.io (with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`
-      after `snomed-core`); verified all ten sparse-index checksums and
-      `.cargo_vcs_info.json` commit `859fa51`. Verified all 19 GitHub Release
-      assets (`release.yml` run `51947483099`: 6 binary archives, 2 `.oci.tar`
-      OCI images, SBOMs, SLSA provenance, `.verify.json`, `.digest`, and
-      `SHA256SUMS`) and all 8 build provenance attestations. Uploaded four
-      Homebrew bottles, updated `snomed-rust/homebrew-tap` at `ba09789`, and
-      verified `brew install snomed-rust/tap/snomed` pours `0.67.1` in
-      `ghcr.io/homebrew/brew`. Deployed website at `65bf429` (Pages run
-      `51947559142`) and verified live HTML, JSON-LD, `llms.*`, and release
-      links. Validated winget manifests on `windows-2022` and `windows-11-arm`
-      (`winget.yml` run `51986645054`) and submitted
-      [winget-pkgs 518233](https://github.com/microsoft/winget-pkgs/pull/518233).
-
-### Containerization with Podman (2026-12-25)
-
-- [x] Registered [`spec/containerization-with-podman/`](spec/containerization-with-podman/index.md)
-      (`README.md -> index.md` symlink and `spec/README.md` table entry).
-- [x] Added root `Containerfile` (pinned Fedora 45 multi-arch OCI digest,
-      static musl build with `cargo-auditable 0.7.8`, `strip --strip-debug`
-      preserving `.dep-v0`, `readelf` linkage/metadata checks, minimal
-      `FROM scratch` runtime as `USER 65532:65532` with exec-form
-      `ENTRYPOINT ["/usr/bin/snomed"]`) and `.containerignore`.
-- [x] Added `packaging/container/` (`registries-independent.conf`,
-      `registries-offline.conf`, `vulnerability-exceptions.json`, `cache/`,
-      `README.md`) and `bin/` scripts (`install-trivy`, `container-build`,
-      `container-run`, `container-scan`, `container-release`,
-      `container-verify-release`, `container-publish`, `container-verify`,
-      `container-test-independence`).
-- [x] Wired `bin/ci-changes`, `bin/test-ci-local`, `Makefile`,
-      `.github/dependabot.yml` (`package-ecosystem: "docker"`), CI
-      (`container` and `container-transfer` matrix jobs), `release.yml`,
-      `audit.yml` (`container-rescan`), and `snomed/tests/workflows/mod.rs`.
-- [x] Documented supply-chain inventory, `mmdebstrap` alternative, privilege
-      limits, zot publishing/restore, and independence testing in
-      [`docs/containers.md`](docs/containers.md); updated packaging, root,
-      skill, `llms.*`, and `plan.md` docs.
-- [x] Verified end-to-end `bin/container-test-independence` (2026-12-26,
-      `linux/arm64` via rootless Podman + Trivy `0.77.0` with PID-scoped
-      `-indep-$$` tag): `FROM scratch` image `3,258,232` bytes
-      (`sha256:92b378960b77d2f2cc7d4fab3e348683d4ed22a68433c3477c949907ad144eae`,
-      archive SHA-256 `10b5f74384bd02597333bc73b9d6dd135923e3d9bc1b3f67cd485df81c2fd7e8`),
-      0 `Containerfile` misconfigurations, 12 Rust packages enumerated from
-      `.dep-v0` (including `snomed-cli` and `clap`), 0 active exceptions,
-      offline `--no-cache --network=none` rebuild + `--offline-scan` passed,
-      detached OpenSSH Ed25519 signature + provenance verification passed after
-      destroying the private key, and hardened `bin/container-run` smoke tests
-      passed. Skipped on macOS `podman-remote`: client-side registry block test
-      and `--block-hosts` `/etc/hosts` sinkhole (enabled on Linux CI).
-- [x] Hardening fixes (2026-12-26): excluded `packaging/container/cache`
-      (plus `benches` and `fuzz`) in root `Cargo.toml` and pruned `vendor` in
-      `bin/make-ci-minimum-supported-rust-version` (fixing `SC2337` too); gated
-      `Containerfile` Stage 2's vendored cache strictly on `CARGO_OFFLINE=1`;
-      kept `.github/workflows/audit.yml`'s `container-rescan` fallback on the
-      current checkout instead of detaching onto a pre-containerization tag;
-      enforced exact `0.77.0` version checks and cache hits in
-      `bin/install-trivy`; and cleared all `shellcheck` warnings across
-      `bin/container-*`. Committed signed `174fd84`, merged to `main` as
-      `f10fea2`, and pushed to GitHub, GitLab, and Codefloe (2026-12-26).
-- [x] Cleanup (2026-12-25): deleted all 26 merged local git branches (`-d`,
-      only `main` remains), pruned worktree metadata (`git worktree prune -v`),
-      removed obsolete `random_generate` fuzz corpus/artifacts, `fuzz/target/`,
-      `target/`, leftover `snomed-*` temp mutant dirs, and unused
-      `[profile.mutants]` sections from `fuzz/Cargo.toml` and `benches/Cargo.toml`.
-- [ ] Maintainer: generate a dedicated offline OpenSSH Ed25519
-      container-release signing key (`snomed-oci-release@snomed-rust`),
-      publish its `allowed_signers` entry, and attach detached
-      `.verify.json.sig` and `.provenance.json.sig` signatures alongside the
-      CI-built `.oci.tar` release archives (`bin/container-release`,
-      `MAINTAINERS.md`).
+- [ ] Maintainer follow-up. Provision a dedicated offline container signing
+      key and publish its trusted signer entry. Release 0.68.0 uses the
+      maintainer's existing Ed25519 signing key in the OCI namespace.
 - [ ] Optional: stand up a self-hosted OCI registry (such as zot) if
       pull-by-reference distribution is wanted alongside the portable
       `.oci.tar` GitHub Release archives (`bin/container-publish`,
