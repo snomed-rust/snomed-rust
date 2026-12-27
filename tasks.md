@@ -94,6 +94,11 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 ## Next up
 
+### Release 0.68.0 (2026-12-27)
+
+- [x] Prepare all ten crates for the store API addition, changed generator
+      output, CLI fixes and signed OCI bundles.
+
 ### Dependencies (2026-12-27)
 
 - [x] Refresh the Fedora 45 multi-architecture pin, local Cargo resolutions

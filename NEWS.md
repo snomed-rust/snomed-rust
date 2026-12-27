@@ -11,13 +11,17 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.67.1**, released 2026-12-26 |
+| Version | **0.68.0**, released 2026-12-27 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.98 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.68.0 fixes generated metadata references and reports malformed filenames
+during export. It also speeds up classification with many distinct roles and
+adds detached signatures to the portable OCI release bundles.
 
 0.67.1 adds rootless Podman `FROM scratch` OCI container packaging and
 portable `.oci.tar` release archives (with SPDX and CycloneDX SBOMs, SLSA

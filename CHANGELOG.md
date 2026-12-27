@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.68.0] — 2026-12-27
+
 ### Added
 
 - `snomed-store` exposes `list_all_release_files_with_skips` for callers
