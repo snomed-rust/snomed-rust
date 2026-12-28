@@ -14,6 +14,10 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Fixed
+
+- `cargo install` of the command builds with integer overflow checks again: the published crate now repeats the release profile, which crates.io drops from the workspace root.
+
 ### Added
 
 - Signed Debian and Ubuntu APT repository (`snomed-rust/apt`, served at

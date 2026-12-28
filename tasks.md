@@ -109,15 +109,38 @@ Release 0.67.1 and the initial container tooling are recorded in
       SHA-256), and checking both signatures with `gpgv`.
 - [x] Published `snomed` `0.68.0` (`amd64` and `arm64`) to
       [`snomed-rust/apt`](https://github.com/snomed-rust/apt) with GitHub Pages
-      live at <https://snomed-rust.github.io/apt> and verified `InRelease`,
-      `Release.gpg`, and both `.deb` checksums over HTTPS with `gpgv`.
+      live at <https://snomed-rust.github.io/apt>, verified `InRelease`,
+      `Release.gpg`, and both `.deb` checksums over HTTPS with `gpgv`, and
+      verified live `apt-get install snomed=0.68.0` on `ubuntu-24.04` (`amd64`)
+      and `ubuntu-24.04-arm` (`arm64`) in `.github/workflows/debian.yml` (run
+      `52295356918`).
 - [x] Added CI `debian-archive`/`debian-install` matrix jobs,
-      `.github/workflows/debian.yml`, `bin/test-ci-local`, and
-      `snomed/tests/workflows` checks.
+      `.github/workflows/debian.yml`, `[package.metadata.deb]` in
+      `snomed-cli/Cargo.toml` (`2fe31d6`), `bin/test-ci-local`, and
+      `snomed/tests/workflows` checks; published website subtree `5d569b5` to
+      `snomed-rust/snomed-rust.github.io` (deployed green).
 - [x] Added `cargo-dist` `0.33.1` configuration (`spec/cargo-dist/index.md`,
       `dist-workspace.toml`, `[profile.dist]` inheriting `overflow-checks = true`),
       `bin/install-cargo-dist`, `bin/check-dist`, and the CI `dist` job, keeping
       `.github/workflows/release.yml` SHA-pinned with offline draft signing.
+- [ ] Review, commit, and push the uncommitted `[profile.release]`
+      (`overflow-checks = true`) addition in `snomed-cli/Cargo.toml` (for
+      standalone `cargo install`), confirming Cargo's non-workspace-root
+      profile warning does not trip any strict warning gate.
+- [ ] Re-run or verify `test (macos-15)` on `main` once GitHub-hosted macOS
+      ARM64 runner capacity clears: CI run `52342080669` on `2fe31d6` passed
+      17 of 18 jobs, while `test (macos-15)` failed to acquire a hosted runner
+      after 15 minutes.
+- [ ] Resolve `.github/workflows/audit.yml` `fedora-digest` pull-request
+      creation failure (run `52312336463`, 2026-12-28): `container rescan` and
+      `cargo audit` passed, while `fedora-digest` pushed branch
+      `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6` (Fedora 45
+      multi-arch digest
+      `sha256:41860454cf28c8c6a5b4196c2c828efecd5dec39ece2969a295dbb700d11895c`)
+      and failed on `gh pr create` (`GitHub Actions is not permitted to create
+      or approve pull requests`). Either enable workflow PR creation in
+      repository/organization settings, or review and land the digest update
+      directly and delete the automation branch.
 
 ### Release 0.68.0 (2026-12-27)
 
