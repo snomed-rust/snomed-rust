@@ -113,7 +113,7 @@ point at this active one?" — the question a data migration actually asks.
 Neither is derivable from the other without scanning every member.
 
 `store.validate()` checks referential integrity, IS-A acyclicity, and
-whether every active concept is attached to the hierarchy at all, and
+the direct parents of active non-root concepts (spec/07 rule 2), and
 returns a `ValidationReport`:
 
 ```rust
@@ -121,6 +121,8 @@ returns a `ValidationReport`:
 # fn f(store: &SnapshotStore) {
 let report = store.validate();
 if !report.is_clean() {
+    for id in &report.conflicting_member_ids { /* UUIDs used by multiple member types */ }
+    for id in &report.concepts_with_only_inactive_parents { /* every IS-A parent resolves and is inactive */ }
     for id in &report.cyclic_concepts { /* concept ids sitting on an IS-A cycle */ }
     for id in &report.dangling_description_concepts { /* description ids whose conceptId doesn't resolve */ }
     for id in &report.dangling_relationship_sources { /* relationship ids whose sourceId doesn't resolve */ }

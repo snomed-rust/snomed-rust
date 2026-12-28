@@ -139,7 +139,7 @@ Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
   packages built from the checksum-verified static Linux release archives and
   is signed locally on the maintainer's machine with OpenPGP Ed25519 key
   `82BF111F447042D14B08AF68D2724C1A0E3153FD` (kept off hosted runners), using
-  RFC 4880 SHA-256 signatures verified by APT via `Signed-By`.
+  SHA-256 signatures verified by APT via `Signed-By`.
 - **No archival deposit exists.** There is no DOI, so a release's permanence
   depends on crates.io and GitHub.
 - **No third-party audit has occurred**, and none is claimed anywhere in this

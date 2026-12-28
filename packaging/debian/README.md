@@ -46,11 +46,13 @@ packaging/debian/write-apt-repo X.Y.Z target/apt-dist /path/to/snomed-rust-apt \
 
 [`write-apt-repo`](write-apt-repo) verifies both archives against `SHA256SUMS`,
 checks each binary is a static 64-bit ELF for its architecture, preserves older
-versions in `pool/main/s/snomed/`, signs `dists/stable/Release` (`InRelease`
-and `Release.gpg`) with RFC 4880 SHA-256 signatures, and verifies both
+versions in `pool/main/s/snomed/` and the preceding by-hash indexes,
+signs `dists/stable/Release` (`InRelease`
+and `Release.gpg`) with SHA-256 signatures, and verifies both
 signatures with `gpgv`. The signing key stays off hosted runners. After
 pushing `snomed-rust/apt`, run the `Debian APT package` workflow to verify
-`apt-get install` on `amd64` and `arm64`:
+that APT downloads the exact rebuilt packages before installing them
+on `amd64` and `arm64`:
 
 ```sh
 gh workflow run debian.yml -f tag=vX.Y.Z

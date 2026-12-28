@@ -9,9 +9,9 @@ ARG TOOLCHAIN_IMAGE=toolchain
 # Human-readable version: registry.fedoraproject.org/fedora:45
 # Supports linux/amd64 and linux/arm64 anonymously without credentials.
 # ---------------------------------------------------------------------------
-FROM registry.fedoraproject.org/fedora:45@sha256:e8f557c53f9cf21c1d1ee7a48630a1ab719ce43e3d3685b3c09ece33954eae8e AS toolchain
+FROM registry.fedoraproject.org/fedora:45@sha256:41860454cf28c8c6a5b4196c2c828efecd5dec39ece2969a295dbb700d11895c AS toolchain
 
-ARG RUST_VERSION=1.100.1
+ARG RUST_VERSION=1.101.0
 ARG CARGO_AUDITABLE_VERSION=0.7.8
 
 ENV RUSTUP_HOME=/usr/local/rustup \

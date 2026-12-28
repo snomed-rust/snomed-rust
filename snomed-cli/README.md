@@ -241,8 +241,9 @@ block is illustrative.) Checks referential integrity
 (every description's `conceptId`, every relationship's `sourceId`/
 `destinationId`, resolve to a loaded concept), IS-A acyclicity (no
 concept sits on a cycle in the active inferred `116680003 |is a|` graph —
-spec/07 rule 3), detached active concepts with no active parent
-(`rootless_concepts`, spec/07 rule 2), and module dependencies (spec/08
+spec/07 rule 3), active non-root concepts with no IS-A parent
+(`rootless_concepts`) or with only inactive parents
+(`concepts_with_only_inactive_parents`, spec/07 rule 2), and module dependencies (spec/08
 rule 5, distinguishing unsatisfied dependencies from unverified ones when
 no authoritative version is declared via `--module-version
 <id>=<YYYYMMDD>`). Findings are grouped by category, each listing the ids

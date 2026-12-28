@@ -13,7 +13,7 @@ human-readable layer above it.
 |---|---|
 | Version | **0.68.0**, released 2026-12-27 |
 | Crates | ten, released together and sharing one version number |
-| Rust MSRV | 1.98 (current stable minus two) |
+| Rust MSRV | 1.98 for 0.68.0, 1.99 for current development |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |

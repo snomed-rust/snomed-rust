@@ -53,7 +53,7 @@ Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heav
 | Integration tests and doctests | Deferred | Deferred | `nextest --profile ci` + `cargo test --doc` | `nextest --profile ci` + `cargo test --doc` | `test` job (`cargo test --all`) |
 | Criterion benchmark smoke (`benches/`) | Deferred | When `benches=true` | Yes | Yes | `bench` job |
 | Website check / build (`snomed-rust.github.io/`) | Deferred | Check when `site=true` (under `--fast`) | When `site=true` | Check and build | Site deploy workflow |
-| MSRV N-2 / N-1 (`bin/make-ci-minimum-supported-rust-version`) | Deferred | Deferred | Deferred | Yes | `msrv` job (`1.98`) |
+| MSRV N-2 / N-1 (`bin/make-ci-minimum-supported-rust-version`) | Deferred | Deferred | Deferred | Yes | `msrv` job (`1.99`) |
 | Nightly libFuzzer build and smoke (`fuzz/`) | Deferred | Deferred | Deferred | Fmt, clippy, build | `fuzz` job (with 20s runs) |
 | Line / exact production coverage (`cargo-llvm-cov`) | Deferred | Deferred | Deferred | 95% line floor | `coverage` job (100% exact) |
 

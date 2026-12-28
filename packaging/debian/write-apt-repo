@@ -74,10 +74,6 @@ def die(msg: str) -> None:
     raise SystemExit(1)
 
 
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
     with path.open("rb") as f:
@@ -676,6 +672,9 @@ def build_apt_repo(
 ) -> Path:
     if not VERSION_RE.match(version):
         die(f"invalid Debian package version: {version}")
+    dest_suite = output_dir / "dists" / SUITE
+    if unsigned and any((dest_suite / name).exists() for name in ("InRelease", "Release.gpg")):
+        die("refusing to replace a signed suite with an unsigned test repository")
     if not keyring_asc.is_file():
         die(f"keyring file not found: {keyring_asc}")
 
@@ -728,8 +727,9 @@ def build_apt_repo(
         release_entries: List[Tuple[str, bytes]] = []
         for arch, _, _ in TARGETS:
             bin_dir = suite_dir / COMPONENT / f"binary-{arch}"
-            by_hash_dir = bin_dir / "by-hash" / "SHA256"
-            by_hash_dir.mkdir(parents=True)
+            previous_dir = dest_suite / COMPONENT / f"binary-{arch}"
+            for algorithm in ("SHA256", "SHA512"):
+                (bin_dir / "by-hash" / algorithm).mkdir(parents=True)
 
             debs = list(stage_pool.glob(f"*_{arch}.deb"))
             debs_meta: List[Tuple[str, str, Path]] = []
@@ -766,8 +766,15 @@ def build_apt_repo(
                 ("Release", comp_release_bytes),
             ):
                 (bin_dir / filename).write_bytes(payload)
-                digest = sha256_bytes(payload)
-                (by_hash_dir / digest).write_bytes(payload)
+                # A client may still have the preceding signed Release.
+                previous = previous_dir / filename
+                indexes = [payload]
+                if previous.is_file():
+                    indexes.append(previous.read_bytes())
+                for index in indexes:
+                    for algorithm in ("SHA256", "SHA512"):
+                        digest = hashlib.new(algorithm.lower(), index).hexdigest()
+                        (bin_dir / "by-hash" / algorithm / digest).write_bytes(index)
                 release_entries.append((f"{COMPONENT}/binary-{arch}/{filename}", payload))
 
         release_entries.sort(key=lambda item: item[0])
@@ -828,10 +835,11 @@ def build_apt_repo(
         output_dir.mkdir(parents=True, exist_ok=True)
         dest_pool = output_dir / POOL_REL
         dest_pool.mkdir(parents=True, exist_ok=True)
-        for p in sorted(stage_pool.glob("*.deb")):
-            shutil.copy2(p, dest_pool / p.name)
+        for arch, _, _ in TARGETS:
+            name = f"snomed_{version}_{arch}.deb"
+            with (dest_pool / name).open("xb") as dest:
+                dest.write((stage_pool / name).read_bytes())
 
-        dest_suite = output_dir / "dists" / SUITE
         dest_suite.parent.mkdir(parents=True, exist_ok=True)
         if dest_suite.exists():
             shutil.rmtree(dest_suite)
@@ -980,6 +988,7 @@ def run_self_test() -> None:
         repo_out = root / "repo"
         _write_synthetic_release(dist1, "1.2.3")
         _write_synthetic_release(dist2, "1.2.4")
+        indexes = {}
         for ver, d in (("1.2.3", dist1), ("1.2.4", dist2)):
             subprocess.run(
                 [
@@ -988,6 +997,15 @@ def run_self_test() -> None:
                 ],
                 check=True,
             )
+            for arch, _, _ in TARGETS:
+                directory = repo_out / "dists" / SUITE / COMPONENT / f"binary-{arch}"
+                for name in ("Packages", "Packages.gz", "Release"):
+                    payload = (directory / name).read_bytes()
+                    for algorithm in ("SHA256", "SHA512"):
+                        digest = hashlib.new(algorithm.lower(), payload).hexdigest()
+                        indexes[directory / "by-hash" / algorithm / digest] = payload
+            for path, payload in indexes.items():
+                assert path.read_bytes() == payload, path
         for arch in ("amd64", "arm64"):
             deb1 = repo_out / POOL_REL / f"snomed_1.2.3_{arch}.deb"
             deb2 = repo_out / POOL_REL / f"snomed_1.2.4_{arch}.deb"
@@ -998,9 +1016,6 @@ def run_self_test() -> None:
             pkgs_path = repo_out / "dists" / SUITE / COMPONENT / f"binary-{arch}" / "Packages"
             pkgs_text = pkgs_path.read_text(encoding="utf-8")
             assert "Version: 1.2.3" in pkgs_text and "Version: 1.2.4" in pkgs_text
-            pkgs_hash = sha256_bytes(pkgs_path.read_bytes())
-            by_hash = repo_out / "dists" / SUITE / COMPONENT / f"binary-{arch}" / "by-hash" / "SHA256" / pkgs_hash
-            assert by_hash.read_bytes() == pkgs_path.read_bytes()
 
         release_text = (repo_out / "dists" / SUITE / "Release").read_text(encoding="utf-8")
         assert "Acquire-By-Hash: yes" in release_text
@@ -1069,6 +1084,13 @@ def run_self_test() -> None:
             keyring_gpg = signed_out / KEYRING_GPG_NAME
             verify_with_gpgv(keyring_gpg, inrelease, None, test_fpr)
             verify_with_gpgv(keyring_gpg, rel, rel_gpg, test_fpr)
+            refused = subprocess.run(
+                [sys.executable, str(script), "1.2.4", str(dist2), str(signed_out), "--unsigned"],
+                capture_output=True, text=True,
+            )
+            assert refused.returncode != 0 and "signed suite" in refused.stderr
+            assert not (signed_out / POOL_REL / "snomed_1.2.4_amd64.deb").exists()
+            verify_with_gpgv(keyring_gpg, inrelease, None, test_fpr)
 
             # Tampered InRelease fails gpgv.
             tampered = root / "InRelease.tampered"

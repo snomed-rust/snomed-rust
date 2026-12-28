@@ -10,7 +10,7 @@ section explains how.
 
 | | |
 |---|---|
-| Rust | **1.98 or newer** — the MSRV policy is current stable minus two, and it moves ([`spec/rust-msrv-n-minus-2/`](spec/rust-msrv-n-minus-2/index.md)) |
+| Rust | **1.99 or newer** — the MSRV policy is current stable minus two, and it moves ([`spec/rust-msrv-n-minus-2/`](spec/rust-msrv-n-minus-2/index.md)) |
 | Platform | Linux, macOS, and Windows, which CI tests. Other platforms Rust supports, such as the BSDs, should work but are untested |
 | External libraries | none |
 | Network access at runtime | none |

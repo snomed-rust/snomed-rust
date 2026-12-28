@@ -772,6 +772,11 @@ fn cmd_validate(
     );
     write_ids(
         &mut out,
+        "active concepts with only inactive IS-A parents (spec/07 rule 2)",
+        &report.concepts_with_only_inactive_parents,
+    );
+    write_ids(
+        &mut out,
         "UUIDs used by multiple refset member types",
         &report.conflicting_member_ids,
     );

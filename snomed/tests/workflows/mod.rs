@@ -436,10 +436,13 @@ fn containerfile_is_digest_pinned_scratch_non_root_and_independent() {
 fn weekly_audit_checks_container_inputs() {
     let Some(root) = root() else { return };
     let text = fs::read_to_string(root.join(".github/workflows/audit.yml")).unwrap();
+    assert!(!text.contains("contents: write"));
     for step in [
         "schedule:",
         "bin/container-base-digest --update",
-        "gh pr create",
+        "git diff -- Containerfile > fedora.patch",
+        "path: fedora.patch",
+        "GITHUB_STEP_SUMMARY",
         "bin/container-rescan",
     ] {
         assert!(text.contains(step), "missing weekly step {step}");
@@ -520,6 +523,11 @@ fn toolchain_and_msrv_pins_stay_synchronized() {
     assert_eq!(ci_toolchain_msrv, workspace_msrv, "ci.yml toolchain drift");
 
     let pinned_rust = quoted_value(&toolchain_toml, "channel = ").unwrap();
+    let minor = |version: &str| version.split('.').nth(1).unwrap().parse::<u32>().unwrap();
+    assert_eq!(
+        minor(pinned_rust).checked_sub(2),
+        Some(minor(workspace_msrv))
+    );
     let container_rust = containerfile
         .lines()
         .find_map(|line| line.trim().strip_prefix("ARG RUST_VERSION="))

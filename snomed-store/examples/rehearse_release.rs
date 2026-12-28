@@ -63,6 +63,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let report = store.validate();
     println!("validation: {:.3} s", started.elapsed().as_secs_f64());
     for (label, count) in [
+        (
+            "concepts with only inactive parents",
+            report.concepts_with_only_inactive_parents.len(),
+        ),
+        (
+            "conflicting member ids",
+            report.conflicting_member_ids.len(),
+        ),
         ("cyclic concepts", report.cyclic_concepts.len()),
         (
             "dangling description concepts",

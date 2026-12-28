@@ -71,8 +71,7 @@ queries.
 
 `SnapshotStore::validate() -> ValidationReport` (and
 `validate_with_module_versions`) is the place cyclic hierarchy, dangling
-references, concepts detached from the hierarchy (spec/07 rule 2's
-`rootless_concepts`), and Module Dependency refset constraints (spec/08
+references, active concepts with no parents or only inactive parents (spec/07 rule 2), and Module Dependency refset constraints (spec/08
 rule 5, using `add_module_version` / `--module-version` when supplied, or
 reporting `unverified_module_dependencies` otherwise) get *surfaced*
 rather than merely survived. Keep the split clear: invariant 3 above

@@ -46,13 +46,15 @@ jobs:
           set -eu
           version="${TAG#v}"
           sudo install -d -m 0755 /etc/apt/keyrings
-          gpg --dearmor < packaging/debian/snomed-rust-archive-keyring.asc \
-            | sudo tee /etc/apt/keyrings/snomed-rust-archive-keyring.gpg >/dev/null
-          sudo chmod 0644 /etc/apt/keyrings/snomed-rust-archive-keyring.gpg
-          curl -fsSL https://snomed-rust.github.io/apt/snomed-rust.sources \
-            | sudo tee /etc/apt/sources.list.d/snomed-rust.sources >/dev/null
-          sudo apt-get update
-          sudo apt-get install -y "snomed=$version"
+          sudo install -m 0644 target/apt-check/snomed-rust-archive-keyring.gpg /etc/apt/keyrings/
+          source_file="$PWD/target/apt-check/snomed-rust.sources"
+          options=(-o "Dir::Etc::sourcelist=$source_file" -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0)
+          sudo apt-get "${options[@]}" update --error-on=any
+          arch="$(dpkg --print-architecture)"
+          package="snomed_${version}_${arch}.deb"
+          sudo apt-get "${options[@]}" install -y --download-only "snomed=$version"
+          cmp "target/apt-check/pool/main/s/snomed/$package" "/var/cache/apt/archives/$package"
+          sudo apt-get "${options[@]}" install -y --no-download "snomed=$version"
           which snomed
           installed="$(snomed --version)"
           if [ "$installed" != "snomed $version" ]; then

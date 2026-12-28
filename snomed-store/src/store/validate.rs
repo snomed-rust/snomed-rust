@@ -35,11 +35,11 @@ pub struct ValidationReport {
     /// itself cyclic and is not included.
     pub cyclic_concepts: Vec<SctId>,
     /// Active concept ids with no active inferred IS-A row of their own,
-    /// excluding the root `138875005` (spec/07 rule 2: every active concept
-    /// but the root has at least one). Such a concept is unreachable from
-    /// the root, so no hierarchy query — and no ECL expression built on
-    /// one — can ever find it.
+    /// excluding the root `138875005` (spec/07 rule 2).
     pub rootless_concepts: Vec<SctId>,
+    /// Active non-root concepts with at least one inferred IS-A parent and
+    /// every parent present and inactive, in ascending id order (spec/07 rule 2).
+    pub concepts_with_only_inactive_parents: Vec<SctId>,
     /// Ids of active Module Dependency refset rows whose target module is
     /// absent from the store or has an authoritative declared version older
     /// than the row's `targetEffectiveTime` (spec/08 rule 5). A clean hierarchy
@@ -63,6 +63,7 @@ impl ValidationReport {
             && self.dangling_relationship_destinations.is_empty()
             && self.cyclic_concepts.is_empty()
             && self.rootless_concepts.is_empty()
+            && self.concepts_with_only_inactive_parents.is_empty()
             && self.unsatisfied_module_dependencies.is_empty()
             && self.unverified_module_dependencies.is_empty()
             && self.conflicting_member_ids.is_empty()
@@ -72,13 +73,14 @@ impl ValidationReport {
     pub fn issue_count(&self) -> usize {
         #[expect(
             clippy::arithmetic_side_effects,
-            reason = "RCA-EXC-2: each Vec stores >= 8-byte ids so sum of 8 lengths fits in usize"
+            reason = "RCA-EXC-2: the live vectors occupy disjoint memory and each id takes at least eight bytes"
         )]
         let total = self.dangling_description_concepts.len()
             + self.dangling_relationship_sources.len()
             + self.dangling_relationship_destinations.len()
             + self.cyclic_concepts.len()
             + self.rootless_concepts.len()
+            + self.concepts_with_only_inactive_parents.len()
             + self.unsatisfied_module_dependencies.len()
             + self.unverified_module_dependencies.len()
             + self.conflicting_member_ids.len();
@@ -88,12 +90,11 @@ impl ValidationReport {
 
 impl SnapshotStore {
     /// Checks referential integrity (description → concept, relationship
-    /// source/destination → concept), IS-A hierarchy acyclicity, and that
-    /// every active concept but the root is attached to the hierarchy
-    /// (spec/07 rule 2).
+    /// source/destination → concept), IS-A hierarchy acyclicity, and
+    /// missing or exclusively inactive parents (spec/07 rule 2).
     ///
     /// The report covers only what is loaded: an empty store is clean, as is
-    /// one whose root is missing or inactive. Check
+    /// one containing just an inactive root. Check
     /// [`concept_count`](Self::concept_count) and
     /// [`is_active`](Self::is_active) first if that matters.
     ///
@@ -154,17 +155,22 @@ impl SnapshotStore {
             }
         }
 
-        // spec/07 rule 2. `parents` is already exactly the active inferred
-        // IS-A edges (spec/07's hierarchy definition), so "no parents" is
-        // the whole check — no separate relationship scan needed.
-        report.rootless_concepts = self
-            .concepts
-            .values()
-            .filter(|c| c.active && c.id != constants::ROOT_CONCEPT)
-            .filter(|c| self.parents(c.id).is_empty())
-            .map(|c| c.id)
-            .collect();
-        report.rootless_concepts.sort_unstable();
+        // spec/07 rule 2. Parent rows can be active even if their targets
+        // are inactive. Missing targets have their own finding above.
+        for child in self
+            .active_concepts()
+            .filter(|c| c.id != constants::ROOT_CONCEPT)
+        {
+            let parents = self.parents(child.id);
+            if parents.is_empty() {
+                report.rootless_concepts.push(child.id);
+            } else if parents
+                .iter()
+                .all(|&id| self.concept(id).is_some_and(|c| !c.active))
+            {
+                report.concepts_with_only_inactive_parents.push(child.id);
+            }
+        }
 
         let (unsatisfied, unverified) = self.classify_module_dependencies(&declared);
         report.unsatisfied_module_dependencies = unsatisfied;
@@ -351,8 +357,9 @@ mod tests {
             unsatisfied_module_dependencies: members(32),
             unverified_module_dependencies: members(64),
             conflicting_member_ids: members(128),
+            concepts_with_only_inactive_parents: ids(256),
         };
-        assert_eq!(report.issue_count(), 255);
+        assert_eq!(report.issue_count(), 511);
         assert!(!report.is_clean());
     }
 
@@ -523,8 +530,7 @@ mod tests {
     #[test]
     fn rootless_active_concepts_are_reported() {
         // spec/07 rule 2: every active concept but the root has at least one
-        // active inferred IS-A row. One that doesn't is unreachable from the
-        // root, so no hierarchy query can ever find it.
+        // active inferred IS-A row.
         let mut b = SnapshotStore::builder();
         for c in [ROOT, FINDING, DISEASE, MI] {
             b.add_concept(concept(c));
@@ -536,6 +542,50 @@ mod tests {
         assert_eq!(report.rootless_concepts, vec![MI]);
         assert!(!report.is_clean());
         assert_eq!(report.issue_count(), 1);
+    }
+
+    #[test]
+    fn only_inactive_parents_are_distinct_from_absent_or_missing_parents() {
+        let mut b = SnapshotStore::builder();
+        for id in [ROOT, DISEASE, MI] {
+            b.add_concept(concept(id));
+        }
+        b.add_concept(Concept {
+            active: false,
+            ..concept(FINDING)
+        });
+        b.add_relationship(is_a(1, DISEASE, FINDING));
+        b.add_relationship(is_a(2, MI, FINDING));
+        b.add_relationship(is_a(3, FINDING, ROOT));
+        let store = b.build();
+        assert!(store.subsumes(ROOT, MI));
+        let report = store.validate();
+        assert!(report.rootless_concepts.is_empty());
+        assert_eq!(report.concepts_with_only_inactive_parents, [MI, DISEASE]);
+        assert_eq!(report.issue_count(), 2);
+        assert!(!report.is_clean());
+    }
+
+    #[test]
+    fn active_or_unknown_parent_precludes_inactive_only_finding() {
+        for other in [ROOT, DISEASE] {
+            let mut b = SnapshotStore::builder();
+            b.add_concept(concept(ROOT));
+            b.add_concept(concept(MI));
+            b.add_concept(Concept {
+                active: false,
+                ..concept(FINDING)
+            });
+            b.add_relationship(is_a(1, MI, FINDING));
+            b.add_relationship(is_a(2, MI, other));
+            let report = b.build().validate();
+            assert!(report.concepts_with_only_inactive_parents.is_empty());
+            assert!(report.rootless_concepts.is_empty());
+            assert_eq!(
+                report.dangling_relationship_destinations.len(),
+                usize::from(other == DISEASE)
+            );
+        }
     }
 
     #[test]

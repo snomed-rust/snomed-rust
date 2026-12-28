@@ -79,8 +79,8 @@ workspace dependency-free. The maintainer then chose clap (plan.md,
 
 - `validate` (backed by `SnapshotStore::validate()` /
   `validate_with_module_versions()`) checks dangling description and
-  relationship references, IS-A cycles (`spec/07` rule 3), detached
-  active `rootless_concepts` (`spec/07` rule 2), and Module Dependency
+  relationship references, IS-A cycles (`spec/07` rule 3), active
+  concepts with no parents or only inactive parents (`spec/07` rule 2), and Module Dependency
   refset rows (`spec/08` rule 5, via `--module-version <id>=<YYYYMMDD>`),
   but not refset `referencedComponentId` references — documented gap, see
   `agents/store-engineer.md`.

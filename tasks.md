@@ -92,10 +92,42 @@ from 2026-11-25 through release 0.59.0 are in
 [`docs/tasks-archive-60.md`](docs/tasks-archive-60.md). Some later completed
 sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
-Release 0.67.1 and the initial container tooling are recorded in
+Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial container tooling are recorded in
 [`docs/tasks-archive-67.md`](docs/tasks-archive-67.md).
 
 ## Next up
+
+### Release handoff (2026-12-28)
+
+- [x] Reviewed the handoff at `70f9054`. Reran the cancelled macOS job
+      in run `52370272311` (attempt 2).
+- [ ] Release all ten crates together so standalone `cargo install snomed-cli`
+      receives the overflow-check fix in `88ca520`.
+
+### Agent review and maintenance (2026-12-28)
+
+- [x] Checked the CLI release profile from `88ca520` on `origin/main`.
+      The packaged manifest keeps overflow checks. The workspace profile
+      notice did not fail strict Clippy or Rustdoc in run `52370272311`.
+      Check both manifests in `bin/check-dist`.
+- [x] Rebuilt the published 0.68.0 packages on macOS and Linux. Both
+      architectures matched byte for byte. Verified the downloaded ARM64
+      package before installing from the APT cache on Ubuntu 26.10.
+      Preserve the preceding by-hash indexes and publish SHA-512 as well as
+      SHA-256. Refuse an unsigned update over a signed suite.
+- [x] Reviewed `3ab0d59` and verified the proposed Fedora 45 digest
+      against the registry for both architectures. Use a patch artifact
+      and job summary for weekly proposals after GitHub denied workflow
+      PR creation in run `52312336463`. No repository write access needed.
+- [x] Move the development and container toolchains to Rust 1.101.0 and
+      MSRV to 1.99. Check the two-minor gap in the workflow test.
+- [x] Reproduced a Rustdoc output collision on `target/doc/snomed`.
+      Omit only the binary wrapper and verify the facade prelude and
+      CLI library pages after the strict workspace documentation build.
+- [x] Verified 853 workspace tests plus the opt-in pinned ECL corpus,
+      exact production coverage (100% on all four metrics), Clippy on
+      1.99.1 and 1.101.0, benchmark smoke, snapshot fuzzing, 69 helper
+      assertions, and a rootless ARM64 build and smoke test on the new base.
 
 ### Debian APT repository and `cargo-dist` (2026-12-27)
 
@@ -105,8 +137,7 @@ Release 0.67.1 and the initial container tooling are recorded in
       `packaging/debian/snomed-rust-archive-keyring.asc`) using the Python 3
       standard library only, verifying `SHA256SUMS` and static 64-bit ELF
       headers, preserving `pool/main/s/snomed/` versions, signing with OpenPGP
-      Ed25519 key `82BF111F447042D14B08AF68D2724C1A0E3153FD` (RFC 4880
-      SHA-256), and checking both signatures with `gpgv`.
+      Ed25519 key `82BF111F447042D14B08AF68D2724C1A0E3153FD` (SHA-256), and checking both signatures with `gpgv`.
 - [x] Published `snomed` `0.68.0` (`amd64` and `arm64`) to
       [`snomed-rust/apt`](https://github.com/snomed-rust/apt) with GitHub Pages
       live at <https://snomed-rust.github.io/apt>, verified `InRelease`,
@@ -123,24 +154,12 @@ Release 0.67.1 and the initial container tooling are recorded in
       `dist-workspace.toml`, `[profile.dist]` inheriting `overflow-checks = true`),
       `bin/install-cargo-dist`, `bin/check-dist`, and the CI `dist` job, keeping
       `.github/workflows/release.yml` SHA-pinned with offline draft signing.
-- [ ] Review, commit, and push the uncommitted `[profile.release]`
-      (`overflow-checks = true`) addition in `snomed-cli/Cargo.toml` (for
-      standalone `cargo install`), confirming Cargo's non-workspace-root
-      profile warning does not trip any strict warning gate.
-- [ ] Re-run or verify `test (macos-15)` on `main` once GitHub-hosted macOS
-      ARM64 runner capacity clears: CI run `52342080669` on `2fe31d6` passed
-      17 of 18 jobs, while `test (macos-15)` failed to acquire a hosted runner
-      after 15 minutes.
-- [ ] Resolve `.github/workflows/audit.yml` `fedora-digest` pull-request
-      creation failure (run `52312336463`, 2026-12-28): `container rescan` and
-      `cargo audit` passed, while `fedora-digest` pushed branch
-      `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6` (Fedora 45
-      multi-arch digest
-      `sha256:41860454cf28c8c6a5b4196c2c828efecd5dec39ece2969a295dbb700d11895c`)
-      and failed on `gh pr create` (`GitHub Actions is not permitted to create
-      or approve pull requests`). Either enable workflow PR creation in
-      repository/organization settings, or review and land the digest update
-      directly and delete the automation branch.
+- [ ] Verify hosted `test (macos-15)` when capacity returns. Runs
+      `52342080669` and `52370272311` passed the other 17 jobs. GitHub
+      cancelled both after 15 minutes without acquiring an ARM64 runner.
+      Local Apple Silicon tests and `bin/release-archive` passed.
+- [ ] Once the reviewed digest lands on main, retire the old automation
+      branch `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6`.
 
 ### Release 0.68.0 (2026-12-27)
 
@@ -211,49 +230,6 @@ Release 0.67.1 and the initial container tooling are recorded in
       pull-by-reference distribution is wanted alongside the portable
       `.oci.tar` GitHub Release archives (`bin/container-publish`,
       `docs/containers.md`).
-
-### Release 0.67.0 (2026-12-25)
-
-- [x] Prepare the minor release for the new store and fake APIs. Link
-      the website to the release and changelog using the workspace version.
-- [x] All nine CI jobs passed on `4f3ebd0`. Signed `v0.67.0` and published
-      all ten crates with the same per-command publish-age override as
-      0.66.1. Verified every registry checksum and source commit, all six
-      archive attestations and checksums, and the four Homebrew bottles.
-      Updated the tap at `ee2fffa` and verified the live site links after
-      the Pages deployment of `bdbb8f9`.
-
-### Audit follow-up (2026-12-25)
-
-- [x] [Audit of 0.66.1 and the changes through `98a0c5a`](docs/audits/2026-12-25.md),
-      including mixed role groups, release directories, ECL, local checks,
-      and both coverage reports.
-- [x] Preserve grouped and direct restrictions together (B1). Check
-      250 mixed cases alongside the 250 original cases, inherited and
-      general inclusion attributes, and all 4,096 four-node implication graphs.
-- [x] Check every requested fake view recursively before writing (B2).
-      Resolve snapshot UUIDs globally and report cross-type conflicts (B3).
-- [x] Report export skips on stderr and name both paths on error (B4).
-      Require separators after ECL word operators (B5). Key changed-mode
-      passes by resolved base (B6). Reject malformed LLVM records (B7).
-- [x] Deduplicate groups and reduce by strongly connected component.
-      Scan all views once and index protected input files (B8).
-      Compared release binaries at `69691cc` and with fixes on Apple
-      Silicon. Outputs matched. Median elapsed time over 31 runs per
-      build, alternating order after warm-up, includes CLI startup.
-
-| Synthetic fixture | Before | After |
-|---|---:|---:|
-| `nnf` on 200 copies of a single role group | 71.28 ms | 7.45 ms |
-| `nnf` on `fake --concepts 500 --seed 3` | 10.43 ms | 10.45 ms |
-| Export 100 one-row Concept files from 300 across three views | 89.89 ms | 20.67 ms |
-
-### Correctness and speed (2026-12-24)
-
-- [x] Linear work per answer for transitive attributes (spec/13 rule 4); fewer
-      comparisons in normal forms; equal results on 6,000 random axiom sets
-- [x] `snomed-ecl/tests/oracle`: random ECL queries against an independent
-      evaluator; it found that `: (a OR b) = x` did not parse (fixed)
 
 ### Audit findings (from 2026-12-23)
 
@@ -465,7 +441,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s
       (vs 73 s on `f10fea2`), `bench` 38 s (vs 76 s), `msrv` 15 s (vs 18 s),
-      and `fuzz` 162 s (vs 179 s). Check a cold run too.
+      and `fuzz` 162 s (vs 179 s). Exact cache hits in runs `52038362874`
+      and `52041487098` gave test 71/64 s, bench 51/57 s, MSRV 17/20 s,
+      and fuzz 161/181 s. The new results overlap the earlier MSRV and
+      fuzz times. Still need a run with no caches restored.
 
 ### Code audit, 30 November 2026 (what is left)
 
@@ -487,10 +466,9 @@ the 3 December audit, and the export rewrite (M13) left finding 2.
       2026-12-04).
 - [x] **Low: ECL accepts a leading zero** in a number (`#007`). Fixed
       2026-12-04.
-- [ ] **Low, decision: an active concept whose only parent is inactive (M5)** is
-      not in `rootless_concepts`. This follows `spec/07` rule 2 as written, which
-      also says such concepts are the unreachable ones. Advice: report them
-      separately rather than change what `rootless_concepts` means.
+- [x] M5 (2026-12-28). Separate active children with only inactive parents
+      from `rootless_concepts` in the store, CLI, and rehearsal. Check both
+      categories against the relationship rows in `store_snapshot` (spec/07 rule 2).
 - [x] **Low: `Rf2Reader` has no line length limit (M6).** Fixed 2026-12-04:
       16 MiB, `Rf2Error::LineTooLong` (`spec/01`). Not checked against a real
       release's longest row.
@@ -665,11 +643,3 @@ Health Terminology Standards Development Organisation (IHTSDO). Use of the
 trademarks does not constitute endorsement of this product by IHTSDO. This
 project is an independent work: it is not affiliated with, endorsed by, or
 certified by SNOMED International, and it ships no SNOMED CT content.
-
-## Handoff from Claude (2026-12-28)
-
-Codex was editing this repository at handoff; its uncommitted changes were left as they were.
-
-- [x] The `[profile.release]` addition is committed and pushed (`88ca520`).
-- [ ] Release the workspace so `cargo install snomed-cli` gets that fix.
-- [ ] Rerun CI run `52370272311`: only `test (macos-15)` did not succeed (cancelled).

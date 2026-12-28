@@ -63,23 +63,29 @@ jobs:
   fedora-digest:
     if: github.server_url == 'https://github.com' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Resolve both architectures and propose a pinned update
-        env:
-          GH_TOKEN: ${{ github.token }}
+        id: proposal
         run: |
           set -eu
           bin/container-base-digest --update
-          if git diff --quiet -- Containerfile; then exit 0; fi
-          branch="automation/fedora-$(git hash-object Containerfile)"
-          existing="$(gh pr list --head "$branch" --state all --json number --jq length)"
-          if [ "$existing" -gt 0 ]; then exit 0; fi
-          git switch -c "$branch"
-          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m "Update pinned Fedora base digest" -- Containerfile
-          git push origin "$branch"
-          gh pr create --base main --head "$branch" --title "Update pinned Fedora base digest" \
-            --body "The Fedora registry index includes linux/amd64 and linux/arm64. Run container CI and review the digest before merging."
+          git diff -- Containerfile > fedora.patch
+          if [ ! -s fedora.patch ]; then exit 0; fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "::notice::New Fedora digest available. Review fedora.patch and run container CI before merging."
+          {
+            echo '### Proposed Fedora base update'
+            echo 'Review the attached patch and run container CI on both architectures before merging.'
+            echo '```diff'
+            cat fedora.patch
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.proposal.outputs.changed == 'true'
+        with:
+          name: fedora-digest
+          path: fedora.patch
+          if-no-files-found: error

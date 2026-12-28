@@ -55,6 +55,13 @@ def check_static(root: str, errors: list[str]) -> str | None:
     if rel_prof.get("overflow-checks") is not True:
         errors.append("Cargo.toml: [profile.release] must keep overflow-checks = true")
 
+    # cargo install builds from the packaged manifest outside this workspace.
+    cli_path = os.path.join(root, BINARY_PKG, "Cargo.toml")
+    if not os.path.isfile(cli_path):
+        errors.append(f"{BINARY_PKG}/Cargo.toml: missing")
+    elif load_toml(cli_path).get("profile", {}).get("release", {}).get("overflow-checks") is not True:
+        errors.append(f"{BINARY_PKG}/Cargo.toml: [profile.release] must keep overflow-checks = true")
+
     dist_prof = profiles.get("dist")
     if not isinstance(dist_prof, dict):
         errors.append("Cargo.toml: missing [profile.dist]")
@@ -217,6 +224,9 @@ def check_plan(root: str, version: str | None, require_dist: bool, errors: list[
 
 def _write_fixture(root: str, cargo_toml: str, dist_toml: str, installer_py: str) -> None:
     os.makedirs(os.path.join(root, "bin"), exist_ok=True)
+    os.makedirs(os.path.join(root, BINARY_PKG), exist_ok=True)
+    with open(os.path.join(root, BINARY_PKG, "Cargo.toml"), "w", encoding="utf-8") as fh:
+        fh.write("[profile.release]\noverflow-checks = true\n")
     with open(os.path.join(root, "Cargo.toml"), "w", encoding="utf-8") as fh:
         fh.write(cargo_toml)
     with open(os.path.join(root, "dist-workspace.toml"), "w", encoding="utf-8") as fh:
@@ -328,7 +338,16 @@ source-tarball = false
         check_static(case, errs)
         assert any("PINNED_VERSION" in e for e in errs) and any("5 unique" in e for e in errs), errs
 
-    print("check-dist --self-test passed (6 cases verified).")
+        # 7. The root profile alone does not protect standalone installs.
+        case = os.path.join(tmp, "standalone")
+        _write_fixture(case, valid_cargo, valid_dist, valid_installer)
+        with open(os.path.join(case, BINARY_PKG, "Cargo.toml"), "w", encoding="utf-8") as fh:
+            fh.write("[profile.release]\noverflow-checks = false\n")
+        errs = []
+        check_static(case, errs)
+        assert any("snomed-cli/Cargo.toml" in e and "overflow-checks" in e for e in errs), errs
+
+    print("check-dist --self-test passed (7 cases verified).")
     return 0
 
 

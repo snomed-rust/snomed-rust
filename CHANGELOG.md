@@ -14,12 +14,22 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Changed
+
+- The minimum Rust version moves to 1.99 under the stable-minus-two policy.
+  The development and container toolchains use Rust 1.101.0.
+
 ### Fixed
 
+- Workspace documentation builds keep the `snomed` facade and `snomed_cli`
+  API pages separate. The binary wrapper previously overwrote the facade.
 - `cargo install` of the command builds with integer overflow checks again: the published crate now repeats the release profile, which crates.io drops from the workspace root.
 
 ### Added
 
+- `ValidationReport::concepts_with_only_inactive_parents` lists active
+  non-root concepts whose direct IS-A parents all resolve to inactive
+  concepts. `snomed validate` reports these separately and exits 1.
 - Signed Debian and Ubuntu APT repository (`snomed-rust/apt`, served at
   `https://snomed-rust.github.io/apt`) with OpenPGP Ed25519 key
   `82BF111F447042D14B08AF68D2724C1A0E3153FD`,

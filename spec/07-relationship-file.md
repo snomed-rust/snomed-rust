@@ -59,13 +59,14 @@ Identical to Relationship/StatedRelationship except column 6:
    `typeId = 116680003` in the **inferred** file: `sourceId` is the child,
    `destinationId` the parent. Every active concept except the root
    `138875005` has at least one active IS-A row.
-   `SnapshotStore::validate()` reports the ones that don't as
-   `rootless_concepts`: such a concept is unreachable from the root, so no
-   hierarchy query — and no ECL expression built on one — can ever find
-   it. The check is exactly "active, not the root, and `parents()` is
-   empty", since `parents` already *is* the active-inferred-IS-A edge set
-   this rule defines. Inactive concepts are out of scope, and an
-   inactivated IS-A row does not attach a concept.
+   For each active concept except the root, `SnapshotStore::validate()`
+   reports an empty `parents()` list under `rootless_concepts`. If the list
+   is nonempty and every parent resolves to an inactive concept, report
+   the child under `concepts_with_only_inactive_parents`. Report each child
+   once, in ascending id order. A missing parent is handled under rule 5
+   and leaves its activity unknown. These checks concern direct parents.
+   Hierarchy queries still follow active inferred IS-A rows regardless
+   of the activity of either endpoint.
 3. The hierarchy MUST be acyclic; `snomed-store` treats a detected cycle as
    data corruption. Traversal (`ancestors`/`descendants`/`subsumes`) is
    cycle-safe by construction (bounded BFS) so a cycle can never hang a

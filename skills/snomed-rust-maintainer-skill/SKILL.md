@@ -17,8 +17,8 @@ nightly) and `benches/` (criterion) so published crates keep zero dependencies. 
 specs plus policy dirs such as rust-msrv-n-minus-2, rust-no-unsafe, rust-checked-arithmetic, rust-coverage.md, ai-release-authority, trusted-publishing,
 docs-budget-and-links, professionalization, tests/optimizations, containerization-with-podman), `agents/` (spec-librarian, rf2-, store-, ecl-, fhir-, owl-, classify-,
 cli-engineer, qa-reviewer), `docs/` (tutorial, troubleshooting, cryptography.md, many `*-archive*.md`), `bin/`, `plan.md`, `tasks.md`,
-`CHANGELOG.md`, `snomed-rust.github.io/`, `Makefile`. Toolchain pinned in `rust-toolchain.toml` (1.100.1); workspace
-`rust-version` 1.98 (current stable minus two; move the CI `msrv` pin in the same change).
+`CHANGELOG.md`, `snomed-rust.github.io/`, `Makefile`. Toolchain pinned in `rust-toolchain.toml` (1.101.0); workspace
+`rust-version` 1.99 (current stable minus two; move the CI `msrv` pin in the same change).
 
 ## Ground rules (AGENTS.md)
 

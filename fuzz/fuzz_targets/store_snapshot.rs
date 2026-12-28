@@ -12,6 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use libfuzzer_sys::fuzz_target;
+use snomed_core::constants::ROOT_CONCEPT;
 use snomed_core::sctid::{ComponentType, SctId};
 use snomed_core::time::EffectiveTime;
 use snomed_fuzz::{canonical_dump, snapshot_from, RowSpec};
@@ -213,8 +214,24 @@ fuzz_target!(|rows: Vec<RowSpec>| {
             .any(|&p| p == id || store.is_ancestor_of(id, p))
     });
     assert_eq!(report.cyclic_concepts, sources);
-    for id in &report.rootless_concepts {
-        assert!(store.parents(*id).is_empty());
-        assert!(store.is_active(*id));
+    // Reconstruct both categories from the relationship rows (spec/07 rule 2).
+    let mut rootless = Vec::new();
+    let mut inactive_only = Vec::new();
+    for id in active_ids.into_iter().filter(|&id| id != ROOT_CONCEPT) {
+        let parents: Vec<_> = store
+            .relationships_of(id)
+            .filter(|r| r.active && r.is_inferred() && r.is_is_a())
+            .map(|r| r.destination_id)
+            .collect();
+        if parents.is_empty() {
+            rootless.push(id);
+        } else if parents
+            .iter()
+            .all(|p| latest.contains_key(p) && !store.is_active(*p))
+        {
+            inactive_only.push(id);
+        }
     }
+    assert_eq!(report.rootless_concepts, rootless);
+    assert_eq!(report.concepts_with_only_inactive_parents, inactive_only);
 });

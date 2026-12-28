@@ -12,6 +12,18 @@ Method: **specification-driven development.** Each behavior is written down in
 before it is implemented; code cites the spec file it implements; tests encode
 the spec's normative rules. Day-to-day execution items live in `tasks.md`.
 
+## Review follow-up (2026-12-28)
+
+Keep the weekly Fedora proposal in a read-only audit job. Attach the
+verified two-platform digest change as a patch for maintainer review.
+Check the APT package bytes against the rebuilt archive before installation
+and retain one prior generation of indexes for updates in progress.
+
+Keep `rootless_concepts` limited to missing IS-A edges. Report children
+whose direct parents are all known and inactive separately (spec/07 rule 2).
+A missing destination still belongs to the relationship check. This uses
+the existing parent index and leaves traversal unchanged.
+
 ## Website tooling (2026-12-27)
 
 TypeScript 7 needs `@sveltejs/ts-content-mapper` in the website's development
@@ -26,9 +38,9 @@ Publish signed Debian and Ubuntu `.deb` packages (`amd64` and `arm64`) in
 Python 3 standard library only (zero new Cargo or Python dependencies): it
 verifies the static musl Linux release archives against `SHA256SUMS`, checks
 their 64-bit static ELF headers (no `PT_INTERP`), builds deterministic `.deb`
-packages and `by-hash/SHA256` APT metadata, signs `InRelease` and `Release.gpg`
+packages and SHA-256 and SHA-512 by-hash indexes, signs `InRelease` and `Release.gpg`
 locally with OpenPGP Ed25519 key `82BF111F447042D14B08AF68D2724C1A0E3153FD`
-(kept off hosted runners, RFC 4880 SHA-256), and verifies both signatures with
+(kept off hosted runners, SHA-256), and verifies both signatures with
 `gpgv` against `packaging/debian/snomed-rust-archive-keyring.asc`.
 `packaging/debian/build-deb` stays available for local `+dev` builds.
 
@@ -186,7 +198,7 @@ percent-decoding and `$lookup` concept model attributes.
   chain. Two came from fuzz targets written for exactly that, one from a
   review pass, one from reading a benchmark's own assertion.
 
-## Phase 10 — professionalization across the five-repo family (in progress, 2026-08)
+## Phase 10 — professionalization across the five-repo family (retired, 2026-08)
 
 The 2026-08-26 pass built the evaluator-facing document set (`tasks.md`
 records it: LICENSE.md, CITATION.cff, GOVERNANCE.md, SECURITY.md,

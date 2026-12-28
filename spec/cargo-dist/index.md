@@ -28,7 +28,8 @@ workflow ([`spec/release-binaries/`](../release-binaries/index.md)).
    (`spec/release-binaries/index.md` rules 4–10).
 4. `bin/install-cargo-dist` installs pinned `cargo-dist` `0.33.1` after
    verifying its SHA-256 checksum, and `bin/check-dist` (including
-   `bin/check-dist --self-test`) verifies `[profile.dist]`,
+   `bin/check-dist --self-test`) verifies `[profile.dist]`, release overflow
+   checks in both the workspace and standalone CLI manifests,
    `dist-workspace.toml`, `bin/install-cargo-dist`'s pinned SHA-256 digests,
    and `dist plan --tag=v<version> --output-format=json` locally and in
    `.github/workflows/ci.yml`.

@@ -1126,6 +1126,29 @@ fn validate_reports_a_clean_release() {
 }
 
 #[test]
+fn validate_reports_only_inactive_parents_separately() {
+    let tmp = TempDir::new("inactive-parent");
+    write_synthetic_release(tmp.path());
+    let path = tmp
+        .path()
+        .join("Snapshot/Terminology/sct2_Concept_Snapshot_INT_20190731.txt");
+    let concepts = fs::read_to_string(&path).unwrap();
+    fs::write(
+        path,
+        concepts.replace("404684003\t20190731\t1", "404684003\t20190731\t0"),
+    )
+    .unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_snomed"))
+        .arg("validate")
+        .arg(tmp.path())
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1_i32));
+    assert_eq!(String::from_utf8(result.stdout).unwrap(),
+        "1 issue(s) found:\n  active concepts with only inactive IS-A parents (spec/07 rule 2) (1):\n    64572001\n");
+}
+
+#[test]
 fn validate_detects_a_dangling_relationship_destination() {
     let tmp = TempDir::new("validate-dangling");
     write(

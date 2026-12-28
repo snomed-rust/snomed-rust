@@ -1,6 +1,6 @@
-# Tasks archive 67 — release 0.67.1 and container packaging
+# Tasks archive 67 — releases 0.67.0 and 0.67.1 and container packaging
 
-Archived from `tasks.md` on 2026-12-27 for the 40 KB budget. Relative
+Archived from `tasks.md` on 2026-12-27 and 2026-12-28 for the 40 KB budget. Relative
 links have been adjusted.
 
 ### Release 0.67.1 (2026-12-26)
@@ -74,3 +74,46 @@ links have been adjusted.
       removed obsolete `random_generate` fuzz corpus/artifacts, `fuzz/target/`,
       `target/`, leftover `snomed-*` temp mutant dirs, and unused
       `[profile.mutants]` sections from `fuzz/Cargo.toml` and `benches/Cargo.toml`.
+
+### Release 0.67.0 (2026-12-25)
+
+- [x] Prepare the minor release for the new store and fake APIs. Link
+      the website to the release and changelog using the workspace version.
+- [x] All nine CI jobs passed on `4f3ebd0`. Signed `v0.67.0` and published
+      all ten crates with the same per-command publish-age override as
+      0.66.1. Verified every registry checksum and source commit, all six
+      archive attestations and checksums, and the four Homebrew bottles.
+      Updated the tap at `ee2fffa` and verified the live site links after
+      the Pages deployment of `bdbb8f9`.
+
+### Audit follow-up (2026-12-25)
+
+- [x] [Audit of 0.66.1 and the changes through `98a0c5a`](audits/2026-12-25.md),
+      including mixed role groups, release directories, ECL, local checks,
+      and both coverage reports.
+- [x] Preserve grouped and direct restrictions together (B1). Check
+      250 mixed cases alongside the 250 original cases, inherited and
+      general inclusion attributes, and all 4,096 four-node implication graphs.
+- [x] Check every requested fake view recursively before writing (B2).
+      Resolve snapshot UUIDs globally and report cross-type conflicts (B3).
+- [x] Report export skips on stderr and name both paths on error (B4).
+      Require separators after ECL word operators (B5). Key changed-mode
+      passes by resolved base (B6). Reject malformed LLVM records (B7).
+- [x] Deduplicate groups and reduce by strongly connected component.
+      Scan all views once and index protected input files (B8).
+      Compared release binaries at `69691cc` and with fixes on Apple
+      Silicon. Outputs matched. Median elapsed time over 31 runs per
+      build, alternating order after warm-up, includes CLI startup.
+
+| Synthetic fixture | Before | After |
+|---|---:|---:|
+| `nnf` on 200 copies of a single role group | 71.28 ms | 7.45 ms |
+| `nnf` on `fake --concepts 500 --seed 3` | 10.43 ms | 10.45 ms |
+| Export 100 one-row Concept files from 300 across three views | 89.89 ms | 20.67 ms |
+
+### Correctness and speed (2026-12-24)
+
+- [x] Linear work per answer for transitive attributes (spec/13 rule 4); fewer
+      comparisons in normal forms; equal results on 6,000 random axiom sets
+- [x] `snomed-ecl/tests/oracle`: random ECL queries against an independent
+      evaluator; it found that `: (a OR b) = x` did not parse (fixed)

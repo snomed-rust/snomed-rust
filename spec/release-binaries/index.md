@@ -54,5 +54,9 @@ macOS and Windows.
     OpenPGP signing key, keeping the private key off hosted runners, verify
     both signatures against the repository keyring, and publish the
     repository to `snomed-rust/apt` (`https://snomed-rust.github.io/apt`).
-    `.github/workflows/debian.yml` MUST verify the signed repository and
-    install `snomed` with `apt` on Linux `amd64` and `arm64`.
+    Publish by-hash indexes for both advertised hashes and retain the
+    preceding indexes for clients that fetched Release before an update.
+    `.github/workflows/debian.yml` MUST verify the signed repository using
+    the checked-in key and source settings, compare each downloaded package
+    with a rebuild from the checked archives, and install the verified
+    `snomed` package with `apt` on Linux `amd64` and `arm64`.

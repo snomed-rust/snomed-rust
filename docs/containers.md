@@ -103,7 +103,7 @@ development ports to loopback (`127.0.0.1:<port>`) by default.
 | Builder base image | `registry.fedoraproject.org/fedora:45` pinned by digest in [Containerfile](../Containerfile) | Multi-arch (`amd64`/`arm64`) Koji-built builder from signed RPMs | Mirror into self-hosted zot or substitute a minimal Debian base built with `mmdebstrap` (below) |
 | Runtime base image | `scratch` | Empty OCI root filesystem | Built in |
 | Builder OS packages | Fedora 45 RPM repositories (`binutils`, `ca-certificates`, `findutils`, `gcc`, `jq`, `musl-devel`, `musl-gcc`, `musl-libc-static`, `rustup`) | Compile and inspect static musl binary | Internal RPM mirror via Fedora repo config |
-| Rust toolchain | `static.rust-lang.org` via `rustup-init` (`1.100.1`) | Matches `rust-toolchain.toml` | Internal mirror via `RUSTUP_DIST_SERVER` and `RUSTUP_UPDATE_ROOT` |
+| Rust toolchain | `static.rust-lang.org` via `rustup-init` (`1.101.0`) | Matches `rust-toolchain.toml` | Internal mirror via `RUSTUP_DIST_SERVER` and `RUSTUP_UPDATE_ROOT` |
 | Rust crate dependencies | `crates.io` (`clap`, `clap_builder`, `clap_lex`, `anstyle`, and build-time `cargo-auditable 0.7.8`) | CLI arg parsing and `.dep-v0` embedding | Offline vendor cache (`bin/container-build --cache-inputs`) or private Cargo registry |
 | Scanner binary | `github.com/aquasecurity/trivy` (`v0.77.0`, SHA-256 verified by `bin/install-trivy`) | Containerfile misconfig, vulnerability scan, and SBOMs | Set `TRIVY_DOWNLOAD_BASE_URL`, install distro package, or run `cargo-audit` |
 | Vulnerability DB and checks | `ghcr.io/aquasecurity/trivy-db:2` and `ghcr.io/aquasecurity/trivy-checks:2` (overriding Trivy's Google `mirror.gcr.io` default) | Offline-capable vulnerability and misconfig data | Set `TRIVY_DB_REPOSITORY` / `TRIVY_CHECKS_REPOSITORY` to a self-hosted zot mirror, or run `cargo-audit` against a local `rustsec/advisory-db` clone |
@@ -289,8 +289,10 @@ new registry.
 
 - The weekly audit runs `bin/container-base-digest --update` against the
   Fedora registry and proposes an updated digest after confirming both
-  Linux architectures. Enable workflow pull request creation in repository
-  settings. Run `bin/container-base-digest` locally for a read-only check.
+  Linux architectures. Review the diff in the run summary and download
+  `fedora.patch` from the `fedora-digest` artifact. Apply it with
+  `git apply fedora.patch` and run container CI on both architectures before
+  merging. The audit only needs read access. Run `bin/container-base-digest` locally for a read-only check.
 - **Regular rescans**: `.github/workflows/audit.yml` runs `container-rescan`
   weekly against a fresh vulnerability database, even when application code
   has not changed. Download errors or missing advertised archives fail the

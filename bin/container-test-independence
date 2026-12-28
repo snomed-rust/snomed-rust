@@ -305,7 +305,7 @@ report = {
     "remaining_provider_dependencies": [
         "registry.fedoraproject.org (Fedora 45 builder base; replaceable with self-hosted mirror or mmdebstrap Debian base)",
         "dl.fedoraproject.org / Fedora RPM mirrors (builder packages only; replaceable with internal RPM mirror)",
-        "static.rust-lang.org (Rust 1.100.1 toolchain via rustup; replaceable with RUSTUP_DIST_SERVER / RUSTUP_UPDATE_ROOT mirror)",
+        "static.rust-lang.org (Rust 1.101.0 toolchain via rustup; replaceable with RUSTUP_DIST_SERVER / RUSTUP_UPDATE_ROOT mirror)",
         "crates.io / static.crates.io (clap, anstyle, clap_lex, clap_builder, and build-time cargo-auditable; replaceable with vendored cache or private registry)",
         "ghcr.io/aquasecurity/trivy-db:2 and trivy-checks:2 (vulnerability DB and checks; replaceable via TRIVY_DB_REPOSITORY / TRIVY_CHECKS_REPOSITORY or cargo-audit + rustsec/advisory-db)",
         "www.cisa.gov (known exploited vulnerabilities catalog, replaceable via KEV_URL or a validated offline copy)",
