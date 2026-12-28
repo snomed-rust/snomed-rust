@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.69.0] — 2026-12-28
+
 ### Changed
 
 - The minimum Rust version moves to 1.99 under the stable-minus-two policy.

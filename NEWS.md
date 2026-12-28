@@ -11,13 +11,17 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.68.0**, released 2026-12-27 |
+| Version | **0.69.0**, released 2026-12-28 |
 | Crates | ten, released together and sharing one version number |
-| Rust MSRV | 1.98 for 0.68.0, 1.99 for current development |
+| Rust MSRV | 1.99 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.69.0 reports active concepts whose IS-A parents are all inactive.
+It also restores overflow checks for standalone Cargo installs. A signed
+APT repository provides Linux packages for AMD64 and ARM64.
 
 0.68.0 fixes generated metadata references and reports malformed filenames
 during export. It also speeds up classification with many distinct roles and
@@ -129,6 +133,8 @@ project is young and says so.
 | 2026-12-24 | 0.66.1 — ECL attribute names in parentheses; faster classification of long part-of chains |
 | 2026-12-25 | 0.67.0 — normal forms, snapshot UUIDs, fake releases, export and ECL fixes |
 | 2026-12-26 | 0.67.1 — rootless Podman FROM scratch OCI container archives, SBOMs, and provenance |
+| 2026-12-27 | 0.68.0 — generated metadata, export diagnostics, and signed OCI bundles |
+| 2026-12-28 | 0.69.0 — inactive parent validation, CLI overflow checks, and APT packages |
 
 ## Following updates
 

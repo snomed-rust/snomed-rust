@@ -97,10 +97,17 @@ Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial contain
 
 ## Next up
 
-### Release handoff (2026-12-28)
+### Release 0.69.0 (2026-12-28)
 
+- [x] Prepare all ten crates at 0.69.0 for the new validation category,
+      updated Rust floor, standalone CLI profile, and APT distribution.
+- [x] Packaged all ten crates offline. Installed the unpacked CLI outside
+      the workspace with local paths to its packaged siblings. Confirmed
+      `-C overflow-checks=on` on the binary, version 0.69.0, and clean
+      validation of a 229-concept fictional release. Verified the local
+      website build links to the candidate version.
 - [x] Reviewed the handoff at `70f9054`. Reran the cancelled macOS job
-      in run `52370272311` (attempt 2).
+      in run `52370272311`. Attempt 2 passed on `88ca520` (all 18 jobs).
 - [ ] Release all ten crates together so standalone `cargo install snomed-cli`
       receives the overflow-check fix in `88ca520`.
 
@@ -154,9 +161,9 @@ Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial contain
       `dist-workspace.toml`, `[profile.dist]` inheriting `overflow-checks = true`),
       `bin/install-cargo-dist`, `bin/check-dist`, and the CI `dist` job, keeping
       `.github/workflows/release.yml` SHA-pinned with offline draft signing.
-- [ ] Verify hosted `test (macos-15)` when capacity returns. Runs
+- [x] Verified hosted `test (macos-15)` on retry. The first attempts of runs
       `52342080669` and `52370272311` passed the other 17 jobs. GitHub
-      cancelled both after 15 minutes without acquiring an ARM64 runner.
+      cancelled both macOS jobs after 15 minutes without an ARM64 runner.
       Local Apple Silicon tests and `bin/release-archive` passed.
 - [ ] Once the reviewed digest lands on main, retire the old automation
       branch `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6`.

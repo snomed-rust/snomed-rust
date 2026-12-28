@@ -41,5 +41,5 @@ workflow ([`spec/release-binaries/`](../release-binaries/index.md)).
 ```sh
 bin/check-dist --self-test
 bin/check-dist --require-dist
-dist plan --tag=v0.68.0
+dist plan --tag=v0.69.0
 ```
