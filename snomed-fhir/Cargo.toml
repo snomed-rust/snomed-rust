@@ -21,3 +21,7 @@ snomed-store.workspace = true
 
 [dev-dependencies]
 snomed-rf2.workspace = true
+
+[[example]]
+name = "compare_release"
+test = true

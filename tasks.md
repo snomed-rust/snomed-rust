@@ -407,9 +407,12 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       An active order-zero descriptor makes empty and inactive-only
       refsets discoverable. Active membership still suffices in a partial
       snapshot, and an individual expansion still needs active members.
-- [ ] When a matching licensed edition and reference server are available,
-      extend the rehearsal with display, subsumption, and full expansion
-      comparisons. Record edition, dialect, versions, and divergence reasons.
+- [x] Add [offline FHIR comparison](docs/troubleshooting.md#comparing-fhir-operations-with-a-reference-server)
+      to the rehearsal. Checked a generated Snapshot and an earlier base
+      plus its update against synthetic results, including 1,445 active
+      codes in 15 pages. Verified mismatch and refusal exit codes.
+- [ ] Run the comparison on a matching licensed edition and reference
+      server. Record edition, dialect, versions and divergence reasons.
 - [x] Measured [repeated descendant queries](BENCHMARKS.md#repeated-descendant-queries)
       on 15 December using a seeded multi-parent hierarchy. Recorded build
       time, process peak RSS, query counts, and per-call intervals. Retain

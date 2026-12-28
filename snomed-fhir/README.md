@@ -33,6 +33,11 @@ rejects anything other than [`SNOMED_CT_SYSTEM`]
 terminologies to delegate to. A server fronting multiple code systems
 dispatches by `system` before calling in here.
 
+The [offline comparison example](examples/compare_release.rs) checks
+displays, subsumption outcomes and complete expansion code sets against
+an operator's local capture. See the [release rehearsal](../docs/troubleshooting.md#comparing-fhir-operations-with-a-reference-server)
+for the capture format and required edition and dialect information.
+
 ## What's implemented
 
 ### `$subsumes`

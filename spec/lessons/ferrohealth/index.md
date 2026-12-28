@@ -86,6 +86,22 @@ Keep raw terms and response bodies with the operator. The December result is
 FerroTERM's reported run. A comparison involving this workspace is still open.
 [FerroTERM comparison method](https://github.com/FerroHEALTH/FerroTERM/blob/396eb77ca3317917210a8b916db68ffb1565c765/conformance/differential/README.md) · [Local rehearsal](../../../docs/troubleshooting.md)
 
+The optional `compare_release` example compares a local capture of
+successful operations with a validated Snapshot. The operator supplies the
+local edition module, date and language refset independently of the capture
+(spec/11, "System and version URIs"). Require matching context, a matching
+release date on the selected edition's files, the module concept and active
+dialect membership. Load the base before any extension (spec/02 rule 5).
+Keep HTTP and resource handling in the host.
+
+Compare display text exactly, distinguish missing displays, and compare
+the ordered pair's subsumption outcome. Require contiguous reference
+expansion pages from offset zero with distinct concept codes up to the
+reported total. Compare the complete set with the unpaged local expansion
+under the same `activeOnly` flag. Reject malformed or incomplete captures
+and fail on any disagreement. Report named cases, versions, counts and
+reasons without echoing display strings, case inputs or response bodies.
+
 ## Measure repeated hierarchy queries before pricing an index
 
 FerroTERM's graph builder computes ancestor and descendant bitmaps offline

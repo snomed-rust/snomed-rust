@@ -1,0 +1,403 @@
+//! Compare a private, normalized reference capture with a local Snapshot.
+//! See spec/lessons/ferrohealth, spec/11 and docs/troubleshooting.md.
+#![forbid(unsafe_code)]
+
+use std::collections::BTreeSet;
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::ExitCode;
+
+use snomed_core::sctid::{ComponentType, SctId};
+use snomed_core::time::EffectiveTime;
+use snomed_fhir::{expand, lookup, subsumes, ExpandOptions, FhirError, SNOMED_CT_SYSTEM};
+use snomed_rf2::filename::ReleaseFileName;
+use snomed_rf2::release_type::ReleaseType;
+use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
+
+#[derive(PartialEq, Eq)]
+struct Context {
+    module: SctId,
+    date: EffectiveTime,
+    dialect: SctId,
+}
+
+fn concept(text: &str) -> Result<SctId, &'static str> {
+    let id = SctId::parse(text).map_err(|_| "invalid SCTID")?;
+    if id.component_type() != Some(ComponentType::Concept) {
+        return Err("expected a concept SCTID");
+    }
+    Ok(id)
+}
+
+impl Context {
+    fn parse(module: &str, date: &str, dialect: &str) -> Result<Self, &'static str> {
+        Ok(Self {
+            module: concept(module)?,
+            date: EffectiveTime::parse(date).map_err(|_| "invalid release date")?,
+            dialect: concept(dialect)?,
+        })
+    }
+
+    fn load(&self, base: &str, extension: Option<&str>) -> Result<SnapshotStore, &'static str> {
+        let mut builder = SnapshotStoreBuilder::new();
+        let mut dirs = std::iter::once(base).chain(extension).peekable();
+        while let Some(dir) = dirs.next() {
+            let report = builder
+                .load_release_dir(Path::new(dir), ReleaseType::Snapshot)
+                .map_err(|_| "Snapshot load failed, inspect the local import rehearsal")?;
+            if report.loaded.is_empty() || !report.skipped.is_empty() {
+                return Err("empty or partial Snapshot, review the local input files");
+            }
+            // The base release can have a different date from the extension.
+            if dirs.peek().is_none() {
+                for path in report.loaded {
+                    let file = path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .ok_or("missing RF2 file name")?;
+                    let name = ReleaseFileName::parse(file).map_err(|_| "invalid RF2 file name")?;
+                    if name.version_date != self.date {
+                        return Err("edition file date differs from local release date");
+                    }
+                }
+            }
+        }
+        let store = builder.build();
+        if !store.validate().is_clean() {
+            return Err("Snapshot validation failed, review the local import rehearsal");
+        }
+        if !store.is_active(self.module) {
+            return Err("edition module concept missing or inactive");
+        }
+        if !store
+            .member_components(self.dialect)
+            .any(|id| store.acceptability(self.dialect, id).is_some())
+        {
+            return Err("no active language members for the local dialect");
+        }
+        Ok(store)
+    }
+}
+
+fn label(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b))
+}
+
+// Consume exactly one expansion, rejecting gaps, repeats and partial captures
+// before comparing sets. Never allocate based on the declared total.
+fn pages<'a>(
+    lines: &mut impl Iterator<Item = &'a str>,
+    total: usize,
+) -> Result<BTreeSet<SctId>, &'static str> {
+    let mut codes = BTreeSet::new();
+    while codes.len() < total {
+        let mut fields = lines.next().ok_or("incomplete expansion")?.split('\t');
+        if fields.next() != Some("page") {
+            return Err("missing expansion page");
+        }
+        let start = fields
+            .next()
+            .and_then(|n| n.parse::<usize>().ok())
+            .ok_or("invalid offset")?;
+        if start != codes.len() {
+            return Err("non-contiguous expansion pages");
+        }
+        for code in fields {
+            if !codes.insert(concept(code)?) {
+                return Err("duplicate expansion code");
+            }
+        }
+        if codes.len() == start || codes.len() > total {
+            return Err("empty or oversized expansion page");
+        }
+    }
+    Ok(codes)
+}
+
+struct Report {
+    lines: Vec<String>,
+    differences: usize,
+}
+
+// FhirError's Display includes the submitted code, URL or ECL expression.
+fn failure(error: FhirError) -> (bool, String) {
+    let reason = match error {
+        FhirError::UnknownCode(_) => "code absent from local snapshot",
+        FhirError::InvalidEcl(_) => "local ECL parse failed",
+        FhirError::UnsupportedSystem(_) => "unsupported system",
+        FhirError::UnsupportedValueSet(_) => "unsupported implicit value set",
+        FhirError::MalformedUrlEncoding(_) => "malformed URL encoding",
+        _ => "local operation failed",
+    };
+    (false, reason.into())
+}
+
+fn compare(store: &SnapshotStore, local: &Context, capture: &str) -> Result<Report, String> {
+    let mut lines = capture.lines();
+    let header: Vec<_> = lines.next().ok_or("empty capture")?.split('\t').collect();
+    let ["reference", server, module, date, dialect] = header.as_slice() else {
+        return Err("expected reference header".into());
+    };
+    if !label(server) || Context::parse(module, date, dialect)? != *local {
+        return Err("check server version, edition module, date and dialect".into());
+    }
+    let version = format!("{SNOMED_CT_SYSTEM}/{module}/version/{date}");
+    let mut output = vec![format!(
+        "snomed-fhir={} reference={server} edition={module} date={date} dialect={dialect}",
+        env!("CARGO_PKG_VERSION")
+    )];
+    let mut names = BTreeSet::new();
+    let mut differences = 0usize;
+    while let Some(line) = lines.next() {
+        let fields: Vec<_> = line.split('\t').collect();
+        let [operation, name, args @ ..] = fields.as_slice() else {
+            return Err("expected a named case".into());
+        };
+        if !label(name) || !names.insert(*name) {
+            return Err("invalid or repeated case name".into());
+        }
+        let (matches, detail) = match (*operation, args) {
+            ("lookup", [code, display]) => {
+                let expected = (!display.is_empty()).then_some(*display);
+                match lookup(
+                    store,
+                    SNOMED_CT_SYSTEM,
+                    concept(code)?,
+                    Some(&version),
+                    Some(local.dialect),
+                    &[],
+                    None,
+                ) {
+                    Ok(result) if result.display.as_deref() == expected => (true, "display".into()),
+                    Ok(_) => (false, "display differs".into()),
+                    Err(error) => failure(error),
+                }
+            }
+            ("subsumes", [a, b, expected]) => {
+                if !matches!(
+                    *expected,
+                    "equivalent" | "subsumes" | "subsumed-by" | "not-subsumed"
+                ) {
+                    return Err(format!("{name} invalid subsumption outcome"));
+                }
+                match subsumes(store, SNOMED_CT_SYSTEM, concept(a)?, concept(b)?) {
+                    Ok(outcome) => {
+                        let actual = outcome.as_fhir_code();
+                        (
+                            actual == *expected,
+                            format!("local={actual} reference={expected}"),
+                        )
+                    }
+                    Err(error) => failure(error),
+                }
+            }
+            ("expand", [url, active, total]) => {
+                let total = total.parse().map_err(|_| "invalid expansion total")?;
+                let expected = pages(&mut lines, total).map_err(|why| format!("{name} {why}"))?;
+                let options = ExpandOptions {
+                    active_only: active.parse().map_err(|_| "invalid activeOnly flag")?,
+                    language_refset: Some(local.dialect),
+                    ..ExpandOptions::default()
+                };
+                match expand(store, url, &options) {
+                    Ok(result) => {
+                        let actual: BTreeSet<_> =
+                            result.contains.into_iter().map(|c| c.code).collect();
+                        let missing = expected.difference(&actual).count();
+                        let extra = actual.difference(&expected).count();
+                        (
+                            missing == 0 && extra == 0 && result.total == total,
+                            format!(
+                                "local={} reference={total} missing={missing} extra={extra}",
+                                result.total
+                            ),
+                        )
+                    }
+                    Err(error) => failure(error),
+                }
+            }
+            _ => return Err("unexpected operation or field count".into()),
+        };
+        let status = if matches {
+            "match"
+        } else {
+            differences = differences.checked_add(1).ok_or("case count overflow")?;
+            "difference"
+        };
+        output.push(format!("{name} {operation} {status} {detail}"));
+    }
+    if names.is_empty() {
+        return Err("capture has no cases".into());
+    }
+    output.push(format!("cases={} differences={differences}", names.len()));
+    Ok(Report {
+        lines: output,
+        differences,
+    })
+}
+
+fn run() -> Result<Report, String> {
+    let args: Vec<_> = std::env::args_os()
+        .skip(1)
+        .map(|s| s.into_string().map_err(|_| "expected UTF-8 arguments"))
+        .collect::<Result<_, _>>()?;
+    let [module, date, dialect, file, base, rest @ ..] = args.as_slice() else {
+        return Err(
+            "usage: compare_release MODULE DATE DIALECT CAPTURE.tsv BASE [EXTENSION]".into(),
+        );
+    };
+    if rest.len() > 1 {
+        return Err("expected at most one extension".into());
+    }
+    let ctx = Context::parse(module, date, dialect)?;
+    let capture = std::fs::read_to_string(file).map_err(|_| "cannot read UTF-8 capture")?;
+    let store = ctx.load(base, rest.first().map(String::as_str))?;
+    compare(&store, &ctx, &capture)
+}
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(report) => {
+            if writeln!(io::stdout().lock(), "{}", report.lines.join("\n")).is_err()
+                || report.differences != 0
+            {
+                return ExitCode::FAILURE;
+            }
+            ExitCode::SUCCESS
+        }
+        Err(reason) => {
+            let _ = writeln!(io::stderr().lock(), "comparison refused: {reason}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use snomed_core::components::{Concept, Description};
+    use snomed_core::constants::*;
+
+    const HEADER: &str =
+        "reference\tfictional-1.0\t900000000000207008\t20250801\t900000000000509007\n";
+    const ALL: &str = "http://snomed.info/sct?fhir_vs";
+
+    fn context() -> Context {
+        Context {
+            module: CORE_MODULE,
+            date: EffectiveTime::new_unchecked(20250801),
+            dialect: US_ENGLISH_LANGUAGE_REFSET,
+        }
+    }
+
+    fn fixture() -> SnapshotStore {
+        let mut builder = SnapshotStoreBuilder::new();
+        for id in [ROOT_CONCEPT, CORE_MODULE] {
+            builder.add_concept(Concept {
+                id,
+                effective_time: context().date,
+                active: id == ROOT_CONCEPT,
+                module_id: CORE_MODULE,
+                definition_status_id: PRIMITIVE,
+            });
+        }
+        builder.add_description(Description {
+            id: SctId::compose(1000, ComponentType::Description, None).unwrap(),
+            concept_id: ROOT_CONCEPT,
+            effective_time: context().date,
+            active: true,
+            module_id: CORE_MODULE,
+            language_code: "en".into(),
+            type_id: FULLY_SPECIFIED_NAME,
+            term: "Fictional label".into(),
+            case_significance_id: CASE_INSENSITIVE,
+        });
+        builder.build()
+    }
+
+    #[test]
+    fn compare_complete_pages_in_any_code_order_and_distinguish_absent_display() {
+        let capture = format!(
+            "{HEADER}lookup\ta\t{ROOT_CONCEPT}\tFictional label\n\
+            lookup\tb\t{CORE_MODULE}\t\n\
+            subsumes\tc\t{ROOT_CONCEPT}\t{ROOT_CONCEPT}\tequivalent\n\
+            expand\td\t{ALL}\tfalse\t2\npage\t0\t{CORE_MODULE}\npage\t1\t{ROOT_CONCEPT}\n\
+            expand\te\t{ALL}\ttrue\t1\npage\t0\t{ROOT_CONCEPT}\n\
+            expand\tf\t{ALL}=refset\tfalse\t0\n"
+        );
+        let report = compare(&fixture(), &context(), &capture.replace('\n', "\r\n")).unwrap();
+        assert_eq!(report.differences, 0);
+        let output = report.lines.join("\n");
+        assert!(output.contains("cases=6 differences=0"));
+        assert!(!output.contains("Fictional label"));
+    }
+
+    #[test]
+    fn count_set_differences_even_at_equal_totals_without_printing_case_data() {
+        let capture = format!(
+            "{HEADER}lookup\ta\t{ROOT_CONCEPT}\tPrivate label\n\
+            subsumes\tb\t{ROOT_CONCEPT}\t{ROOT_CONCEPT}\tsubsumes\n\
+            expand\tc\t{ALL}\ttrue\t1\npage\t0\t{CORE_MODULE}\n\
+            expand\td\t{ALL}=ecl/PrivateInput!\ttrue\t0"
+        );
+        let report = compare(&fixture(), &context(), &capture).unwrap();
+        assert_eq!(report.differences, 4);
+        let output = report.lines.join("\n");
+        assert!(output.contains("missing=1 extra=1"));
+        assert!(output.contains("display differs"));
+        assert!(output.contains("local=equivalent reference=subsumes"));
+        assert!(!output.contains("Private"));
+        assert!(!output.contains("Fictional"));
+        assert!(!output.contains(&ROOT_CONCEPT.to_string()));
+    }
+
+    #[test]
+    fn reject_wrong_context_and_unusable_cases() {
+        let store = fixture();
+        let case = format!("lookup\ta\t{ROOT_CONCEPT}\t");
+        for header in [
+            HEADER.replace("20250801", "20250802"),
+            HEADER.replace(&CORE_MODULE.to_string(), &ROOT_CONCEPT.to_string()),
+            HEADER.replace(
+                &US_ENGLISH_LANGUAGE_REFSET.to_string(),
+                &ROOT_CONCEPT.to_string(),
+            ),
+            HEADER.replace("20250801", "20250230"),
+        ] {
+            assert!(compare(&store, &context(), &format!("{header}{case}")).is_err());
+        }
+        for body in [
+            "",
+            "lookup\ta\tbogus\t",
+            "page\t0",
+            "lookup\tbad name\t138875005\t",
+            &format!("{case}\n{case}"),
+            &format!("expand\ta\t{ALL}\tmaybe\t0"),
+        ] {
+            assert!(compare(&store, &context(), &format!("{HEADER}{body}")).is_err());
+        }
+    }
+
+    #[test]
+    fn reject_partial_overlapping_duplicate_and_oversized_pages() {
+        let store = fixture();
+        let header = format!("{HEADER}expand\tset\t{ALL}\tfalse\t2\n");
+        for pages in [
+            String::new(),
+            format!("page\t0\t{ROOT_CONCEPT}"),
+            format!("page\t0\t{ROOT_CONCEPT}\npage\t0\t{CORE_MODULE}"),
+            format!("page\t0\t{ROOT_CONCEPT}\npage\t2\t{CORE_MODULE}"),
+            format!("page\t0\t{ROOT_CONCEPT}\npage\t1\t{ROOT_CONCEPT}"),
+            format!("page\t0\t{ROOT_CONCEPT}\t{CORE_MODULE}\t{US_ENGLISH_LANGUAGE_REFSET}"),
+            format!(
+                "page\t0\t{ROOT_CONCEPT}\t{CORE_MODULE}\npage\t2\t{US_ENGLISH_LANGUAGE_REFSET}"
+            ),
+            "page\t0".into(),
+        ] {
+            assert!(compare(&store, &context(), &format!("{header}{pages}")).is_err());
+        }
+    }
+}

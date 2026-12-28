@@ -14,6 +14,13 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Added
+
+- The `snomed-fhir` example `compare_release` compares displays,
+  subsumption outcomes and complete expansion code sets with a local
+  reference capture. It checks the edition, date and dialect before
+  reporting differences without display text or response bodies.
+
 ## [0.69.0] — 2026-12-28
 
 ### Changed

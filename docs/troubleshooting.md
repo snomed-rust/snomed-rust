@@ -101,6 +101,54 @@ The example exits with an error if either directory loads no supported
 Snapshot files or structural validation reports findings. Share aggregate
 measurements and keep RF2 files and detailed error output local.
 
+### Comparing FHIR operations with a reference server
+
+After the import rehearsal, use the [comparison example](../snomed-fhir/examples/compare_release.rs)
+to check successful `$lookup`, `$subsumes` and `$expand` answers offline.
+Use an authorized reference server for the same release. Keep its responses
+and the normalized capture outside the repository. Use synthetic case names
+and exclude patient data. The example performs no network requests.
+
+```sh
+cargo run --release -p snomed-fhir --example compare_release -- \
+    "$module" "$date" "$dialect" "$capture" "$base" "$extension"
+```
+
+Omit the final argument for a standalone edition. Take the local edition
+module SCTID, eight-digit release date and language refset SCTID from
+your deployment. Confirm the server's language selection maps to this
+same dialect. The example checks these values against the capture and
+checks the local module concept, dialect membership and dates on the
+last directory's Snapshot files. The operator identifies the edition
+because a snapshot can contain several modules. Skipped files or
+validation findings require review before comparison.
+
+Prepare a UTF-8 file with literal tabs between fields, one row per line,
+without quoting. Start with one `reference` row, followed by named cases.
+Use only ASCII letters, digits, dots, underscores, plus signs and hyphens
+for the reference software version and unique case names. The example
+includes those labels in the report.
+
+| First field | Remaining fields in order |
+|---|---|
+| `reference` | Server software version, edition module SCTID, YYYYMMDD, language refset SCTID |
+| `lookup` | Case name, concept SCTID, exact display text (empty final field for an absent display) |
+| `subsumes` | Case name, code A, code B, outcome (`equivalent`, `subsumes`, `subsumed-by`, `not-subsumed`) |
+| `expand` | Case name, canonical unversioned implicit value set URL, `activeOnly` (`true` or `false`), total |
+| `page` | Zero-based offset followed by one field per concept SCTID |
+
+Use an unfiltered, single-system expansion. Follow each `expand` row
+immediately with every page, starting at zero. A zero total takes no
+pages. The example checks offsets and distinct codes against the total
+before comparing the complete sets regardless of code order.
+
+Exit 0 means all cases matched. Exit 1 indicates a difference or an
+output failure. Exit 2 means input or context checks failed. Record case
+names, versions, counts and reasons. For an expansion, `missing` counts
+codes present only on the reference server and `extra` counts codes
+present only locally. Investigate differences locally before sharing
+aggregate findings.
+
 ## "ECL / OWL parsing fails with `NotYetImplemented`"
 
 Both `snomed-ecl` and `snomed-owl` implement real, documented subsets of

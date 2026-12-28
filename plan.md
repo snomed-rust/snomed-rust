@@ -319,8 +319,9 @@ records the corpus pin, individual rejections, and comparison method.
 For FHIR, an active order-zero descriptor or active membership establishes
 a refset definition. This keeps empty refsets discoverable and preserves
 partial loads without descriptors (spec/11 rule 8). Use the licensed-release
-rehearsal for an optional comparison of the three shared operations. HTTP
-integration belongs in `fhir-loco`.
+rehearsal for an optional comparison of the three shared operations.
+The `snomed-fhir` example `compare_release` reads a private local TSV
+capture from the operator. HTTP integration belongs in `fhir-loco`.
 
 Keep on-demand traversal until a consumer workload justifies the build and
 memory costs of an index. The [hierarchy baseline](BENCHMARKS.md#repeated-descendant-queries)
