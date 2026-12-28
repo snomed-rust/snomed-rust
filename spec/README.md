@@ -75,7 +75,7 @@ binding on this workspace in the same way):
 | [rust-bench.md](rust-bench.md) | Criterion benchmarks: what is measured and how | `benches/` |
 | [rust-coverage.md](rust-coverage.md) | 100% exact production regions/functions/lines/branches coverage gate | `.github/workflows/ci.yml`, `bin/check-production-coverage` |
 | [rust-checked-arithmetic/](rust-checked-arithmetic/index.md) | Checked arithmetic, overflow policy, and input validation rules | `Cargo.toml`, `clippy.toml`, `snomed/tests/checked_arithmetic/`, every crate |
-| [release-binaries/](release-binaries/index.md) | Prebuilt `snomed` binaries on each GitHub release | `.github/workflows/release.yml`, `packaging/homebrew/`, `packaging/winget/` |
+| [release-binaries/](release-binaries/index.md) | Prebuilt `snomed` binaries on each GitHub release | `.github/workflows/release.yml`, `packaging/debian/`, `packaging/homebrew/`, `packaging/winget/` |
 | [rust-api-stability.md](rust-api-stability.md) | Which public enums are `#[non_exhaustive]`, and why the ASTs are not | every crate's public enums |
 | [rust-no-unsafe/](rust-no-unsafe/index.md) | No `unsafe` anywhere; `#![forbid(unsafe_code)]` at every crate root | every crate root, including `fuzz/` and `benches/`; `snomed/tests/crate_roots/` |
 | [licenses/](licenses/index.md) | Multi-license policy and verbatim texts | `Cargo.toml`, `LICENSE.md`, `LICENSES/` |
@@ -94,6 +94,7 @@ binding on this workspace in the same way):
 | [monorepo-github-pages/](monorepo-github-pages/index.md) | The GitHub Pages site publishes via `git subtree` to a read-only sibling repo (`snomed-rust/snomed-rust.github.io`), never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
 | [tests/optimizations/](tests/optimizations/index.md) | Local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and multi-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
 | [containerization-with-podman/](containerization-with-podman/index.md) | Rootless Podman, `Containerfile`, OCI images, `FROM scratch` static runtime, supply-chain independence, SBOM/provenance/signing, and offline verification | `Containerfile`, `.containerignore`, `packaging/container/`, `bin/container-*`, `docs/containers.md` |
+| [cargo-dist/](cargo-dist/index.md) | `cargo-dist` `0.33.1` archive and installer planning alongside the SHA-pinned release workflow | `dist-workspace.toml`, `Cargo.toml`, `bin/install-cargo-dist`, `bin/check-dist`, `.github/workflows/ci.yml` |
 
 `spec/10` is six files because it outgrew the 40 KB per-document budget
 three times — first splitting the unimplemented-construct list out of

@@ -32,6 +32,7 @@ The project homepage serves website-appropriate versions of this file at
 The `snomed` command:
 
 - macOS, Linux: `brew install snomed-rust/tap/snomed`
+- Debian, Ubuntu: `sudo apt install snomed` (after adding the signed APT repository at <https://snomed-rust.github.io/apt>; see [INSTALL.md](INSTALL.md))
 - Windows: `winget install snomed` (identifier `snomed-rust.snomed`). Not available until Microsoft accepts the package; until then, download the Windows archive from the [releases page](https://github.com/snomed-rust/snomed-rust/releases)
 - Any system with Rust: `cargo install snomed-cli`
 
@@ -80,6 +81,7 @@ Details, upgrading, and uninstalling: [INSTALL.md](INSTALL.md)
 - [spec/llms-json-and-llms-txt/index.md](spec/llms-json-and-llms-txt/index.md): this file and `llms.json` — purpose, size budget, and link-target rule
 - [spec/tests/optimizations/index.md](spec/tests/optimizations/index.md): local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication
 - [spec/containerization-with-podman/index.md](spec/containerization-with-podman/index.md): rootless Podman, `Containerfile`, `FROM scratch` OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification
+- [spec/cargo-dist/index.md](spec/cargo-dist/index.md): `cargo-dist` `0.33.1` archive and installer planning alongside the SHA-pinned release workflow
 
 ## Process
 

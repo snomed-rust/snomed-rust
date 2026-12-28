@@ -31,6 +31,7 @@ them, are outside this repository.
 | The documentation site | TLS served by GitHub Pages | Key exchange, now (public pages) | Browsers | GitHub |
 | Continuous integration | TLS and checkout inside GitHub Actions | Theirs | GitHub | GitHub |
 | Commit, tag, and OCI release signing | Ed25519 SSH key (`git` and `ssh-keygen -Y`) | Later | Anyone who verifies history or OCI archives | Maintainer |
+| Debian APT repository signing | OpenPGP Ed25519 key (`gpg`, `82BF111F447042D14B08AF68D2724C1A0E3153FD`) | Later | `apt`, `gpgv`, and `sqv` clients | Maintainer |
 | SSH host and authentication keys | Elliptic curve or RSA | Later | Forges | Maintainer, forges |
 | Registry and lockfile checksums | SHA-256 | No | crates.io, npm | Theirs |
 

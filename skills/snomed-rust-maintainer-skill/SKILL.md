@@ -62,7 +62,9 @@ All ten crates share one version and publish together in dependency order (`snom
 `snomed-store` -> `snomed-classify` -> `snomed-ecl` -> `snomed-fake` -> `snomed-fhir` -> `snomed-cli` -> `snomed`); never a subset. Pre-1.0: a minor bump may
 break. An agent may judge a release ready only if: CI green on the exact pushed commit; `CHANGELOG.md` `[Unreleased]` accurate against the
 diff with the version computed from it; no new dependency, no release content, no unrecorded `plan.md` open-decision resolved; scoped to the
-full ten. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Trusted
+full ten. Then tag and `cargo publish` in order, stopping at the first failure; yanking and other undo stays with the maintainer. Update
+Homebrew (`packaging/homebrew/write-formula`), the signed APT repository (`packaging/debian/write-apt-repo`, published to `snomed-rust/apt`),
+and winget (`packaging/winget/write-manifests`) after the release workflow finishes. Validate `cargo-dist` planning with `bin/check-dist` (`dist-workspace.toml`, `spec/cargo-dist/index.md`). Trusted
 publishing: `spec/trusted-publishing`. The current version is in `Cargo.toml`; unreleased changes are in `CHANGELOG.md` `[Unreleased]`. A bump also touches `SECURITY.md`, `CITATION.cff`, `INSTALL.md`, `NEWS.md`, and `skills/snomed-rust-skill`.
 
 ## Pitfalls

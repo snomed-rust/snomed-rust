@@ -86,3 +86,8 @@ incremental = false
 # RCA-ENF-4: overflow checks are a backstop in release builds.
 [profile.release]
 overflow-checks = true
+
+# spec/cargo-dist rule 1: inherits overflow-checks = true from [profile.release] (RCA-ENF-4).
+[profile.dist]
+inherits = "release"
+lto = "thin"

@@ -1,0 +1,1136 @@
+#!/usr/bin/env python3
+"""Write Debian `.deb` packages and a signed APT repository from release archives.
+
+Implements spec/release-binaries rule 10 using the Python 3 standard library only
+(zero external Python or Cargo dependencies).
+
+Usage:
+  packaging/debian/write-apt-repo VERSION ARCHIVE_DIR OUTPUT_DIR
+      [--gpg-key FINGERPRINT | --unsigned] [--keyring-asc FILE]
+      [--gnupghome DIR] [--date EPOCH]
+  packaging/debian/write-apt-repo --self-test
+
+ARCHIVE_DIR holds the release's static Linux `.tar.gz` archives and SHA256SUMS.
+OUTPUT_DIR is created if missing; existing packages in pool/main/s/snomed/ are
+preserved, and rebuilding an already-present VERSION is refused (rule 5).
+
+SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+Health Terminology Standards Development Organisation (IHTSDO). Use of the
+trademarks does not constitute endorsement of this product by IHTSDO.
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import functools
+import gzip
+import hashlib
+import io
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+DEFAULT_GPG_KEY = "82BF111F447042D14B08AF68D2724C1A0E3153FD"
+MAINTAINER = "Joel Parker Henderson <joel@joelparkerhenderson.com>"
+HOMEPAGE = "https://github.com/snomed-rust/snomed-rust"
+APT_URI = "https://snomed-rust.github.io/apt"
+APT_REPO_URL = "https://github.com/snomed-rust/apt"
+KEYRING_ASC_NAME = "snomed-rust-archive-keyring.asc"
+KEYRING_GPG_NAME = "snomed-rust-archive-keyring.gpg"
+SOURCES_NAME = "snomed-rust.sources"
+SUITE = "stable"
+COMPONENT = "main"
+POOL_REL = "pool/main/s/snomed"
+TARGETS: Tuple[Tuple[str, str, int], ...] = (
+    ("amd64", "x86_64-unknown-linux-musl", 62),   # EM_X86_64
+    ("arm64", "aarch64-unknown-linux-musl", 183),  # EM_AARCH64
+)
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+([~+.-][0-9A-Za-z.-]+)?$")
+HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+HEX40_RE = re.compile(r"^[0-9A-Fa-f]{40}$")
+TRADEMARK_NOTICE = (
+    "SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International\n"
+    "Health Terminology Standards Development Organisation (IHTSDO). Use of the\n"
+    "trademarks does not constitute endorsement of this product by IHTSDO."
+)
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MONTHS = (
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+)
+
+
+def die(msg: str) -> None:
+    print(f"error: {msg}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def format_rfc2822_utc(epoch: int) -> str:
+    tm = time.gmtime(epoch)
+    return (
+        f"{WEEKDAYS[tm.tm_wday]}, {tm.tm_mday:02d} {MONTHS[tm.tm_mon - 1]} "
+        f"{tm.tm_year:04d} {tm.tm_hour:02d}:{tm.tm_min:02d}:{tm.tm_sec:02d} UTC"
+    )
+
+
+def crc24_openpgp(data: bytes) -> int:
+    crc = 0xB704CE
+    for byte in data:
+        crc ^= byte << 16
+        for _ in range(8):
+            crc <<= 1
+            if crc & 0x1000000:
+                crc ^= 0x1864CFB
+    return crc & 0xFFFFFF
+
+
+def parse_ascii_armored_public_key(armor: str) -> Tuple[bytes, str]:
+    """Decode an ASCII-armored OpenPGP public key, check CRC-24, and return (raw_gpg, v4_fpr)."""
+    lines = armor.splitlines()
+    in_block = False
+    in_body = False
+    b64_lines: List[str] = []
+    crc_b64: Optional[str] = None
+    for raw in lines:
+        line = raw.strip()
+        if line == "-----BEGIN PGP PUBLIC KEY BLOCK-----":
+            in_block = True
+            in_body = False
+            continue
+        if not in_block:
+            continue
+        if line == "-----END PGP PUBLIC KEY BLOCK-----":
+            break
+        if not in_body:
+            if line == "":
+                in_body = True
+            continue
+        if line.startswith("="):
+            crc_b64 = line[1:]
+            break
+        if line:
+            b64_lines.append(line)
+
+    if not in_block or not b64_lines:
+        raise ValueError("no ASCII-armored PGP public key block found")
+    raw_bytes = base64.b64decode("".join(b64_lines), validate=True)
+    if crc_b64 is None:
+        raise ValueError("missing CRC-24 checksum line in PGP public key block")
+    expected_crc_bytes = base64.b64decode(crc_b64, validate=True)
+    if len(expected_crc_bytes) != 3:
+        raise ValueError("invalid CRC-24 checksum length in PGP public key block")
+    expected_crc = int.from_bytes(expected_crc_bytes, "big")
+    actual_crc = crc24_openpgp(raw_bytes)
+    if actual_crc != expected_crc:
+        raise ValueError(
+            f"PGP armor CRC-24 mismatch: got {actual_crc:06X}, expected {expected_crc:06X}"
+        )
+
+    fpr = compute_primary_v4_fingerprint(raw_bytes)
+    return raw_bytes, fpr
+
+
+def compute_primary_v4_fingerprint(packets: bytes) -> str:
+    """Compute the RFC 4880 v4 SHA-1 fingerprint of the first public-key packet."""
+    if not packets:
+        raise ValueError("empty OpenPGP keyring")
+    ctb = packets[0]
+    if (ctb & 0x80) == 0:
+        raise ValueError("invalid OpenPGP packet header byte")
+
+    if ctb & 0x40:
+        # New-format packet header.
+        tag = ctb & 0x3F
+        if len(packets) < 2:
+            raise ValueError("truncated OpenPGP new-format packet header")
+        l1 = packets[1]
+        if l1 < 192:
+            plen, start = l1, 2
+        elif l1 < 224:
+            if len(packets) < 3:
+                raise ValueError("truncated OpenPGP 2-octet packet length")
+            plen, start = ((l1 - 192) << 8) + packets[2] + 192, 3
+        elif l1 == 255:
+            if len(packets) < 6:
+                raise ValueError("truncated OpenPGP 5-octet packet length")
+            plen, start = struct.unpack(">I", packets[2:6])[0], 6
+        else:
+            raise ValueError("partial body length is not allowed for public key packets")
+    else:
+        # Old-format packet header.
+        tag = (ctb >> 2) & 0x0F
+        len_type = ctb & 0x03
+        if len_type == 0:
+            if len(packets) < 2:
+                raise ValueError("truncated OpenPGP 1-octet length")
+            plen, start = packets[1], 2
+        elif len_type == 1:
+            if len(packets) < 3:
+                raise ValueError("truncated OpenPGP 2-octet length")
+            plen, start = struct.unpack(">H", packets[1:3])[0], 3
+        elif len_type == 2:
+            if len(packets) < 5:
+                raise ValueError("truncated OpenPGP 4-octet length")
+            plen, start = struct.unpack(">I", packets[1:5])[0], 5
+        else:
+            raise ValueError("indeterminate packet length is not supported for public key packets")
+
+    if tag != 6:
+        raise ValueError(f"expected primary public-key packet (tag 6), found tag {tag}")
+    end = start + plen
+    if end > len(packets):
+        raise ValueError("truncated OpenPGP public-key packet body")
+    body = packets[start:end]
+    if not body or body[0] != 4:
+        ver = body[0] if body else None
+        raise ValueError(f"unsupported OpenPGP key version {ver} (expected version 4)")
+    return hashlib.sha1(b"\x99" + len(body).to_bytes(2, "big") + body).hexdigest().upper()
+
+
+def parse_sha256sums(sums_path: Path) -> Dict[str, str]:
+    if not sums_path.is_file():
+        die(f"SHA256SUMS not found: {sums_path}")
+    entries: Dict[str, str] = {}
+    for lineno, raw in enumerate(sums_path.read_text(encoding="utf-8").splitlines(), start=1):
+        line = raw.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            die(f"malformed line {lineno} in {sums_path}")
+        digest, name = parts[0].lower(), parts[1].lstrip("*").strip()
+        if not HEX64_RE.match(digest):
+            die(f"invalid SHA-256 digest on line {lineno} in {sums_path}")
+        if name in entries:
+            die(f"duplicate checksum entry for {name} in {sums_path}")
+        entries[name] = digest
+    return entries
+
+
+def verify_static_elf(data: bytes, expected_machine: int, label: str) -> None:
+    """Verify data is a 64-bit little-endian static ELF for expected_machine (no PT_INTERP)."""
+    if len(data) < 64:
+        die(f"{label}: binary is too small to be a 64-bit ELF executable")
+    if data[:4] != b"\x7fELF":
+        die(f"{label}: binary is not an ELF executable")
+    if data[4] != 2:
+        die(f"{label}: expected 64-bit ELF (EI_CLASS=2), got {data[4]}")
+    if data[5] != 1:
+        die(f"{label}: expected little-endian ELF (EI_DATA=1), got {data[5]}")
+    e_machine = struct.unpack_from("<H", data, 18)[0]
+    if e_machine != expected_machine:
+        die(
+            f"{label}: unexpected ELF machine {e_machine}, expected {expected_machine}"
+        )
+    e_phoff = struct.unpack_from("<Q", data, 32)[0]
+    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+    if e_phnum == 0 or e_phentsize < 56:
+        die(f"{label}: invalid ELF program header table")
+    table_end = e_phoff + e_phentsize * e_phnum
+    if table_end > len(data):
+        die(f"{label}: ELF program header table extends past end of file")
+    for idx in range(e_phnum):
+        p_type = struct.unpack_from("<I", data, e_phoff + idx * e_phentsize)[0]
+        if p_type == 3:  # PT_INTERP
+            die(f"{label}: binary is dynamically linked (PT_INTERP present); expected static musl binary")
+
+
+def extract_archive(
+    archive_path: Path, version: str, target: str, expected_machine: int
+) -> Tuple[bytes, Dict[str, bytes]]:
+    prefix = f"snomed-{version}-{target}/"
+    binary: Optional[bytes] = None
+    extra_files: Dict[str, bytes] = {}
+    with tarfile.open(archive_path, "r:gz") as tf:
+        for member in tf.getmembers():
+            if not member.isfile():
+                continue
+            name = member.name.lstrip("./")
+            if not name.startswith(prefix):
+                continue
+            rel = name[len(prefix):]
+            if not rel or ".." in Path(rel).parts or rel.startswith("/"):
+                die(f"{archive_path.name}: unsafe member path {member.name}")
+            extracted = tf.extractfile(member)
+            if extracted is None:
+                continue
+            content = extracted.read()
+            if rel == "snomed":
+                binary = content
+            else:
+                extra_files[rel] = content
+    if binary is None:
+        die(f"{archive_path.name}: missing {prefix}snomed binary")
+    assert binary is not None
+    verify_static_elf(binary, expected_machine, f"{archive_path.name}:{prefix}snomed")
+    return binary, extra_files
+
+
+def make_gzip_deterministic(raw: bytes) -> bytes:
+    buf = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0, compresslevel=9) as gz:
+        gz.write(raw)
+    return buf.getvalue()
+
+
+def make_tar_gz(entries: Sequence[Tuple[str, int, Optional[bytes]]]) -> bytes:
+    tar_buf = io.BytesIO()
+    with tarfile.open(fileobj=tar_buf, mode="w", format=tarfile.GNU_FORMAT) as tf:
+        for path, mode, content in entries:
+            ti = tarfile.TarInfo(path)
+            ti.uid = 0
+            ti.gid = 0
+            ti.uname = "root"
+            ti.gname = "root"
+            ti.mtime = 0
+            if content is None:
+                ti.type = tarfile.DIRTYPE
+                ti.mode = mode
+                tf.addfile(ti)
+            else:
+                ti.type = tarfile.REGTYPE
+                ti.mode = mode
+                ti.size = len(content)
+                tf.addfile(ti, io.BytesIO(content))
+    return make_gzip_deterministic(tar_buf.getvalue())
+
+
+def ar_member(name: str, data: bytes) -> bytes:
+    hdr = f"{name:<16}{0:<12}{0:<6}{0:<6}{0o100644:<8o}{len(data):<10}`\n".encode("ascii")
+    if len(hdr) != 60:
+        raise ValueError(f"invalid ar header length for {name}")
+    pad = b"\n" if (len(data) % 2 == 1) else b""
+    return hdr + data + pad
+
+
+def build_copyright_bytes(extra_files: Dict[str, bytes]) -> bytes:
+    parts: List[bytes] = []
+    for key in sorted(extra_files):
+        if key == "LICENSE.md":
+            parts.append(extra_files[key].rstrip(b"\n") + b"\n")
+    for key in sorted(extra_files):
+        if key.startswith("LICENSES/") or key.startswith("THIRD-PARTY/"):
+            parts.append(
+                f"\n--- {key} ---\n".encode("utf-8")
+                + extra_files[key].rstrip(b"\n")
+                + b"\n"
+            )
+    if not parts:
+        for key in ("LICENSE-MIT", "LICENSE-APACHE"):
+            if key in extra_files:
+                parts.append(extra_files[key].rstrip(b"\n") + b"\n")
+    if not parts:
+        parts.append(
+            (
+                "License: MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR "
+                "GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0\n\n"
+                + TRADEMARK_NOTICE
+                + "\n"
+            ).encode("utf-8")
+        )
+    return b"".join(parts)
+
+
+def build_deb_bytes(
+    version: str, arch: str, binary: bytes, extra_files: Dict[str, bytes]
+) -> bytes:
+    file_map: Dict[str, Tuple[int, bytes]] = {
+        "usr/bin/snomed": (0o755, binary),
+    }
+    if "README.md" in extra_files:
+        file_map["usr/share/doc/snomed/README.md"] = (0o644, extra_files["README.md"])
+    file_map["usr/share/doc/snomed/copyright"] = (0o644, build_copyright_bytes(extra_files))
+    for rel, content in sorted(extra_files.items()):
+        if rel.startswith("LICENSES/") or rel.startswith("THIRD-PARTY/"):
+            file_map[f"usr/share/doc/snomed/{rel}"] = (0o644, content)
+
+    dirs = {""}
+    total_bytes = 0
+    for rel, (_, content) in file_map.items():
+        total_bytes += len(content)
+        parent = os.path.dirname(rel)
+        while parent:
+            dirs.add(parent)
+            parent = os.path.dirname(parent)
+
+    data_entries: List[Tuple[str, int, Optional[bytes]]] = []
+    for d in sorted(dirs):
+        data_entries.append((f"./{d}/" if d else "./", 0o755, None))
+    md5_lines: List[str] = []
+    for rel in sorted(file_map):
+        mode, content = file_map[rel]
+        data_entries.append((f"./{rel}", mode, content))
+        md5_lines.append(f"{hashlib.md5(content).hexdigest()}  {rel}\n")
+
+    installed_size = max(1, (total_bytes + 1023) // 1024)
+    control_text = (
+        "Package: snomed\n"
+        f"Version: {version}\n"
+        f"Architecture: {arch}\n"
+        f"Maintainer: {MAINTAINER}\n"
+        f"Installed-Size: {installed_size}\n"
+        "Section: science\n"
+        "Priority: optional\n"
+        f"Homepage: {HOMEPAGE}\n"
+        "Description: command-line toolkit for SNOMED CT release files\n"
+        " Validates identifiers, loads RF2 releases, evaluates the Expression\n"
+        " Constraint Language, classifies OWL axioms, and writes fictional releases.\n"
+        " Ships no SNOMED CT content.\n"
+        " .\n"
+        " SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International\n"
+        " Health Terminology Standards Development Organisation (IHTSDO). Use of the\n"
+        " trademarks does not constitute endorsement of this product by IHTSDO.\n"
+    ).encode("utf-8")
+    md5sums_bytes = "".join(md5_lines).encode("utf-8")
+
+    control_tgz = make_tar_gz([
+        ("./", 0o755, None),
+        ("./control", 0o644, control_text),
+        ("./md5sums", 0o644, md5sums_bytes),
+    ])
+    data_tgz = make_tar_gz(data_entries)
+    return (
+        b"!<arch>\n"
+        + ar_member("debian-binary", b"2.0\n")
+        + ar_member("control.tar.gz", control_tgz)
+        + ar_member("data.tar.gz", data_tgz)
+    )
+
+
+def parse_ar_members(deb_bytes: bytes) -> Dict[str, bytes]:
+    if not deb_bytes.startswith(b"!<arch>\n"):
+        raise ValueError("not a valid ar archive (.deb)")
+    pos = 8
+    members: Dict[str, bytes] = {}
+    while pos < len(deb_bytes):
+        if pos + 60 > len(deb_bytes):
+            raise ValueError("truncated ar member header")
+        hdr = deb_bytes[pos:pos + 60]
+        if hdr[58:60] != b"`\n":
+            raise ValueError("invalid ar member header magic")
+        name = hdr[0:16].decode("ascii").rstrip(" ").rstrip("/")
+        size = int(hdr[48:58].decode("ascii").strip())
+        pos += 60
+        if pos + size > len(deb_bytes):
+            raise ValueError(f"truncated ar member {name}")
+        members[name] = deb_bytes[pos:pos + size]
+        pos += size
+        if size % 2 == 1:
+            pos += 1
+    return members
+
+
+def extract_deb_control(deb_path: Path) -> Dict[str, str]:
+    """Extract RFC 822 stanza fields from control.tar.* inside a .deb file."""
+    members = parse_ar_members(deb_path.read_bytes())
+    ctrl_bytes: Optional[bytes] = None
+    ctrl_mode: Optional[str] = None
+    for name, mode in (
+        ("control.tar.gz", "r:gz"),
+        ("control.tar.xz", "r:xz"),
+        ("control.tar", "r:"),
+    ):
+        if name in members:
+            ctrl_bytes = members[name]
+            ctrl_mode = mode
+            break
+    if ctrl_bytes is None or ctrl_mode is None:
+        raise ValueError(f"{deb_path.name}: missing control.tar.* member")
+    raw_control: Optional[bytes] = None
+    with tarfile.open(fileobj=io.BytesIO(ctrl_bytes), mode=ctrl_mode) as tf:
+        for m in tf.getmembers():
+            if m.isfile() and m.name.lstrip("./") == "control":
+                f = tf.extractfile(m)
+                if f is not None:
+                    raw_control = f.read()
+                break
+    if raw_control is None:
+        raise ValueError(f"{deb_path.name}: missing ./control file")
+
+    fields: Dict[str, str] = {}
+    current_key: Optional[str] = None
+    for line in raw_control.decode("utf-8").splitlines():
+        if line.startswith((" ", "\t")) and current_key is not None:
+            fields[current_key] += "\n" + line
+        elif ":" in line:
+            key, val = line.split(":", 1)
+            current_key = key.strip()
+            fields[current_key] = val.strip()
+    return fields
+
+
+def deb_version_split(ver: str) -> Tuple[int, str, str]:
+    if ":" in ver:
+        epoch_str, rest = ver.split(":", 1)
+        epoch = int(epoch_str)
+    else:
+        epoch, rest = 0, ver
+    if "-" in rest:
+        upstream, revision = rest.rsplit("-", 1)
+    else:
+        upstream, revision = rest, "0"
+    return epoch, upstream, revision
+
+
+def _deb_char_order(ch: str) -> int:
+    if ch == "~":
+        return -1
+    if ch == "":
+        return 0
+    if ch.isalpha():
+        return ord(ch)
+    return ord(ch) + 256
+
+
+def _deb_cmp_part(a: str, b: str) -> int:
+    i, j = 0, 0
+    na, nb = len(a), len(b)
+    while i < na or j < nb:
+        first_diff = 0
+        while (i < na and not a[i].isdigit()) or (j < nb and not b[j].isdigit()):
+            ca = _deb_char_order(a[i]) if i < na and not a[i].isdigit() else 0
+            cb = _deb_char_order(b[j]) if j < nb and not b[j].isdigit() else 0
+            if ca != cb:
+                return -1 if ca < cb else 1
+            if i < na and not a[i].isdigit():
+                i += 1
+            if j < nb and not b[j].isdigit():
+                j += 1
+        while i < na and a[i] == "0":
+            i += 1
+        while j < nb and b[j] == "0":
+            j += 1
+        while i < na and j < nb and a[i].isdigit() and b[j].isdigit():
+            if first_diff == 0 and a[i] != b[j]:
+                first_diff = -1 if a[i] < b[j] else 1
+            i += 1
+            j += 1
+        if i < na and a[i].isdigit():
+            return 1
+        if j < nb and b[j].isdigit():
+            return -1
+        if first_diff != 0:
+            return first_diff
+    return 0
+
+
+def deb_version_cmp(a: str, b: str) -> int:
+    ea, ua, ra = deb_version_split(a)
+    eb, ub, rb = deb_version_split(b)
+    if ea != eb:
+        return -1 if ea < eb else 1
+    c = _deb_cmp_part(ua, ub)
+    if c != 0:
+        return c
+    return _deb_cmp_part(ra, rb)
+
+
+def format_packages_stanza(deb_path: Path, pool_rel: str) -> str:
+    data = deb_path.read_bytes()
+    fields = extract_deb_control(deb_path)
+    ordered_keys = [
+        "Package", "Version", "Architecture", "Maintainer", "Installed-Size",
+        "Depends", "Pre-Depends", "Recommends", "Suggests", "Conflicts",
+        "Replaces", "Provides", "Section", "Priority", "Homepage",
+    ]
+    lines: List[str] = []
+    emitted = set()
+    for key in ordered_keys:
+        if key in fields:
+            lines.append(f"{key}: {fields[key]}")
+            emitted.add(key)
+    for key, val in fields.items():
+        if key not in emitted and key != "Description":
+            lines.append(f"{key}: {val}")
+    lines.append(f"Filename: {pool_rel}/{deb_path.name}")
+    lines.append(f"Size: {len(data)}")
+    lines.append(f"MD5sum: {hashlib.md5(data).hexdigest()}")
+    lines.append(f"SHA1: {hashlib.sha1(data).hexdigest()}")
+    lines.append(f"SHA256: {hashlib.sha256(data).hexdigest()}")
+    lines.append(f"SHA512: {hashlib.sha512(data).hexdigest()}")
+    if "Description" in fields:
+        lines.append(f"Description: {fields['Description']}")
+    return "\n".join(lines) + "\n"
+
+
+def render_apt_readme(fpr: str) -> str:
+    return (
+        "# snomed-rust APT repository\n\n"
+        "Signed Debian and Ubuntu APT repository for the `snomed` command-line tool\n"
+        f"(crate `snomed-cli`, built from [`snomed-rust/snomed-rust`]({HOMEPAGE})).\n"
+        "Provides static musl binaries for `amd64` and `arm64` in a single `stable` suite.\n\n"
+        "## Install\n\n"
+        "```sh\n"
+        "sudo install -d -m 0755 /etc/apt/keyrings\n"
+        f"curl -fsSL {APT_URI}/{KEYRING_GPG_NAME} \\\n"
+        f"  | sudo tee /etc/apt/keyrings/{KEYRING_GPG_NAME} >/dev/null\n"
+        f"sudo chmod 0644 /etc/apt/keyrings/{KEYRING_GPG_NAME}\n"
+        f"gpg --show-keys --with-fingerprint /etc/apt/keyrings/{KEYRING_GPG_NAME}\n"
+        "```\n\n"
+        f"Confirm the fingerprint is `{fpr}`, then add the repository and install:\n\n"
+        "```sh\n"
+        f"curl -fsSL {APT_URI}/{SOURCES_NAME} \\\n"
+        f"  | sudo tee /etc/apt/sources.list.d/{SOURCES_NAME} >/dev/null\n"
+        "sudo apt update\n"
+        "sudo apt install snomed\n"
+        "```\n\n"
+        "## License and trademarks\n\n"
+        "Code: `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR "
+        "OGL-UK-3.0 OR CC-BY-SA-4.0`.\n\n"
+        "This repository ships no SNOMED CT content.\n\n"
+        f"{TRADEMARK_NOTICE}\n"
+    )
+
+
+def verify_with_gpgv(keyring_gpg: Path, target_file: Path, sig_file: Optional[Path], expected_fpr: Optional[str]) -> None:
+    with tempfile.TemporaryDirectory(prefix="snomed-gpgv-") as empty_home:
+        cmd = [
+            "gpgv",
+            "--homedir", empty_home,
+            "--keyring", str(keyring_gpg),
+            "--weak-digest", "SHA1",
+            "--status-fd", "1",
+        ]
+        if sig_file is not None:
+            cmd.extend([str(sig_file), str(target_file)])
+        else:
+            cmd.append(str(target_file))
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            raise RuntimeError(
+                f"gpgv verification failed for {target_file.name}: {res.stderr.strip()} {res.stdout.strip()}"
+            )
+        valid_lines = [ln for ln in res.stdout.splitlines() if ln.startswith("[GNUPG:] VALIDSIG ")]
+        if not valid_lines:
+            raise RuntimeError(f"gpgv produced no VALIDSIG status for {target_file.name}")
+        if expected_fpr and not any(expected_fpr.upper() in ln.upper() for ln in valid_lines):
+            raise RuntimeError(
+                f"gpgv signature fingerprint did not match {expected_fpr}: {valid_lines}"
+            )
+
+
+def sign_and_verify_release(
+    release_path: Path,
+    inrelease_path: Path,
+    release_gpg_path: Path,
+    keyring_gpg: Path,
+    gpg_key: str,
+    gnupghome: Optional[Path],
+) -> None:
+    base = ["gpg", "--yes", "--rfc4880", "--digest-algo", "SHA256", "--local-user", gpg_key]
+    if gnupghome is not None:
+        base.extend(["--homedir", str(gnupghome), "--batch"])
+
+    res_det = subprocess.run(
+        [*base, "--armor", "--detach-sign", "--output", str(release_gpg_path), str(release_path)],
+        capture_output=True,
+        text=True,
+    )
+    if res_det.returncode != 0:
+        raise RuntimeError(f"gpg detach-sign failed: {res_det.stderr.strip()}")
+
+    res_clr = subprocess.run(
+        [*base, "--clearsign", "--output", str(inrelease_path), str(release_path)],
+        capture_output=True,
+        text=True,
+    )
+    if res_clr.returncode != 0:
+        raise RuntimeError(f"gpg clearsign failed: {res_clr.stderr.strip()}")
+
+    expected_fpr = gpg_key.upper() if HEX40_RE.match(gpg_key) else None
+    verify_with_gpgv(keyring_gpg, inrelease_path, None, expected_fpr)
+    verify_with_gpgv(keyring_gpg, release_path, release_gpg_path, expected_fpr)
+
+
+def build_apt_repo(
+    version: str,
+    archive_dir: Path,
+    output_dir: Path,
+    *,
+    gpg_key: str,
+    unsigned: bool,
+    keyring_asc: Path,
+    gnupghome: Optional[Path],
+    epoch: int,
+) -> Path:
+    if not VERSION_RE.match(version):
+        die(f"invalid Debian package version: {version}")
+    if not keyring_asc.is_file():
+        die(f"keyring file not found: {keyring_asc}")
+
+    armor_text = keyring_asc.read_text(encoding="utf-8")
+    try:
+        keyring_gpg_bytes, key_fpr = parse_ascii_armored_public_key(armor_text)
+    except ValueError as exc:
+        die(f"invalid keyring {keyring_asc}: {exc}")
+
+    if not unsigned and HEX40_RE.match(gpg_key) and key_fpr != gpg_key.upper():
+        die(
+            f"keyring {keyring_asc} fingerprint {key_fpr} does not match --gpg-key {gpg_key.upper()}"
+        )
+
+    sums = parse_sha256sums(archive_dir / "SHA256SUMS")
+
+    # Verify every Linux archive before touching output_dir.
+    verified_inputs: List[Tuple[str, bytes, Dict[str, bytes]]] = []
+    for arch, target, machine in TARGETS:
+        archive_name = f"snomed-{version}-{target}.tar.gz"
+        if archive_name not in sums:
+            die(f"{archive_name} has no checksum in {archive_dir / 'SHA256SUMS'}")
+        archive_path = archive_dir / archive_name
+        if not archive_path.is_file():
+            die(f"archive not found: {archive_path}")
+        actual = sha256_file(archive_path)
+        if actual != sums[archive_name]:
+            die(f"{archive_name} does not match {archive_dir / 'SHA256SUMS'}")
+        deb_dest = output_dir / POOL_REL / f"snomed_{version}_{arch}.deb"
+        if deb_dest.exists():
+            die(f"refusing to replace existing package {deb_dest}")
+        binary, extra_files = extract_archive(archive_path, version, target, machine)
+        verified_inputs.append((arch, binary, extra_files))
+
+    with tempfile.TemporaryDirectory(prefix="snomed-apt-stage-") as tmp:
+        stage = Path(tmp) / "repo"
+        stage_pool = stage / POOL_REL
+        stage_pool.mkdir(parents=True)
+
+        existing_pool = output_dir / POOL_REL
+        if existing_pool.is_dir():
+            for existing in sorted(existing_pool.glob("*.deb")):
+                shutil.copy2(existing, stage_pool / existing.name)
+
+        for arch, binary, extra_files in verified_inputs:
+            deb_bytes = build_deb_bytes(version, arch, binary, extra_files)
+            (stage_pool / f"snomed_{version}_{arch}.deb").write_bytes(deb_bytes)
+
+        suite_dir = stage / "dists" / SUITE
+        release_entries: List[Tuple[str, bytes]] = []
+        for arch, _, _ in TARGETS:
+            bin_dir = suite_dir / COMPONENT / f"binary-{arch}"
+            by_hash_dir = bin_dir / "by-hash" / "SHA256"
+            by_hash_dir.mkdir(parents=True)
+
+            debs = list(stage_pool.glob(f"*_{arch}.deb"))
+            debs_meta: List[Tuple[str, str, Path]] = []
+            for p in debs:
+                ctrl = extract_deb_control(p)
+                debs_meta.append((ctrl["Package"], ctrl["Version"], p))
+
+            def _cmp(lhs: Tuple[str, str, Path], rhs: Tuple[str, str, Path]) -> int:
+                if lhs[0] != rhs[0]:
+                    return -1 if lhs[0] < rhs[0] else 1
+                c = deb_version_cmp(lhs[1], rhs[1])
+                if c != 0:
+                    return c
+                if lhs[2].name == rhs[2].name:
+                    return 0
+                return -1 if lhs[2].name < rhs[2].name else 1
+
+            debs_meta.sort(key=functools.cmp_to_key(_cmp))
+            packages_bytes = "\n".join(
+                format_packages_stanza(p, POOL_REL) for _, _, p in debs_meta
+            ).encode("utf-8")
+            packages_gz_bytes = make_gzip_deterministic(packages_bytes)
+            comp_release_bytes = (
+                f"Archive: {SUITE}\n"
+                "Origin: snomed-rust\n"
+                "Label: snomed-rust\n"
+                f"Component: {COMPONENT}\n"
+                f"Architecture: {arch}\n"
+            ).encode("utf-8")
+
+            for filename, payload in (
+                ("Packages", packages_bytes),
+                ("Packages.gz", packages_gz_bytes),
+                ("Release", comp_release_bytes),
+            ):
+                (bin_dir / filename).write_bytes(payload)
+                digest = sha256_bytes(payload)
+                (by_hash_dir / digest).write_bytes(payload)
+                release_entries.append((f"{COMPONENT}/binary-{arch}/{filename}", payload))
+
+        release_entries.sort(key=lambda item: item[0])
+        sha256_lines = [
+            f" {hashlib.sha256(payload).hexdigest()} {len(payload):16d} {rel}\n"
+            for rel, payload in release_entries
+        ]
+        sha512_lines = [
+            f" {hashlib.sha512(payload).hexdigest()} {len(payload):16d} {rel}\n"
+            for rel, payload in release_entries
+        ]
+        release_bytes = (
+            "Origin: snomed-rust\n"
+            "Label: snomed-rust\n"
+            f"Suite: {SUITE}\n"
+            f"Codename: {SUITE}\n"
+            f"Date: {format_rfc2822_utc(epoch)}\n"
+            f"Architectures: {' '.join(a for a, _, _ in TARGETS)}\n"
+            f"Components: {COMPONENT}\n"
+            "Acquire-By-Hash: yes\n"
+            "Description: APT repository for the snomed command-line toolkit\n"
+            "SHA256:\n"
+            + "".join(sha256_lines)
+            + "SHA512:\n"
+            + "".join(sha512_lines)
+        ).encode("utf-8")
+        release_path = suite_dir / "Release"
+        release_path.write_bytes(release_bytes)
+
+        (stage / ".nojekyll").write_bytes(b"")
+        (stage / KEYRING_ASC_NAME).write_text(armor_text, encoding="utf-8")
+        stage_keyring_gpg = stage / KEYRING_GPG_NAME
+        stage_keyring_gpg.write_bytes(keyring_gpg_bytes)
+        (stage / SOURCES_NAME).write_text(
+            "Types: deb\n"
+            f"URIs: {APT_URI}\n"
+            f"Suites: {SUITE}\n"
+            f"Components: {COMPONENT}\n"
+            f"Signed-By: /etc/apt/keyrings/{KEYRING_GPG_NAME}\n",
+            encoding="utf-8",
+        )
+        (stage / "README.md").write_text(render_apt_readme(key_fpr), encoding="utf-8")
+
+        if not unsigned:
+            try:
+                sign_and_verify_release(
+                    release_path=release_path,
+                    inrelease_path=suite_dir / "InRelease",
+                    release_gpg_path=suite_dir / "Release.gpg",
+                    keyring_gpg=stage_keyring_gpg,
+                    gpg_key=gpg_key,
+                    gnupghome=gnupghome,
+                )
+            except RuntimeError as exc:
+                die(str(exc))
+
+        # Publish staged files into output_dir only after signing and verification succeed.
+        output_dir.mkdir(parents=True, exist_ok=True)
+        dest_pool = output_dir / POOL_REL
+        dest_pool.mkdir(parents=True, exist_ok=True)
+        for p in sorted(stage_pool.glob("*.deb")):
+            shutil.copy2(p, dest_pool / p.name)
+
+        dest_suite = output_dir / "dists" / SUITE
+        dest_suite.parent.mkdir(parents=True, exist_ok=True)
+        if dest_suite.exists():
+            shutil.rmtree(dest_suite)
+        shutil.copytree(suite_dir, dest_suite)
+
+        for name in (".nojekyll", "README.md", KEYRING_ASC_NAME, KEYRING_GPG_NAME, SOURCES_NAME):
+            shutil.copy2(stage / name, output_dir / name)
+
+    return output_dir
+
+
+def _make_synthetic_elf(e_machine: int, *, dynamic: bool = False) -> bytes:
+    """Construct a minimal 120-byte valid 64-bit little-endian ELF executable header."""
+    e_ident = b"\x7fELF\x02\x01\x01" + b"\x00" * 9
+    ehdr = e_ident + struct.pack(
+        "<HHIQQQIHHHHHH",
+        2,          # ET_EXEC
+        e_machine,
+        1,          # EV_CURRENT
+        0x400000,   # e_entry
+        64,         # e_phoff
+        0,          # e_shoff
+        0,          # e_flags
+        64,         # e_ehsize
+        56,         # e_phentsize
+        1,          # e_phnum
+        0,          # e_shentsize
+        0,          # e_shnum
+        0,          # e_shstrndx
+    )
+    p_type = 3 if dynamic else 1  # PT_INTERP vs PT_LOAD
+    phdr = struct.pack(
+        "<IIQQQQQQ",
+        p_type,
+        5,          # PF_R | PF_X
+        0,
+        0x400000,
+        0x400000,
+        120,
+        120,
+        0x1000,
+    )
+    assert len(ehdr) == 64 and len(phdr) == 56
+    return ehdr + phdr
+
+
+def _write_synthetic_release(
+    dist_dir: Path,
+    version: str,
+    *,
+    amd64_elf: Optional[bytes] = None,
+    arm64_elf: Optional[bytes] = None,
+    tamper_checksum: bool = False,
+    omit_arm64: bool = False,
+) -> None:
+    dist_dir.mkdir(parents=True, exist_ok=True)
+    sums_lines: List[str] = []
+    for arch, target, machine in TARGETS:
+        if omit_arm64 and arch == "arm64":
+            continue
+        elf = (amd64_elf if arch == "amd64" else arm64_elf) or _make_synthetic_elf(machine)
+        stem = f"snomed-{version}-{target}"
+        archive = dist_dir / f"{stem}.tar.gz"
+        with tarfile.open(archive, "w:gz") as tf:
+            for rel, payload in (
+                (f"{stem}/snomed", elf),
+                (f"{stem}/README.md", b"# snomed\n"),
+                (f"{stem}/LICENSE.md", b"License text\n"),
+                (f"{stem}/LICENSES/MIT.txt", b"MIT\n"),
+                (f"{stem}/THIRD-PARTY/clap.txt", b"clap license\n"),
+            ):
+                ti = tarfile.TarInfo(rel)
+                ti.size = len(payload)
+                ti.mode = 0o755 if rel.endswith("/snomed") else 0o644
+                tf.addfile(ti, io.BytesIO(payload))
+        digest = "0" * 64 if (tamper_checksum and arch == "arm64") else sha256_file(archive)
+        sums_lines.append(f"{digest}  {archive.name}\n")
+    (dist_dir / "SHA256SUMS").write_text("".join(sums_lines), encoding="utf-8")
+
+
+def run_self_test() -> None:
+    script = Path(__file__).resolve()
+    default_asc = script.parent / KEYRING_ASC_NAME
+    if not default_asc.is_file():
+        die(f"self-test failed: missing {default_asc}")
+    _, fpr = parse_ascii_armored_public_key(default_asc.read_text(encoding="utf-8"))
+    if fpr != DEFAULT_GPG_KEY:
+        die(f"self-test failed: keyring fingerprint {fpr} != {DEFAULT_GPG_KEY}")
+
+    with tempfile.TemporaryDirectory(prefix="snomed-apt-selftest-") as tmp:
+        root = Path(tmp)
+
+        # 1. Checksum mismatch fails without creating output directory.
+        bad_dist = root / "bad-sum"
+        bad_out = root / "bad-out"
+        _write_synthetic_release(bad_dist, "1.2.3", tamper_checksum=True)
+        res = subprocess.run(
+            [sys.executable, str(script), "1.2.3", str(bad_dist), str(bad_out), "--unsigned"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode != 0 and "does not match" in res.stderr, res.stderr
+        assert not bad_out.exists(), "created output dir on checksum mismatch"
+
+        # 2. Missing archive entry in SHA256SUMS fails without creating output directory.
+        miss_dist = root / "miss-sum"
+        miss_out = root / "miss-out"
+        _write_synthetic_release(miss_dist, "1.2.3", omit_arm64=True)
+        res = subprocess.run(
+            [sys.executable, str(script), "1.2.3", str(miss_dist), str(miss_out), "--unsigned"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode != 0 and "aarch64-unknown-linux-musl.tar.gz" in res.stderr, res.stderr
+        assert not miss_out.exists(), "created output dir on missing checksum"
+
+        # 3. Dynamic ELF (PT_INTERP) fails.
+        dyn_dist = root / "dyn-elf"
+        dyn_out = root / "dyn-out"
+        _write_synthetic_release(dyn_dist, "1.2.3", amd64_elf=_make_synthetic_elf(62, dynamic=True))
+        res = subprocess.run(
+            [sys.executable, str(script), "1.2.3", str(dyn_dist), str(dyn_out), "--unsigned"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode != 0 and "PT_INTERP" in res.stderr, res.stderr
+        assert not dyn_out.exists()
+
+        # 4. Wrong-architecture ELF fails.
+        wa_dist = root / "wrong-arch"
+        wa_out = root / "wrong-arch-out"
+        _write_synthetic_release(wa_dist, "1.2.3", arm64_elf=_make_synthetic_elf(62))
+        res = subprocess.run(
+            [sys.executable, str(script), "1.2.3", str(wa_dist), str(wa_out), "--unsigned"],
+            capture_output=True,
+            text=True,
+        )
+        assert res.returncode != 0 and "unexpected ELF machine" in res.stderr, res.stderr
+        assert not wa_out.exists()
+
+        # 5. Unsigned multi-version generation preserves old versions and refuses duplicate version.
+        dist1 = root / "dist-1.2.3"
+        dist2 = root / "dist-1.2.4"
+        repo_out = root / "repo"
+        _write_synthetic_release(dist1, "1.2.3")
+        _write_synthetic_release(dist2, "1.2.4")
+        for ver, d in (("1.2.3", dist1), ("1.2.4", dist2)):
+            subprocess.run(
+                [
+                    sys.executable, str(script), ver, str(d), str(repo_out),
+                    "--unsigned", "--date", "1700000000",
+                ],
+                check=True,
+            )
+        for arch in ("amd64", "arm64"):
+            deb1 = repo_out / POOL_REL / f"snomed_1.2.3_{arch}.deb"
+            deb2 = repo_out / POOL_REL / f"snomed_1.2.4_{arch}.deb"
+            assert deb1.is_file() and deb2.is_file()
+            if shutil.which("dpkg-deb"):
+                info = subprocess.check_output(["dpkg-deb", "--info", str(deb2)], text=True)
+                assert f"Architecture: {arch}" in info and "Version: 1.2.4" in info
+            pkgs_path = repo_out / "dists" / SUITE / COMPONENT / f"binary-{arch}" / "Packages"
+            pkgs_text = pkgs_path.read_text(encoding="utf-8")
+            assert "Version: 1.2.3" in pkgs_text and "Version: 1.2.4" in pkgs_text
+            pkgs_hash = sha256_bytes(pkgs_path.read_bytes())
+            by_hash = repo_out / "dists" / SUITE / COMPONENT / f"binary-{arch}" / "by-hash" / "SHA256" / pkgs_hash
+            assert by_hash.read_bytes() == pkgs_path.read_bytes()
+
+        release_text = (repo_out / "dists" / SUITE / "Release").read_text(encoding="utf-8")
+        assert "Acquire-By-Hash: yes" in release_text
+        assert "Valid-Until:" not in release_text
+        assert "Date: Tue, 14 Nov 2023 22:13:20 UTC" in release_text
+
+        dup = subprocess.run(
+            [sys.executable, str(script), "1.2.4", str(dist2), str(repo_out), "--unsigned"],
+            capture_output=True,
+            text=True,
+        )
+        assert dup.returncode != 0 and "refusing to replace" in dup.stderr, dup.stderr
+
+        # 6. Ephemeral Ed25519 signing + gpgv verification + tamper/wrong-key rejection.
+        gnupghome = root / "gnupg"
+        gnupghome.mkdir(mode=0o700)
+        gen = subprocess.run(
+            [
+                "gpg", "--homedir", str(gnupghome), "--batch", "--passphrase", "",
+                "--quick-generate-key", "APT Test <apt-test@example.invalid>",
+                "ed25519", "cert,sign", "1d",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if gen.returncode != 0:
+            if sys.platform == "darwin" and "can't connect to the gpg-agent" in gen.stderr:
+                print(
+                    "write-apt-repo --self-test passed "
+                    "(keyring, checksums, ELF checks, multi-version repo; "
+                    "gpg-agent skipped in macOS sandbox)."
+                )
+                return
+            die(f"self-test gpg key generation failed: {gen.stderr.strip()}")
+
+        list_res = subprocess.run(
+            ["gpg", "--homedir", str(gnupghome), "--list-keys", "--with-colons"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        test_fpr = next(
+            line.split(":")[9] for line in list_res.stdout.splitlines() if line.startswith("fpr:")
+        )
+        test_asc = root / "test-keyring.asc"
+        subprocess.run(
+            ["gpg", "--homedir", str(gnupghome), "--armor", "--export", test_fpr, "-o", str(test_asc)],
+            check=True,
+        )
+        signed_out = root / "signed-repo"
+        subprocess.run(
+            [
+                sys.executable, str(script), "1.2.3", str(dist1), str(signed_out),
+                "--gpg-key", test_fpr, "--keyring-asc", str(test_asc),
+                "--gnupghome", str(gnupghome), "--date", "1700000000",
+            ],
+            check=True,
+        )
+        inrelease = signed_out / "dists" / SUITE / "InRelease"
+        rel = signed_out / "dists" / SUITE / "Release"
+        rel_gpg = signed_out / "dists" / SUITE / "Release.gpg"
+        keyring_gpg = signed_out / KEYRING_GPG_NAME
+        verify_with_gpgv(keyring_gpg, inrelease, None, test_fpr)
+        verify_with_gpgv(keyring_gpg, rel, rel_gpg, test_fpr)
+
+        # Tampered InRelease fails gpgv.
+        tampered = root / "InRelease.tampered"
+        tampered.write_text(inrelease.read_text(encoding="utf-8").replace("snomed-rust", "tampered"), encoding="utf-8")
+        try:
+            verify_with_gpgv(keyring_gpg, tampered, None, test_fpr)
+            die("self-test failed: tampered InRelease passed gpgv")
+        except RuntimeError:
+            pass
+
+        # Wrong keyring fails gpgv.
+        wrong_gpg, _ = parse_ascii_armored_public_key(default_asc.read_text(encoding="utf-8"))
+        wrong_keyring = root / "wrong.gpg"
+        wrong_keyring.write_bytes(wrong_gpg)
+        try:
+            verify_with_gpgv(wrong_keyring, inrelease, None, None)
+            die("self-test failed: wrong keyring passed gpgv")
+        except RuntimeError:
+            pass
+
+    print(
+        "write-apt-repo --self-test passed "
+        "(keyring, checksums, ELF checks, multi-version repo, signing, gpgv, tamper/wrong-key checks)."
+    )
+
+
+def main(argv: Sequence[str]) -> int:
+    parser = argparse.ArgumentParser(description="Build a signed Debian APT repository for snomed.")
+    parser.add_argument("--self-test", action="store_true", help="Run built-in verification self-tests")
+    parser.add_argument("version", nargs="?", help="Release version (e.g. 0.68.0)")
+    parser.add_argument("archive_dir", nargs="?", type=Path, help="Directory holding Linux archives and SHA256SUMS")
+    parser.add_argument("output_dir", nargs="?", type=Path, help="Output APT repository directory")
+    parser.add_argument("--gpg-key", default=DEFAULT_GPG_KEY, help="OpenPGP signing key fingerprint")
+    parser.add_argument("--unsigned", action="store_true", help="Skip GPG signing (for tests only)")
+    parser.add_argument(
+        "--keyring-asc",
+        type=Path,
+        default=Path(__file__).resolve().parent / KEYRING_ASC_NAME,
+        help="Path to ASCII-armored public keyring file",
+    )
+    parser.add_argument("--gnupghome", type=Path, default=None, help="Optional GNUPGHOME directory (uses --batch)")
+    parser.add_argument(
+        "--date",
+        type=int,
+        default=int(os.environ.get("SOURCE_DATE_EPOCH") or int(time.time())),
+        help="Unix epoch timestamp for the Release Date header",
+    )
+    args = parser.parse_args(argv)
+
+    if args.self_test:
+        run_self_test()
+        return 0
+    if not args.version or args.archive_dir is None or args.output_dir is None:
+        parser.error("VERSION, ARCHIVE_DIR, and OUTPUT_DIR are required (or pass --self-test)")
+
+    out = build_apt_repo(
+        args.version,
+        args.archive_dir,
+        args.output_dir,
+        gpg_key=args.gpg_key,
+        unsigned=args.unsigned,
+        keyring_asc=args.keyring_asc,
+        gnupghome=args.gnupghome,
+        epoch=args.date,
+    )
+    print(out)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

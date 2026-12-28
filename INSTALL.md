@@ -69,6 +69,7 @@ API documentation for every crate is on [docs.rs](https://docs.rs/snomed).
 | System | Command | Needs Rust |
 |---|---|---|
 | macOS, Linux | `brew install snomed-rust/tap/snomed` | no |
+| Debian, Ubuntu | `sudo apt install snomed` (after adding the APT repository below) | no |
 | Windows | `winget install snomed` | no |
 | any | `cargo install snomed-cli` | yes |
 
@@ -80,6 +81,29 @@ brew install snomed-rust/tap/snomed
 
 This installs a prebuilt binary, for ARM or x86-64, from the project's own
 [tap](https://github.com/snomed-rust/homebrew-tap).
+
+### Debian and Ubuntu: APT
+
+Install the signing key, verify its fingerprint
+(`82BF111F447042D14B08AF68D2724C1A0E3153FD`), add the
+[`snomed-rust/apt`](https://github.com/snomed-rust/apt) repository, and
+install `snomed`:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://snomed-rust.github.io/apt/snomed-rust-archive-keyring.gpg \
+  | sudo tee /etc/apt/keyrings/snomed-rust-archive-keyring.gpg >/dev/null
+sudo chmod 0644 /etc/apt/keyrings/snomed-rust-archive-keyring.gpg
+gpg --show-keys --with-fingerprint /etc/apt/keyrings/snomed-rust-archive-keyring.gpg
+curl -fsSL https://snomed-rust.github.io/apt/snomed-rust.sources \
+  | sudo tee /etc/apt/sources.list.d/snomed-rust.sources >/dev/null
+sudo apt update
+sudo apt install snomed
+```
+
+This installs a prebuilt static binary for `amd64` or `arm64`. See
+[`packaging/debian/`](packaging/debian/README.md) for the ASCII-armored key
+and for building a `.deb` locally from a checkout.
 
 ### Windows: winget
 
@@ -96,7 +120,7 @@ afterwards, so that it finds `snomed`. The package's full identifier is
 [Microsoft's repository](https://github.com/microsoft/winget-pkgs). Until then
 winget does not find it; use the Windows archive below or `cargo`.
 
-### Archives, containers, and Debian packages
+### Archives and containers
 
 Or download an archive for macOS, Linux, or Windows from the
 [releases page](https://github.com/snomed-rust/snomed-rust/releases), check it
@@ -115,8 +139,10 @@ bin/container-run sctid 22298006
 See [`docs/containers.md`](docs/containers.md) for hardened runtime limits,
 SBOM/provenance verification, self-hosted zot publishing, and offline rebuilds.
 
-On Debian or Ubuntu, you can build a `.deb` from a checkout and install it
-with `apt`; see [`packaging/debian/`](packaging/debian/README.md).
+To build a local `.deb` from a checkout instead of using the APT repository,
+see [`packaging/debian/`](packaging/debian/README.md). To inspect or validate
+the local `cargo-dist` configuration (`spec/cargo-dist/index.md`), run
+`bin/check-dist` or `dist plan --tag=v0.68.0`.
 
 ### Any system: cargo
 
@@ -241,6 +267,7 @@ cargo run --example tutorial -p snomed
 cargo add snomed@0.68        # for a project: name the new minor version
 cargo install snomed-cli     # for the binary, if cargo installed it
 brew upgrade snomed          # for the binary, if Homebrew installed it
+sudo apt update && sudo apt install --only-upgrade snomed  # if APT installed it
 winget upgrade snomed        # for the binary, if winget installed it
 ```
 
@@ -257,6 +284,7 @@ bump — before 1.0, a minor bump may include breaking API changes.
 ```sh
 cargo uninstall snomed-cli   # the binary, if cargo installed it
 brew uninstall snomed        # the binary, if Homebrew installed it
+sudo apt remove snomed       # the binary, if APT installed it
 winget uninstall snomed      # the binary, if winget installed it
 cargo remove snomed          # the library, from a project
 ```

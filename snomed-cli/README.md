@@ -24,6 +24,7 @@ All of it works from the terminal, without writing Rust.
 
 ```sh
 brew install snomed-rust/tap/snomed   # macOS, Linux: prebuilt binary
+sudo apt install snomed               # Debian, Ubuntu: signed APT repo (see INSTALL.md)
 winget install snomed                 # Windows: prebuilt binary
 cargo install snomed-cli              # any system with Rust
 snomed --help

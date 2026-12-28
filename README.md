@@ -173,6 +173,7 @@ Or from the terminal with the `snomed` binary:
 
 ```sh
 brew install snomed-rust/tap/snomed   # macOS, Linux
+sudo apt install snomed               # Debian, Ubuntu (after adding the APT repo; see INSTALL.md)
 winget install snomed                 # Windows, once Microsoft accepts the package
 cargo install snomed-cli              # any system with Rust
 ```

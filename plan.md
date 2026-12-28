@@ -18,6 +18,32 @@ TypeScript 7 needs `@sveltejs/ts-content-mapper` in the website's development
 dependencies and tsconfig so type checking includes Svelte components.
 This tool runs during site checks only.
 
+## Debian APT repository (2026-12-27)
+
+Publish signed Debian and Ubuntu `.deb` packages (`amd64` and `arm64`) in
+`snomed-rust/apt` at <https://snomed-rust.github.io/apt>
+(`spec/release-binaries/index.md` rule 10). `packaging/debian/write-apt-repo` uses the
+Python 3 standard library only (zero new Cargo or Python dependencies): it
+verifies the static musl Linux release archives against `SHA256SUMS`, checks
+their 64-bit static ELF headers (no `PT_INTERP`), builds deterministic `.deb`
+packages and `by-hash/SHA256` APT metadata, signs `InRelease` and `Release.gpg`
+locally with OpenPGP Ed25519 key `82BF111F447042D14B08AF68D2724C1A0E3153FD`
+(kept off hosted runners, RFC 4880 SHA-256), and verifies both signatures with
+`gpgv` against `packaging/debian/snomed-rust-archive-keyring.asc`.
+`packaging/debian/build-deb` stays available for local `+dev` builds.
+
+## `cargo-dist` configuration (2026-12-27)
+
+Configure `cargo-dist` `0.33.1` in `dist-workspace.toml` and `[profile.dist]`
+(`inherits = "release"`, `lto = "thin"`, keeping `overflow-checks = true`) for
+`snomed-cli` across the six targets of `spec/release-binaries/index.md` rule 2
+(`spec/cargo-dist/index.md`). Omit `ci = "github"` so `cargo-dist` never
+replaces `.github/workflows/release.yml` with unpinned actions or alters the
+`snomed-<version>-<target>` archive names and offline `bin/container-finalize`
+draft-signing flow. `bin/install-cargo-dist` verifies the pinned `0.33.1`
+digests, and `bin/check-dist` validates configuration and `dist plan` locally
+and in CI without adding any external Cargo dependency to the workspace.
+
 ## Containerization with Podman (2026-12-25)
 
 The `snomed` CLI ships a rootless Podman `Containerfile` producing a minimal

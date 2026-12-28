@@ -23,8 +23,9 @@ macOS and Windows.
    `bin/third-party-licenses` collects into `THIRD-PARTY/`. The release also
    carries `SHA256SUMS`. `Cargo.lock` is not committed, so the one external
    dependency, `clap`, resolves to its newest compatible version at build time.
-5. A published archive MUST NOT be replaced: the Homebrew formula and the winget
-   manifests pin its checksum.
+5. A published archive MUST NOT be replaced: the Debian APT repository, the
+   Homebrew formula, and the winget manifests rely on its published contents
+   and checksum.
 6. The workflow MUST refuse a tag whose commit has no successful CI run.
 7. Each archive MUST have a signed build provenance attestation. To check one:
    `gh attestation verify <file> --repo snomed-rust/snomed-rust`. Releases
@@ -44,3 +45,14 @@ macOS and Windows.
    as a build from source and refuses it on a Mac whose Command Line Tools are
    out of date. The bottles are assets of the release `snomed-<version>` in the
    tap repository, and MUST be there before the formula that names them.
+10. The Debian packages and APT repository metadata MUST be written by
+    `packaging/debian/write-apt-repo` from the release's static Linux
+    archives (`x86_64-unknown-linux-musl` as `amd64`, and
+    `aarch64-unknown-linux-musl` as `arm64`), and it MUST fail when either
+    archive is missing from or does not match `SHA256SUMS`. It MUST sign
+    `dists/stable/Release` (`InRelease` and `Release.gpg`) locally with an
+    OpenPGP signing key, keeping the private key off hosted runners, verify
+    both signatures against the repository keyring, and publish the
+    repository to `snomed-rust/apt` (`https://snomed-rust.github.io/apt`).
+    `.github/workflows/debian.yml` MUST verify the signed repository and
+    install `snomed` with `apt` on Linux `amd64` and `arm64`.

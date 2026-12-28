@@ -29,6 +29,7 @@ independent work. Maintaining the repo itself is the sibling `snomed-rust-mainta
 ```sh
 cargo add snomed                 # or pick layers: snomed-core, snomed-rf2, snomed-store, ...
 brew install snomed-rust/tap/snomed   # the binary on macOS, Linux
+sudo apt install snomed               # the binary on Debian, Ubuntu (after adding the APT repo; see INSTALL.md)
 winget install snomed                 # the binary on Windows, once Microsoft accepts the package
 cargo install snomed-cli              # the binary on any system with Rust
 bin/container-build && bin/container-run sctid 22298006  # rootless Podman FROM scratch OCI container (docs/containers.md)

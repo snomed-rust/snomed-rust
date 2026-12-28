@@ -97,6 +97,28 @@ Release 0.67.1 and the initial container tooling are recorded in
 
 ## Next up
 
+### Debian APT repository and `cargo-dist` (2026-12-27)
+
+- [x] Added signed Debian and Ubuntu APT repository packaging
+      (`spec/release-binaries/index.md` rule 10,
+      `packaging/debian/write-apt-repo`,
+      `packaging/debian/snomed-rust-archive-keyring.asc`) using the Python 3
+      standard library only, verifying `SHA256SUMS` and static 64-bit ELF
+      headers, preserving `pool/main/s/snomed/` versions, signing with OpenPGP
+      Ed25519 key `82BF111F447042D14B08AF68D2724C1A0E3153FD` (RFC 4880
+      SHA-256), and checking both signatures with `gpgv`.
+- [x] Published `snomed` `0.68.0` (`amd64` and `arm64`) to
+      [`snomed-rust/apt`](https://github.com/snomed-rust/apt) with GitHub Pages
+      live at <https://snomed-rust.github.io/apt> and verified `InRelease`,
+      `Release.gpg`, and both `.deb` checksums over HTTPS with `gpgv`.
+- [x] Added CI `debian-archive`/`debian-install` matrix jobs,
+      `.github/workflows/debian.yml`, `bin/test-ci-local`, and
+      `snomed/tests/workflows` checks.
+- [x] Added `cargo-dist` `0.33.1` configuration (`spec/cargo-dist/index.md`,
+      `dist-workspace.toml`, `[profile.dist]` inheriting `overflow-checks = true`),
+      `bin/install-cargo-dist`, `bin/check-dist`, and the CI `dist` job, keeping
+      `.github/workflows/release.yml` SHA-pinned with offline draft signing.
+
 ### Release 0.68.0 (2026-12-27)
 
 - [x] Prepare all ten crates for the store API addition, changed generator
@@ -276,8 +298,9 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 ### Debian package (2026-12-21)
 
 - [x] `packaging/debian/build-deb`; packages built for arm64 and amd64
-- [ ] Decide on publishing: attach to GitHub releases, or host a signed APT
-  repository (needed for a bare `apt install snomed`)
+- [x] Decided and published 2026-12-27: signed APT repository at
+      <https://snomed-rust.github.io/apt> (`snomed-rust/apt`, key
+      `82BF111F447042D14B08AF68D2724C1A0E3153FD`).
 
 ### Random releases and clap (2026-12-21)
 

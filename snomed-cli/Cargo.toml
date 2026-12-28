@@ -30,3 +30,6 @@ snomed-owl.workspace = true
 snomed-fake.workspace = true
 snomed-rf2.workspace = true
 snomed-store.workspace = true
+
+[package.metadata.deb]
+depends = "libc6"

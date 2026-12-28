@@ -79,7 +79,7 @@ stale pointers behind in silence.
 | [14-necessary-normal-form.md](spec/14-necessary-normal-form.md) — RF2 relationship generation | `snomed-classify` |
 | [15-fake.md](spec/15-fake.md) — fake fictional releases | `snomed-fake`, `snomed-cli` |
 
-Twenty-three further `spec/` files are project policy rather than a distillation
+Twenty-four further `spec/` files are project policy rather than a distillation
 of an external specification, and bind the same way:
 
 | Policy | Covers | Lives in |
@@ -107,6 +107,7 @@ of an external specification, and bind the same way:
 | [monorepo-github-pages/](spec/monorepo-github-pages/index.md) | the GitHub Pages site publishes via `git subtree` to a read-only sibling repo, never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
 | [tests/optimizations/](spec/tests/optimizations/index.md) | local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and multi-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
 | [containerization-with-podman/](spec/containerization-with-podman/index.md) | rootless Podman, `Containerfile`, `FROM scratch` OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification | `Containerfile`, `packaging/container/`, `bin/container-*`, `docs/containers.md` |
+| [cargo-dist/](spec/cargo-dist/index.md) | `cargo-dist` `0.33.1` configuration, pinned installer, and `dist plan` check | `dist-workspace.toml`, `Cargo.toml`, `bin/install-cargo-dist`, `bin/check-dist`, `.github/workflows/ci.yml` |
 
 `snomed` (the facade) and `snomed-cli` (the terminal binary) both sit on
 top of every crate above rather than implementing a spec of their own —

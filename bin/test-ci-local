@@ -114,11 +114,21 @@ eval "$(printf 'Containerfile\n.containerignore\n' | "$ROOT/bin/ci-changes" --st
 assert_eq "container-only scripts" "$scripts" "true"
 assert_eq "container-only rust" "$rust" "false"
 
-# 7b. Container scanner policy and release signing self-tests
+eval "$(printf 'dist-workspace.toml\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "dist-workspace scripts" "$scripts" "true"
+assert_eq "dist-workspace rust" "$rust" "false"
+
+# 7b. Container scanner policy, release signing, APT repo, and cargo-dist self-tests
 SCAN_SELFTEST="$("$ROOT/bin/container-scan" --self-test)"
 assert_contains "container-scan self-test" "$SCAN_SELFTEST" "passed"
 RELEASE_SELFTEST="$("$ROOT/bin/container-release" --self-test)"
 assert_contains "container-release self-test" "$RELEASE_SELFTEST" "passed"
+APT_SELFTEST="$("$ROOT/packaging/debian/write-apt-repo" --self-test)"
+assert_contains "write-apt-repo self-test" "$APT_SELFTEST" "passed"
+DIST_SELFTEST="$("$ROOT/bin/check-dist" --self-test)"
+assert_contains "check-dist self-test" "$DIST_SELFTEST" "passed"
+DIST_CHECK="$("$ROOT/bin/check-dist" --skip-plan)"
+assert_contains "check-dist static" "$DIST_CHECK" "passed"
 
 # 7a. A classifier failure fails ci-local instead of looking like "no changes"
 if BAD_BASE="$("$ROOT/bin/ci-local" --changed no-such-ref --list 2>&1)"; then

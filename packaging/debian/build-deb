@@ -52,7 +52,7 @@ Description: command-line toolkit for SNOMED CT release files
  Constraint Language, classifies OWL axioms, and writes fictional releases.
  Ships no SNOMED CT content.
  .
- SNOMED, SNOMED CT, and IHTSDO are registered trademarks of International
+ SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
  Health Terminology Standards Development Organisation (IHTSDO). Use of the
  trademarks does not constitute endorsement of this product by IHTSDO.
 EOF

@@ -254,7 +254,7 @@ for p in paths:
     if p.startswith(".github/"):
         ci = True
         continue
-    if p in ("Makefile", "Containerfile", ".containerignore") or p.startswith(
+    if p in ("Makefile", "Containerfile", ".containerignore", "dist-workspace.toml") or p.startswith(
         ("bin/", ".githooks/", "packaging/")
     ):
         scripts = True

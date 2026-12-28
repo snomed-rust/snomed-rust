@@ -1,9 +1,9 @@
 //! Repository rules the compiler cannot see: actions pinned by commit hash
 //! (`spec/dependabot/index.md` rule 3), a license in every published crate
 //! (`spec/licenses/index.md` rule 5), seeds for every fuzz target
-//! (`spec/rust-fuzz.md` rule 1), and winget manifests and a Homebrew formula
-//! that match the release archives (`spec/release-binaries/index.md` rules 8
-//! and 9).
+//! (`spec/rust-fuzz.md` rule 1), and Debian APT packages, winget manifests,
+//! and a Homebrew formula that match the release archives
+//! (`spec/release-binaries/index.md` rules 8, 9, and 10).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -223,6 +223,147 @@ fn homebrew_bottles_hold_the_release_binaries() {
     fs::remove_dir_all(&work).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn debian_apt_repo_holds_the_release_binaries_and_keyring() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let script = root.join("packaging/debian/write-apt-repo");
+    let selftest = Command::new(&script).arg("--self-test").output().unwrap();
+    assert!(
+        selftest.status.success(),
+        "write-apt-repo --self-test failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&selftest.stdout),
+        String::from_utf8_lossy(&selftest.stderr)
+    );
+
+    let work = std::env::temp_dir().join(format!("snomed-debian-apt-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&work);
+    let dist = work.join("dist");
+    let out = work.join("out");
+
+    // Minimal valid 64-bit little-endian static ELF executable header (no PT_INTERP).
+    let make_elf = |e_machine: u16| -> Vec<u8> {
+        let mut buf = Vec::with_capacity(120);
+        buf.extend_from_slice(b"\x7fELF\x02\x01\x01");
+        buf.resize(16, 0);
+        buf.extend_from_slice(&2_u16.to_le_bytes()); // ET_EXEC
+        buf.extend_from_slice(&e_machine.to_le_bytes());
+        buf.extend_from_slice(&1_u32.to_le_bytes()); // EV_CURRENT
+        buf.extend_from_slice(&0x40_0000_u64.to_le_bytes()); // e_entry
+        buf.extend_from_slice(&64_u64.to_le_bytes()); // e_phoff
+        buf.extend_from_slice(&0_u64.to_le_bytes()); // e_shoff
+        buf.extend_from_slice(&0_u32.to_le_bytes()); // e_flags
+        buf.extend_from_slice(&64_u16.to_le_bytes()); // e_ehsize
+        buf.extend_from_slice(&56_u16.to_le_bytes()); // e_phentsize
+        buf.extend_from_slice(&1_u16.to_le_bytes()); // e_phnum
+        buf.extend_from_slice(&0_u16.to_le_bytes()); // e_shentsize
+        buf.extend_from_slice(&0_u16.to_le_bytes()); // e_shnum
+        buf.extend_from_slice(&0_u16.to_le_bytes()); // e_shstrndx
+                                                     // PT_LOAD program header (p_type = 1)
+        buf.extend_from_slice(&1_u32.to_le_bytes());
+        buf.extend_from_slice(&5_u32.to_le_bytes()); // PF_R | PF_X
+        buf.extend_from_slice(&0_u64.to_le_bytes());
+        buf.extend_from_slice(&0x40_0000_u64.to_le_bytes());
+        buf.extend_from_slice(&0x40_0000_u64.to_le_bytes());
+        buf.extend_from_slice(&120_u64.to_le_bytes());
+        buf.extend_from_slice(&120_u64.to_le_bytes());
+        buf.extend_from_slice(&0x1000_u64.to_le_bytes());
+        buf
+    };
+
+    let targets = [
+        ("amd64", "x86_64-unknown-linux-musl", 62_u16),
+        ("arm64", "aarch64-unknown-linux-musl", 183_u16),
+    ];
+    let mut sums = String::new();
+    for (_, target, machine) in targets {
+        let name = format!("snomed-1.2.3-{target}");
+        let pkg_dir = dist.join(&name);
+        fs::create_dir_all(pkg_dir.join("LICENSES")).unwrap();
+        fs::create_dir_all(pkg_dir.join("THIRD-PARTY")).unwrap();
+        fs::write(pkg_dir.join("snomed"), make_elf(machine)).unwrap();
+        fs::write(pkg_dir.join("README.md"), "# snomed\n").unwrap();
+        fs::write(pkg_dir.join("LICENSE.md"), "license\n").unwrap();
+        fs::write(pkg_dir.join("LICENSES/MIT.txt"), "MIT\n").unwrap();
+        fs::write(pkg_dir.join("THIRD-PARTY/clap.txt"), "clap\n").unwrap();
+        let archive = format!("{name}.tar.gz");
+        run(Command::new("tar")
+            .current_dir(&dist)
+            .args(["-czf", &archive, &name]));
+        sums += &run(Command::new("shasum")
+            .current_dir(&dist)
+            .args(["-a", "256", &archive]));
+    }
+
+    let write = || {
+        Command::new(&script)
+            .args(["1.2.3"])
+            .args([&dist, &out])
+            .args(["--unsigned", "--date", "1700000000"])
+            .output()
+            .unwrap()
+    };
+
+    // Tampered checksum must fail without creating the output directory.
+    let last = sums.trim_end().rfind('\n').unwrap();
+    let wrong = format!(
+        "{}\n{}  snomed-1.2.3-aarch64-unknown-linux-musl.tar.gz\n",
+        sums.get(..last).unwrap(),
+        "0".repeat(64)
+    );
+    fs::write(dist.join("SHA256SUMS"), wrong).unwrap();
+    let refused = write();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("does not match"));
+    assert!(!out.exists(), "wrote APT repo for an unpublished archive");
+
+    // Valid checksums build the repo, pool packages, and matching keyring.
+    fs::write(dist.join("SHA256SUMS"), &sums).unwrap();
+    let written = write();
+    assert!(
+        written.status.success(),
+        "write-apt-repo failed: {}",
+        String::from_utf8_lossy(&written.stderr)
+    );
+    for (arch, _, _) in targets {
+        let deb = out.join(format!("pool/main/s/snomed/snomed_1.2.3_{arch}.deb"));
+        assert!(deb.is_file(), "missing {}", deb.display());
+        let packages =
+            fs::read_to_string(out.join(format!("dists/stable/main/binary-{arch}/Packages")))
+                .unwrap();
+        assert!(packages.contains("Package: snomed\n"), "{packages}");
+        assert!(packages.contains("Version: 1.2.3\n"), "{packages}");
+        assert!(
+            packages.contains(&format!("Architecture: {arch}\n")),
+            "{packages}"
+        );
+        assert!(
+            packages.contains(&format!(
+                "Filename: pool/main/s/snomed/snomed_1.2.3_{arch}.deb\n"
+            )),
+            "{packages}"
+        );
+    }
+    let release = fs::read_to_string(out.join("dists/stable/Release")).unwrap();
+    assert!(release.contains("Acquire-By-Hash: yes\n"), "{release}");
+    assert!(
+        release.contains("Architectures: amd64 arm64\n"),
+        "{release}"
+    );
+    let expected_asc =
+        fs::read_to_string(root.join("packaging/debian/snomed-rust-archive-keyring.asc")).unwrap();
+    let actual_asc = fs::read_to_string(out.join("snomed-rust-archive-keyring.asc")).unwrap();
+    assert_eq!(actual_asc, expected_asc);
+    assert!(out.join("snomed-rust-archive-keyring.gpg").is_file());
+    assert!(out.join("snomed-rust.sources").is_file());
+
+    // Refuses replacing an existing version.
+    assert!(!write().status.success(), "replaced existing .deb");
+    fs::remove_dir_all(&work).unwrap();
+}
+
 #[test]
 fn containerfile_is_digest_pinned_scratch_non_root_and_independent() {
     let Some(root) = root() else { return };
@@ -311,7 +452,11 @@ fn container_scan_and_release_self_tests_pass() {
     use std::process::Command;
 
     let Some(root) = root() else { return };
-    for script in ["bin/container-scan", "bin/container-release"] {
+    for script in [
+        "bin/container-scan",
+        "bin/container-release",
+        "bin/check-dist",
+    ] {
         let output = Command::new(root.join(script))
             .arg("--self-test")
             .output()
@@ -323,6 +468,21 @@ fn container_scan_and_release_self_tests_pass() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn cargo_dist_configuration_is_valid() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let output = Command::new(root.join("bin/check-dist")).output().unwrap();
+    assert!(
+        output.status.success(),
+        "bin/check-dist failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }
 
 fn quoted_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {

@@ -39,6 +39,7 @@ for concept in Rf2Reader::<_, Concept>::new(file)? {
 
 	const install = `# The snomed command
 brew install snomed-rust/tap/snomed   # macOS, Linux
+sudo apt install snomed               # Debian, Ubuntu (after adding the APT repo)
 winget install snomed                 # Windows
 cargo install snomed-cli              # any system with Rust
 
@@ -147,9 +148,13 @@ cargo add snomed --no-default-features --features ecl`;
 				<a href="https://github.com/snomed-rust/snomed-rust/releases">releases page</a>.
 			</p>
 			<p>
-				On Debian or Ubuntu, you can
-				<a href="https://github.com/snomed-rust/snomed-rust/tree/main/packaging/debian">build a
-				<code>.deb</code></a> and install it with <code>apt</code>.
+				On Debian or Ubuntu, add the signed
+				<a href="https://github.com/snomed-rust/apt">APT repository</a>
+				(setup instructions in
+				<a href="https://github.com/snomed-rust/snomed-rust/blob/main/INSTALL.md#debian-and-ubuntu-apt"><code>INSTALL.md</code></a>
+				and
+				<a href="https://github.com/snomed-rust/snomed-rust/tree/main/packaging/debian"><code>packaging/debian</code></a>),
+				then run <code>sudo apt install snomed</code>.
 			</p>
 			<p>
 				For containers, run the minimal <code>FROM scratch</code> OCI image with rootless Podman
