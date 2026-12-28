@@ -14,21 +14,15 @@ PAGES_PREFIX := snomed-rust.github.io
 .PHONY: publish github-pages ci-minimum-supported-rust-version test-benchmarks test-coverage smoke test-changed ci-fast test-ci-local install-hooks container-build container-verify container-test-independence
 
 publish:
-	@git diff --quiet --ignore-submodules HEAD -- $(PAGES_PREFIX) \
-		|| { echo "error: uncommitted changes in $(PAGES_PREFIX); commit them first"; exit 1; }
-	git fetch $(PAGES_REMOTE)
-	git push $(PAGES_REMOTE) \
-		"$$(git subtree split -q --prefix=$(PAGES_PREFIX))":refs/heads/main \
-		--force-with-lease
+	@set -eu; \
+	dirty="$$(git status --porcelain --untracked-files=normal -- $(PAGES_PREFIX))"; \
+	test -z "$$dirty" || { echo "Commit changes in $(PAGES_PREFIX) first" >&2; exit 1; }; \
+	split="$$(git subtree split -q --prefix=$(PAGES_PREFIX))"; \
+	test -n "$$split" || { echo "Empty Pages subtree split" >&2; exit 1; }; \
+	git push $(PAGES_REMOTE) "$$split":refs/heads/main
 
-# The plain `git subtree push` porcelain: same subtree-split-and-push as
-# `publish` above, but without its dirty-tree guard or `--force-with-lease`
-# (a `git subtree push` refuses non-fast-forwards outright rather than
-# safely forcing past them). Prefer `publish` day to day; this target is
-# the direct command per spec/monorepo-github-pages/index.md, kept around
-# as the simplest way to reproduce that push by hand. Delegates to
-# bin/make-github-pages (a standalone POSIX script, not inlined here) —
-# see that script's header for the `github-pages` remote it requires.
+# Plain subtree porcelain skips the clean-site check. Both targets
+# preserve the history of the pages remote. See bin/make-github-pages.
 github-pages:
 	bin/make-github-pages
 

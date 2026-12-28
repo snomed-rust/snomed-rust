@@ -36,7 +36,7 @@ REFS_LIST=""
 FIRST_REMOTE_OID=""
 MIXED_BASES=0
 
-while IFS=' ' read -r local_ref local_oid remote_ref remote_oid; do
+while IFS=' ' read -r local_ref local_oid _remote_ref remote_oid; do
 	[ -n "${local_ref:-}" ] || continue
 	HAS_REFS=1
 	if [ "$local_oid" != "$ZERO_OID" ]; then
@@ -69,13 +69,44 @@ else
 	REFS_KEY="$HEAD_OID"
 fi
 
-STATUS_OUT="$(git status --porcelain 2>/dev/null || true)"
+STATUS_OUT="$(git status --porcelain --untracked-files=all)"
 if [ -z "$STATUS_OUT" ]; then
 	TREE_SIG="clean"
 else
 	S_CK="$(printf '%s' "$STATUS_OUT" | cksum | awk '{print $1 "-" $2}')"
 	D_CK="$(git diff HEAD 2>/dev/null | cksum | awk '{print $1 "-" $2}')"
 	TREE_SIG="dirty:${S_CK}:${D_CK}"
+	# git diff omits untracked files. Hash their content only on dirty
+	# pushes with such files, without following symlinks or opening FIFOs.
+	case "$STATUS_OUT" in
+	*'?? '*)
+		untracked="$(python3 - <<'PY'
+import hashlib
+import os
+import stat
+import subprocess
+
+paths = subprocess.check_output(["git", "ls-files", "-z", "--others", "--exclude-standard"])
+digest = hashlib.sha256()
+for path in paths.split(b"\0"):
+    if not path:
+        continue
+    mode = os.lstat(path).st_mode
+    digest.update(path + b"\0" + str(mode).encode() + b"\0")
+    content = hashlib.sha256()
+    if stat.S_ISLNK(mode):
+        content.update(os.readlink(path))
+    elif stat.S_ISREG(mode):
+        with open(path, "rb") as source:
+            for block in iter(lambda: source.read(65536), b""):
+                content.update(block)
+    digest.update(content.digest())
+print(digest.hexdigest())
+PY
+)"
+		TREE_SIG="$TREE_SIG:$untracked"
+		;;
+	esac
 fi
 
 # Resolve the base once for both the stamp and the comparison. Only a new

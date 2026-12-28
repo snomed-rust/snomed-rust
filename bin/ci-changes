@@ -95,28 +95,28 @@ base)
 	}
 	{
 		if git rev-parse --verify HEAD >/dev/null 2>&1 && MB="$(git merge-base "$BASE_REF" HEAD 2>/dev/null)"; then
-			git diff --name-only "$MB" HEAD
-			git diff --name-only HEAD
+			git diff --name-only -z --no-renames "$MB" HEAD
+			git diff --name-only -z --no-renames HEAD
 		else
-			git diff --name-only "$BASE_REF"
+			git diff --name-only -z --no-renames "$BASE_REF"
 		fi
-		git ls-files --others --exclude-standard
+		git ls-files -z --others --exclude-standard
 	} >"$CHANGED_FILE"
 	;;
 working)
 	{
 		if git rev-parse --verify HEAD >/dev/null 2>&1; then
-			git diff --name-only HEAD
+			git diff --name-only -z --no-renames HEAD
 		else
-			git diff --cached --name-only
-			git diff --name-only
+			git diff --cached --name-only -z --no-renames
+			git diff --name-only -z --no-renames
 		fi
-		git ls-files --others --exclude-standard
+		git ls-files -z --others --exclude-standard
 	} >"$CHANGED_FILE"
 	;;
 esac
 
-python3 - "$ROOT" "$CHANGED_FILE" "$FORMAT" <<'PY'
+python3 - "$ROOT" "$CHANGED_FILE" "$FORMAT" "$SOURCE" <<'PY'
 import json
 import os
 import re
@@ -125,7 +125,7 @@ import subprocess
 import sys
 from collections import deque
 
-root, changed_path, fmt = sys.argv[1:4]
+root, changed_path, fmt, source = sys.argv[1:]
 
 
 def read_workspace_members_from_toml(repo_root):
@@ -194,9 +194,11 @@ member_dirs = read_workspace_members_from_toml(root)
 
 seen = set()
 paths = []
-with open(changed_path, encoding="utf-8") as f:
-    for raw in f:
-        p = raw.strip()
+with open(changed_path, "rb") as f:
+    for raw in f.read().split(b"\n" if source == "stdin" else b"\0"):
+        p = os.fsdecode(raw)
+        if source == "stdin":
+            p = p.strip()
         while p.startswith("./"):
             p = p[2:]
         if p and p not in seen:

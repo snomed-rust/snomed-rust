@@ -204,6 +204,34 @@ chmod +x "$SHIM_BIN/cargo"
 assert_contains "docs-zero-cargo rust=false" "$(cat "$TMP_BASE/docs-run.log")" "rust=false"
 assert_not_contains "docs-zero-cargo no cargo" "$(cat "$TMP_BASE/docs-run.log")" "UNEXPECTED CARGO INVOCATION"
 
+# A rename can cross a crate boundary. Git normally reports just the
+# destination and quotes paths with non-ASCII or control characters.
+(
+	cd "$DOCS_REPO"
+	mkdir -p sample/src docs
+	printf '[workspace]\nmembers = ["sample"]\n' >Cargo.toml
+	printf '[package]\nname = "sample"\nversion = "0.1.0"\nedition = "2024"\n' >sample/Cargo.toml
+	printf 'pub fn example() {}\n' >sample/src/example.rs
+	touch sample/src/lib.rs
+	git add .
+	git commit -qm "sample crate"
+	git mv sample/src/example.rs docs/example.md
+	bin/ci-changes --format=env >"$TMP_BASE/staged-move"
+	git commit -qm "move source into docs"
+	bin/ci-changes --base HEAD^ --format=env >"$TMP_BASE/committed-move"
+	touch "sample/src/café.rs" "sample/src/line
+break.rs"
+	bin/ci-changes --format=env >"$TMP_BASE/literal-paths"
+)
+for comparison in staged-move committed-move literal-paths; do
+	result="$(cat "$TMP_BASE/$comparison")"
+	assert_contains "$comparison rust" "$result" "rust=true"
+	assert_contains "$comparison paths" "$result" "changed_count=2"
+	case "$comparison" in
+	*-move) assert_contains "$comparison docs" "$result" "docs=true" ;;
+	esac
+done
+
 # 9aa. Clean-room sanitization strips kache/wrapper env vars unless CI_KEEP_CACHE=1
 ENV_REPO="$TMP_BASE/env-repo"
 ENV_SHIM="$TMP_BASE/env-shim"
@@ -368,6 +396,19 @@ assert_eq "only matching ranges reuse a pass" "$(cat "$CALL_LOG")" "--changed $S
 	} | CI_PRE_PUSH_MODE=changed .githooks/pre-push origin mirror >/dev/null 2>&1
 )
 assert_eq "mixed bases fall back to smoke" "$(tail -n 1 "$CALL_LOG")" "--smoke"
+
+# Editing an untracked file in place leaves git diff and status unchanged.
+: >"$CALL_LOG"
+(
+	cd "$WORK_REPO"
+	git config status.showUntrackedFiles no
+	for contents in one two two; do
+		printf '%s\n' "$contents" >new.rs
+		.githooks/pre-push origin mirror </dev/null >/dev/null
+	done
+)
+assert_eq "only matching untracked content reuses a pass" "$(cat "$CALL_LOG")" "--smoke
+--smoke"
 
 if [ "$FAIL" -ne 0 ]; then
 	echo "test-ci-local: $PASS passed, $FAIL failed." >&2

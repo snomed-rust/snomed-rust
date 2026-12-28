@@ -10,6 +10,22 @@ This policy defines the local verification pipeline for `snomed-rust` so routine
 4. **Clean-room runner isolation by default.** Inherited `RUSTC_WRAPPER` and `CARGO_TARGET_*_RUNNER` variables (such as `kache test-runner`) are sanitized unless `CI_KEEP_CACHE=1` is set, preventing per-process test runner overhead under `cargo-nextest`.
 5. **Single execution across three push mirrors.** `.githooks/pre-push` uses a timestamped key stamp at `$(git rev-parse --git-dir)/ci-local-pre-push.stamp` so pushing `origin` across GitHub, GitLab, and Codefloe reuses a pass for matching inputs. In changed mode the key includes the resolved comparison commit. Use the old remote commit, or remote main for a new branch. If bases differ or cannot be resolved, run smoke.
 
+For Git comparisons, classify both paths of a rename, including a move
+between crates or from a crate to documentation. Read literal path names
+with NUL separators so Git quoting and embedded newlines cannot hide
+an affected crate. The public `--stdin` format stays newline-separated.
+When a non-ignored untracked file changes, invalidate the pre-push
+stamp even if its path and size stay the same. Preserve reuse across
+mirrors when its contents are unchanged.
+
+## Hosted CI timings
+
+The manual CI workflow's `cold_cache` input skips the Cargo cache action
+for `test`, `msrv`, `fuzz` and `bench`. It leaves all checks enabled.
+Only clean artifacts for a cache save after a successful cache step
+without an exact hit. Compare job durations at the same revision and
+record the run IDs and cache status. Other jobs use their usual caches.
+
 ## Components
 
 - [`.config/nextest.toml`](../../../.config/nextest.toml): adds `[profile.smoke]` with `fail-fast = true`, `retries = 0`, `slow-timeout = { period = "60s", terminate-after = 10 }`, `status-level = "fail"`, and `final-status-level = "fail"`.

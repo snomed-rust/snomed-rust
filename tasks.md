@@ -101,7 +101,8 @@ Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial contain
 
 - [x] Prepare all ten crates at 0.69.0 for the new validation category,
       updated Rust floor, standalone CLI profile, and APT distribution.
-- [x] Packaged all ten crates offline. Installed the unpacked CLI outside
+- [x] Packaged all ten crates offline and verified the full workspace with
+      registry access at `abeaaef`. Installed the unpacked CLI outside
       the workspace with local paths to its packaged siblings. Confirmed
       `-C overflow-checks=on` on the binary, version 0.69.0, and clean
       validation of a 229-concept fictional release. Verified the local
@@ -444,6 +445,13 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `snomed/tests/workflows/mod.rs` checks that `Cargo.toml`,
       `benches/Cargo.toml`, `ci.yml`, `rust-toolchain.toml`, and
       `Containerfile` stay synchronized.
+- [x] Add a manual `cold_cache` input for the four timed CI jobs. Skip
+      cleanup on exact hits and when caching is disabled.
+- [x] Classify both sides of moves and read literal Git paths in
+      `bin/ci-changes`. A Rust source moved to docs and a non-ASCII
+      Rust filename each previously skipped Rust checks.
+- [x] Invalidate cached pre-push results when an untracked file changes
+      in place. Verify that identical contents still reuse a pass.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s
@@ -539,9 +547,10 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
       release).
 - [ ] Report upstream: Lily `CodeBlock` 0.13.1 indents the first line inside
       its `<pre>`. Reproduced 2026-12-05; maintainer to file the drafted issue.
-- [ ] Decide how to publish the site next time: the Pages repository history
-      has diverged from the subtree split, so `make publish` would force-push.
-      On 2026-12-03 a normal commit with the split's tree was pushed instead.
+- [x] Verified the split and live Pages tip both equal `5d569b5` on
+      2026-12-28. `make publish` now preserves history. Tested clean
+      exports, dirty files, failed splits and divergence on a local remote.
+      Use the manual Pages deploy for workspace-only releases.
 - [x] Decide whether to keep the untracked `doc/audits/antigravity.md` in the
       directory above this repository. (2026-12-04: assessed, see below, and
       removed.)

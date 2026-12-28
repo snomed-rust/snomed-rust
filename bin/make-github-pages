@@ -4,10 +4,8 @@
 # Makefile) delegates here rather than inlining the command, so it can be
 # run and read standalone like any other bin/ script.
 #
-# This is the plain `git subtree push` porcelain: it refuses a
-# non-fast-forward outright rather than safely forcing past one. Prefer
-# `make publish` day to day (dirty-tree guard, `--force-with-lease`); this
-# script is the direct command for when that's what you actually want.
+# Both targets refuse non-fast-forwards. Prefer `make publish` for its
+# clean-site check. This script runs the plain subtree command.
 #
 # Requires a `pages` remote (the Makefile's PAGES_REMOTE) pointing at the
 # deployed pages repo:

@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      cold_cache:
+        description: Skip Cargo caches for test, msrv, fuzz and bench
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +38,8 @@ jobs:
         run: rustc -Vv
 
       - name: Cache cargo registry and build artifacts
+        id: cache
+        if: ${{ !inputs.cold_cache }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -44,6 +52,9 @@ jobs:
 
       - name: Test the local CI helpers
         run: bin/test-ci-local
+
+      - name: Test Pages publishing against a local remote
+        run: bin/test-pages-publish
 
       # The workspace only; `fuzz/` and `benches/` are separate packages
       # (spec/rust-fuzz.md, spec/rust-bench.md) and are checked in their
@@ -78,6 +89,7 @@ jobs:
       # cache would upload. --workspace scopes the clean to this Cargo.toml's
       # members and leaves anything else (there is nothing else) alone.
       - name: Clean workspace-member artifacts before caching
+        if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace
 
   # The platforms INSTALL.md names besides Linux. rust-toolchain.toml picks
@@ -195,6 +207,7 @@ jobs:
 
       - name: Cache cargo registry and build artifacts
         id: cache
+        if: ${{ !inputs.cold_cache }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -221,7 +234,7 @@ jobs:
       # emptying before it gets cached rather than kept around. Run only on a
       # cache miss (actions/cache skips saving on exact hits).
       - name: Clean workspace-member artifacts before caching
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace
 
   fuzz:
@@ -249,6 +262,7 @@ jobs:
 
       - name: Cache cargo registry and build artifacts
         id: cache
+        if: ${{ !inputs.cold_cache }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -287,7 +301,7 @@ jobs:
       # itself, which is the only part of this target/ that changes on
       # nearly every commit. Everything else it built stays cached.
       - name: Clean the fuzz package's own artifacts before caching
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
         working-directory: fuzz
         run: cargo +nightly clean --workspace
 
@@ -307,6 +321,7 @@ jobs:
 
       - name: Cache cargo registry and build artifacts
         id: cache
+        if: ${{ !inputs.cold_cache }}
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -334,7 +349,7 @@ jobs:
       # crates it benchmarks (snomed-core and friends, real recompile cost)
       # intact — `--workspace` scopes to benches/Cargo.toml's one member.
       - name: Clean the benches package's own artifacts before caching
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'
         run: cargo clean --workspace --manifest-path benches/Cargo.toml
 
   # Rootless Podman OCI build, static-binary verification, Trivy coverage and

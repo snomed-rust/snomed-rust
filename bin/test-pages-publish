@@ -1,0 +1,78 @@
+#!/bin/sh
+# Exercise make publish against an isolated local Pages remote.
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-pages.XXXXXX")"
+trap 'rm -rf "$TMP"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+export GIT_ALLOW_PROTOCOL=file
+git init -q --bare -b main "$TMP/pages.git"
+git init -q -b main "$TMP/work"
+cd "$TMP/work"
+git config user.name "Pages Test"
+git config user.email "pages-test@example.invalid"
+git remote add pages "$TMP/pages.git"
+site=snomed-rust.github.io
+mkdir "$site"
+printf 'first\n' >"$site/index.html"
+cp "$ROOT/Makefile" .
+git add Makefile "$site"
+git commit -qm first
+
+pages_tip() {
+	git --git-dir="$TMP/pages.git" rev-parse refs/heads/main
+}
+
+expect_refusal() {
+	before="$(pages_tip)"
+	if make -s publish >"$TMP/log" 2>&1; then
+		echo "make publish unexpectedly accepted $1" >&2
+		exit 1
+	fi
+	test "$(pages_tip)" = "$before"
+}
+
+make -s publish
+first="$(pages_tip)"
+test "$(git rev-parse "$first^{tree}")" = "$(git rev-parse "HEAD:$site")"
+printf 'second\n' >"$site/index.html"
+expect_refusal "a modified file"
+git add "$site"
+expect_refusal "a staged change"
+git commit -qm second
+printf 'new\n' >"$site/new.html"
+expect_refusal "an untracked file"
+git add "$site"
+git commit -qm third
+make -s publish
+last="$(pages_tip)"
+test "$last" != "$first"
+git merge-base --is-ancestor "$first" "$last"
+test "$(git rev-parse "$last^{tree}")" = "$(git rev-parse "HEAD:$site")"
+
+# Simulate both kinds of split failure. Even attempting a push is wrong
+# here, whether or not the receiving repo would accept a deletion.
+mkdir "$TMP/shim"
+REAL_GIT="$(command -v git)"
+export REAL_GIT
+cat >"$TMP/shim/git" <<'SHIM'
+#!/bin/sh
+case "$1" in
+subtree) exit "$SPLIT_STATUS" ;;
+push) touch ../push-attempted; exit 1 ;;
+*) exec "$REAL_GIT" "$@" ;;
+esac
+SHIM
+chmod +x "$TMP/shim/git"
+for status in 0 1; do
+	PATH="$TMP/shim:$PATH" SPLIT_STATUS="$status" expect_refusal "empty split (exit $status)"
+	test ! -e "$TMP/push-attempted"
+done
+
+# Another publisher advanced main with a commit outside the split.
+other="$(git commit-tree "$last^{tree}" -p "$last" -m independent)"
+git push -q pages "$other:refs/heads/main"
+printf 'fourth\n' >"$site/index.html"
+git commit -qam fourth
+expect_refusal "divergent history"
+echo 'Pages publishing tests passed.'

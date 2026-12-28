@@ -16,6 +16,14 @@ The GitHub pages subproject uses:
 
 To publish the GitHub pages subproject, use git subtree to derive a sibling top-level read-only export project: `~/git/<organization>/<repo>.github.io`
 
+`make publish` requires a clean site directory, including non-ignored
+untracked files. Split the committed site before pushing. A failed or
+empty split must stop before any push. Only fast-forward updates to an
+existing `pages/main` are allowed. If the histories diverge, inspect the
+two tips and preserve the deployed history. A push of an unchanged
+subtree does not trigger a rebuild. For a workspace-only release, run
+the Pages repository's deploy workflow manually after updating main.
+
 ## Maintenance
 
 Always maintain the GitHub pages subproject: `~/git/<organization>/<repo>/<repo>.github.io`

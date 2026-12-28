@@ -14,6 +14,11 @@ the spec's normative rules. Day-to-day execution items live in `tasks.md`.
 
 ## Review follow-up (2026-12-28)
 
+Preserve the Pages repository's history on every site export. The current
+subtree already matches the deployed tree. Use a fast-forward push for
+site changes and the existing manual deploy workflow for changes only
+to the workspace manifests used to generate the site.
+
 Keep the weekly Fedora proposal in a read-only audit job. Attach the
 verified two-platform digest change as a patch for maintainer review.
 Check the APT package bytes against the rebuilt archive before installation
