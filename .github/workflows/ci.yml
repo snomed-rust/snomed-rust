@@ -490,11 +490,11 @@ jobs:
           gnupghome="$RUNNER_TEMP/apt-gnupg"
           mkdir -p "$gnupghome"
           chmod 700 "$gnupghome"
-          gpg --homedir "$gnupghome" --rfc4880 --batch --passphrase "" \
+          gpg --homedir "$gnupghome" --batch --passphrase "" \
             --quick-generate-key "CI APT Test <ci-apt@example.invalid>" ed25519 cert,sign 1d
           fpr="$(gpg --homedir "$gnupghome" --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
           asc="$RUNNER_TEMP/test-keyring.asc"
-          gpg --homedir "$gnupghome" --rfc4880 --armor --output "$asc" --export "$fpr"
+          gpg --homedir "$gnupghome" --armor --output "$asc" --export "$fpr"
           repo="/tmp/snomed-apt-ci"
           rm -rf "$repo"
           packaging/debian/write-apt-repo "$version" target/apt-dist "$repo" \

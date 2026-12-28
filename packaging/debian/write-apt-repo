@@ -638,7 +638,7 @@ def sign_and_verify_release(
     gpg_key: str,
     gnupghome: Optional[Path],
 ) -> None:
-    base = ["gpg", "--yes", "--rfc4880", "--digest-algo", "SHA256", "--local-user", gpg_key]
+    base = ["gpg", "--yes", "--digest-algo", "SHA256", "--local-user", gpg_key]
     if gnupghome is not None:
         base.extend(["--homedir", str(gnupghome), "--batch"])
 
@@ -921,7 +921,9 @@ def run_self_test() -> None:
     if fpr != DEFAULT_GPG_KEY:
         die(f"self-test failed: keyring fingerprint {fpr} != {DEFAULT_GPG_KEY}")
 
-    with tempfile.TemporaryDirectory(prefix="snomed-apt-selftest-") as tmp:
+    with tempfile.TemporaryDirectory(
+        prefix="snomed-apt-selftest-", dir="/tmp" if os.path.isdir("/tmp") else None
+    ) as tmp:
         root = Path(tmp)
 
         # 1. Checksum mismatch fails without creating output directory.
@@ -1017,7 +1019,7 @@ def run_self_test() -> None:
         gnupghome.mkdir(mode=0o700)
         gen = subprocess.run(
             [
-                "gpg", "--homedir", str(gnupghome), "--rfc4880", "--batch", "--passphrase", "",
+                "gpg", "--homedir", str(gnupghome), "--batch", "--passphrase", "",
                 "--quick-generate-key", "APT Test <apt-test@example.invalid>",
                 "ed25519", "cert,sign", "1d",
             ],
@@ -1047,7 +1049,7 @@ def run_self_test() -> None:
             test_asc = root / "test-keyring.asc"
             subprocess.run(
                 [
-                    "gpg", "--homedir", str(gnupghome), "--rfc4880", "--armor",
+                    "gpg", "--homedir", str(gnupghome), "--armor",
                     "--output", str(test_asc), "--export", test_fpr,
                 ],
                 check=True,
