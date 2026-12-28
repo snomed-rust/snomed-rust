@@ -32,4 +32,14 @@ snomed-rf2.workspace = true
 snomed-store.workspace = true
 
 [package.metadata.deb]
+name = "snomed"
+section = "science"
+priority = "optional"
 depends = "libc6"
+license-file = ["../LICENSE.md", "0"]
+extended-description = """\
+Validate identifiers, load RF2 releases, evaluate the Expression Constraint \
+Language, classify OWL axioms, and write fictional releases. Ships no SNOMED CT \
+content. SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of \
+International Health Terminology Standards Development Organisation (IHTSDO). \
+Use of the trademarks does not constitute endorsement of this product by IHTSDO."""
