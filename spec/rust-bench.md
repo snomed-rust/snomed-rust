@@ -16,6 +16,7 @@ an external specification.
 |---|---|---|
 | `sctid` | `SctId::parse`, `verhoeff::validate`, `SctId::compose`, the accessors | The Verhoeff check runs on every identifier in every row of a release |
 | `rf2` | `Rf2Reader` over Concept / Description / Relationship file text | Row parsing throughput dominates load time |
+| `release` | Load and index Snapshot, Full, or Delta over a previous Snapshot, then benchmark validation separately | Compare routes to the same current store using all six generated RF2 files |
 | `store` | `SnapshotStoreBuilder::build`, `validate`, `ancestors`, `descendants`, `subsumes`, `fsn`, `preferred_term` | Index construction and structural validation are release-level costs. Hierarchy queries are a per-request cost |
 | `hierarchy` | Index build and repeated `descendants` queries on a seeded multi-parent hierarchy | Compare a full traversal with a fixed small subtree. Measure process peak RSS on the standalone benchmark executable to exclude Cargo and rustc |
 | `ecl` | `parse` and `evaluate` for each hierarchy operator, conjunction, disjunction, exclusion; `^ *` and `^R`; the refinements; the description filters (`term` in each search type, `type`, `language`, `dialectId`, and a conjunction); and dot notation beside the reverse-flag refinement it desugars to | An ECL query is a terminology server's hot path — and each family has a different cost profile: filters scale with description count rather than hierarchy depth, and the `ecl_dotted` pairing exists to check that the sugar and its expansion stay the same order of cost |
@@ -72,6 +73,16 @@ Criterion writes `benches/target/criterion/` and prints
    before timing it, which is cheaper than remembering. That assertion is
    what caught `^R <mid-concept>` selecting a concept in no refset, and
    `^R (<< <mid-concept>)` selecting a subtree with no members.
+
+   The `release` benchmark uses `snomed-fake` with seed 71 and 1,500
+   lower-level concepts. Use version four and its immediately preceding
+   Snapshot (spec/15 rule 9). Before timing, check that the Delta changes
+   active concepts, every view loads six files with no skips, and every
+   route yields a clean store with the expected active concepts. Generate
+   and write files outside the measurements. For Delta, also load the
+   prior Snapshot outside the measurement. Include directory traversal,
+   reading, parsing and index construction. The filesystem cache can be warm.
+   Keep the earlier per-operation fixtures and baselines independent.
 3. **Changing the fixture resets the baseline.** Criterion's
    `change: [-x% +y%]` compares against the previous run *on this
    machine*, and is only meaningful when the input is identical. After

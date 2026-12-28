@@ -14,8 +14,8 @@ demos, tutorials, tests, and benchmarks, or just to try the toolkit, with no
 SNOMED CT licence and no licensed content. See
 [`spec/15-fake.md`](../spec/15-fake.md) for the normative rules.
 
-Depends on `snomed-core`, `snomed-rf2`, `snomed-owl`, and `snomed-classify`
-only. It has no external dependencies.
+Depends on `snomed-core`, `snomed-rf2`, `snomed-owl`, `snomed-classify`,
+and `snomed-store`. It has no external dependencies.
 
 ## Quick example
 

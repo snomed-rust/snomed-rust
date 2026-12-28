@@ -23,6 +23,7 @@ The policy behind all of this is [`spec/rust-bench.md`](spec/rust-bench.md).
 ```sh
 cargo bench --manifest-path benches/Cargo.toml               # everything
 cargo bench --manifest-path benches/Cargo.toml --bench ecl   # one area
+cargo bench --manifest-path benches/Cargo.toml --bench release # RF2 release views
 cargo bench --manifest-path benches/Cargo.toml -- ancestors  # one case
 cargo bench --manifest-path benches/Cargo.toml -- --test     # smoke run, no timing
 ```
@@ -78,8 +79,12 @@ Language reference set members, and two overlapping concept-referencing Simple
 reference sets. It is seeded, so two runs see byte-identical input and
 criterion's run-to-run comparison means something.
 
-The standard size is **20,000 concepts**, which produces 40,000 descriptions
-and 30,000 relationships. Classification is measured at 500, 2,000, and 8,000
+The standard query fixture has **20,000 hierarchy concepts**, six metadata
+concepts, 40,000 descriptions and 29,998 relationships. Its generated root
+and six metadata concepts have no parents. The historical validation
+benchmark checks for those seven findings before timing. The separate
+release benchmark below covers a clean store.
+Classification is measured at 500, 2,000, and 8,000
 concepts, over axioms that include a property chain.
 
 **How this differs from a real release, and what that costs the numbers:**
@@ -97,6 +102,27 @@ concepts, over axioms that include a property chain.
 `snomed-store/examples/benchmark_synthetic_release.rs` answers the
 different question these do not: it writes a ~370,000-concept release to disk
 and times `load_release_dir` end to end, filesystem included.
+
+### Loading a generated release
+
+The [release benchmark](benches/benches/release.rs) uses `snomed-fake`
+with seed 71, 1,500 lower-level concepts and four annual versions. It
+loads all six RF2 files in each view, including the OWL, language and
+simple refsets. All three routes must produce a clean store with 1,529
+concepts, 1,445 active. These are fixture counts verified on 2026-12-28.
+
+| Case | Input rows excluding headers | Starting state |
+|---|---:|---|
+| `release_load/snapshot` | 17,380 | Empty builder |
+| `release_load/full` | 18,249 | Empty builder |
+| `release_load/delta_over_snapshot` | 372 | Previous Snapshot with 1,481 active concepts |
+
+Each case includes directory traversal, reading uncompressed files,
+parsing, resolving versions and building the indexes. Generation, file
+writes and loading the previous Snapshot happen outside the timed loop.
+Repeated reads can use the filesystem cache. `release_validate/snapshot`
+measures validation of the already built current Snapshot. Changes to
+the generator can reset these baselines (spec/rust-bench.md rule 3).
 
 ## Results
 
@@ -324,8 +350,8 @@ builds, queries, and Criterion. Cargo and rustc ran separately.
 
 Named because a benchmark suite's silences mislead more than its numbers:
 
-- **Whole-release load from disk**, including I/O and decompression. The
-  store example measures it; criterion does not.
+- **Decompression and cold disk reads.** The release benchmark and store
+  example read extracted files. Neither flushes the filesystem cache.
 - **Retained store memory.** The hierarchy benchmark reports peak process
   RSS. It does not isolate the resident size of a loaded store.
 - **Concurrency.** Everything is single-threaded, and nothing measures

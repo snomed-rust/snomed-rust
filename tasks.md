@@ -109,6 +109,7 @@ Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial contain
       website build links to the candidate version.
 - [x] Reviewed the handoff at `70f9054`. Reran the cancelled macOS job
       in run `52370272311`. Attempt 2 passed on `88ca520` (all 18 jobs).
+      The macOS retry on `70f9054` also passed (run `52374573026`).
 - [ ] Release all ten crates together so standalone `cargo install snomed-cli`
       receives the overflow-check fix in `88ca520`.
 
@@ -334,16 +335,16 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `spec/rust-api-stability.md`, PHI.md, LICENSE.md,
       `docs/cryptography.md`, `docs/troubleshooting.md`, release-order and
       crate-count docs, skills, `llms.*`, CHANGELOG `[Unreleased]`.
-- [ ] Move `benches/src/lib.rs` onto `snomed-fake`. It needs care: the
-      benchmarks rely on a property chain, known attribute and refset ids,
-      and match assertions (`spec/rust-bench.md` rule 2) that generated
-      releases do not offer yet. The synthetic-benchmark examples in
-      `snomed-store`/`snomed-classify` cannot move as things stand:
-      `snomed-fake` depends on `snomed-classify` and dev-depends on
-      `snomed-store`, so the reverse dev-dependency would be a publish cycle.
-      Recommendation (2026-12-23): leave it. It would reset every baseline
-      (`spec/rust-bench.md` rule 3), and later generator changes would alter
-      what the benchmarks measure.
+- [x] Use `snomed-fake` for the new [release benchmark](BENCHMARKS.md#loading-a-generated-release)
+      (2026-12-28). Smoke-tested all 81 cases across eight binaries.
+- [ ] Deferred migration of `benches/src/lib.rs` to `snomed-fake`. Keep
+      the 2026-12-23 recommendation to preserve the existing baselines,
+      known attribute and refset matches and property chain
+      (`spec/rust-bench.md` rules 2–3). The store and classifier examples
+      keep their generators because `snomed-fake` depends on both.
+- [x] Reconstruct version four from the previous Snapshot and Delta.
+      Check all six files with reversed and repeated loads, and derive
+      both views from Full independently in `fake_generate` (spec/15 rule 9).
 - [x] Run `cargo mutants` on every crate (audit advice, 2026-12-23) and test
       each gap it showed. What still survives changes no result: speed-only
       or equivalent code, and `same_file` off Unix, which only Windows runs.

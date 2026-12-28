@@ -72,6 +72,10 @@ assert_eq "mid-fhir crates" "$crates" "-p snomed -p snomed-fhir"
 assert_eq "mid-fhir benches" "$benches" "true"
 assert_eq "mid-fhir fuzz" "$fuzz" "true"
 
+eval "$(printf 'snomed-fake/src/history.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
+assert_eq "fake release benchmark" "$benches" "true"
+assert_eq "fake generation fuzz target" "$fuzz" "true"
+
 # 4. Core crate fan-out (snomed-core -> all 9 crates)
 eval "$(printf 'snomed-core/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "core rust" "$rust" "true"

@@ -45,6 +45,11 @@ fn bench_store(c: &mut Criterion) {
     group.finish();
 
     let (store, ids) = synthetic_store(CONCEPTS);
+    // The historical fixture uses a generated root and six standalone
+    // metadata concepts. The release benchmark covers clean validation.
+    let report = store.validate();
+    assert_eq!(report.rootless_concepts.len(), 7);
+    assert_eq!(report.issue_count(), 7);
     c.bench_function("store_validate/acyclic_release", |b| {
         b.iter(|| black_box(black_box(&store).validate()))
     });

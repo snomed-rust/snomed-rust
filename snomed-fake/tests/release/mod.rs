@@ -12,7 +12,7 @@ use snomed_core::time::EffectiveTime;
 use snomed_fake::{generate, FakeError, FakeOptions, FakeRelease};
 use snomed_owl::Axiom;
 use snomed_rf2::release_type::ReleaseType;
-use snomed_store::{HistoryStoreBuilder, SnapshotStoreBuilder};
+use snomed_store::{HistoryStoreBuilder, SnapshotStore, SnapshotStoreBuilder};
 
 struct TempDir(PathBuf);
 
@@ -39,6 +39,95 @@ impl TempDir {
 impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+// spec/09 rule 4. Inactive components and the shared member columns
+// survive, while typed member indexes expose only active rows.
+fn check_snapshot(store: &SnapshotStore, release: &FakeRelease) {
+    let validation = store.validate();
+    assert!(validation.is_clean(), "{validation:?}");
+    assert_eq!(store.concept_count(), release.concepts.len());
+    for row in &release.concepts {
+        assert_eq!(store.concept(row.id), Some(row));
+    }
+    for row in &release.descriptions {
+        assert_eq!(store.description(row.id), Some(row));
+    }
+    for row in &release.relationships {
+        assert_eq!(store.relationship(row.id), Some(row));
+    }
+    for core in release
+        .owl_members
+        .iter()
+        .map(|row| &row.core)
+        .chain(release.language_members.iter().map(|row| &row.core))
+        .chain(release.simple_members.iter().map(|row| &row.core))
+    {
+        assert_eq!(
+            store.member_rows(core.refset_id, core.referenced_component_id),
+            std::slice::from_ref(core)
+        );
+    }
+    for row in &release.language_members {
+        let core = &row.core;
+        assert_eq!(
+            store.acceptability(core.refset_id, core.referenced_component_id),
+            core.active.then_some(row.acceptability_id)
+        );
+    }
+    for row in &release.simple_members {
+        let core = &row.core;
+        assert_eq!(
+            store.is_member(core.refset_id, core.referenced_component_id),
+            core.active
+        );
+    }
+    for row in &release.owl_members {
+        let core = &row.core;
+        let members = store.owl_expression_members(core.refset_id, core.referenced_component_id);
+        if core.active {
+            assert_eq!(members, std::slice::from_ref(row));
+        } else {
+            assert!(members.is_empty());
+        }
+    }
+}
+
+#[test]
+fn applying_delta_to_the_previous_snapshot_reconstructs_all_six_files() {
+    // spec/15 rule 9 and spec/09 rules 2-3. Also replay the Delta and
+    // reverse arrival order, so stale rows cannot resurrect retired members.
+    let previous = TempDir::new("previous");
+    let current = TempDir::new("delta");
+    let mut history = options(71, 1500);
+    history.releases = 3;
+    let base = generate(&history).unwrap();
+    base.write_snapshot(previous.path()).unwrap();
+    history.releases = 4;
+    let latest = generate(&history).unwrap();
+    latest
+        .write_view(current.path(), ReleaseType::Delta)
+        .unwrap();
+    assert!(
+        base.concepts.iter().filter(|c| c.active).count()
+            > latest.concepts.iter().filter(|c| c.active).count()
+    );
+
+    let snapshot = (previous.path(), ReleaseType::Snapshot);
+    let delta = (current.path(), ReleaseType::Delta);
+    for views in [
+        &[snapshot, delta][..],
+        &[delta, snapshot],
+        &[snapshot, delta, delta],
+    ] {
+        let mut builder = SnapshotStoreBuilder::new();
+        for &(path, view) in views {
+            let report = builder.load_release_dir(path, view).unwrap();
+            assert!(report.skipped.is_empty(), "{:?}", report.skipped);
+            assert_eq!(report.loaded.len(), 6);
+        }
+        check_snapshot(&builder.build(), &latest);
     }
 }
 
@@ -74,11 +163,7 @@ fn history_loads_into_a_history_store_and_matches_snapshot_and_delta() {
     let snapshot = load(ReleaseType::Snapshot);
     let full = load(ReleaseType::Full);
     for store in [&snapshot, &full] {
-        let validation = store.validate();
-        assert!(validation.is_clean(), "{validation:?}");
-        for concept in &release.concepts {
-            assert_eq!(store.concept(concept.id), Some(concept));
-        }
+        check_snapshot(store, &release);
     }
     assert_eq!(
         snapshot.active_concepts().count(),

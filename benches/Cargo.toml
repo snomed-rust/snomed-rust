@@ -24,6 +24,7 @@ snomed-store = { path = "../snomed-store" }
 criterion = "0.8"
 snomed-classify = { path = "../snomed-classify" }
 snomed-ecl = { path = "../snomed-ecl" }
+snomed-fake = { path = "../snomed-fake" }
 snomed-fhir = { path = "../snomed-fhir" }
 
 [lib]
@@ -37,6 +38,10 @@ harness = false
 
 [[bench]]
 name = "rf2"
+harness = false
+
+[[bench]]
+name = "release"
 harness = false
 
 [[bench]]

@@ -14,6 +14,11 @@ the spec's normative rules. Day-to-day execution items live in `tasks.md`.
 
 ## Review follow-up (2026-12-28)
 
+Use `snomed-fake` in a separate release-loading benchmark to measure
+Snapshot, Full and Delta updates against the same generated history.
+Keep the seeded query and classifier fixtures stable. They exercise
+specific matches and a property chain that the generator does not supply.
+
 Preserve the Pages repository's history on every site export. The current
 subtree already matches the deployed tree. Use a fast-forward push for
 site changes and the existing manual deploy workflow for changes only

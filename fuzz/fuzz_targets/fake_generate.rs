@@ -5,14 +5,15 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use arbitrary::Arbitrary;
 use libfuzzer_sys::fuzz_target;
 use snomed_classify::necessary_normal_form;
 use snomed_core::constants;
 use snomed_core::time::EffectiveTime;
-use snomed_fake::{generate, FakeOptions, MAX_CONCEPTS, MAX_METADATA, MAX_RELEASES};
+use snomed_fake::{generate, FakeOptions, FakeRelease, MAX_CONCEPTS, MAX_METADATA, MAX_RELEASES};
+use snomed_rf2::release_type::ReleaseType;
 use snomed_store::SnapshotStoreBuilder;
 
 #[derive(Debug, Arbitrary)]
@@ -39,6 +40,45 @@ fn bounded(value: u64, max: u64, cheap: u64) -> u64 {
     }
 }
 
+// spec/15 rule 9. Derive the two smaller views from serialized Full
+// rows independently of the generator's current and superseded vectors.
+fn check_views(release: &FakeRelease) {
+    let date = release.effective_time.to_string();
+    let full = release.files_of(ReleaseType::Full);
+    let snapshot = release.files();
+    let delta = release.files_of(ReleaseType::Delta);
+    assert_eq!((full.len(), snapshot.len(), delta.len()), (6, 6, 6));
+    for ((all, current), changes) in full.iter().zip(&snapshot).zip(&delta) {
+        let mut versions = BTreeMap::new();
+        let mut changed = Vec::new();
+        let mut lines = all.contents.lines();
+        let header = lines.next().unwrap();
+        for line in lines {
+            let mut columns = line.split('\t');
+            let id = columns.next().unwrap();
+            let time = columns.next().unwrap();
+            assert!(time <= date.as_str());
+            let history = versions.entry(id).or_insert_with(BTreeMap::new);
+            assert!(history.insert(time, line).is_none());
+            if time == date {
+                changed.push(line);
+            }
+        }
+        let latest = versions
+            .values()
+            .map(|rows| *rows.last_key_value().unwrap().1)
+            .collect();
+        for (file, mut expected) in [(current, latest), (changes, changed)] {
+            let mut rows = file.contents.lines();
+            assert_eq!(rows.next(), Some(header));
+            let mut actual: Vec<_> = rows.collect();
+            actual.sort_unstable();
+            expected.sort_unstable();
+            assert_eq!(actual, expected, "{}", file.path);
+        }
+    }
+}
+
 fuzz_target!(|input: Input| {
     let options = FakeOptions {
         seed: input.seed,
@@ -57,6 +97,7 @@ fuzz_target!(|input: Input| {
         return;
     };
     assert_eq!(generate(&options).ok().as_ref(), Some(&release));
+    check_views(&release);
 
     let ids: BTreeSet<_> = release.concepts.iter().map(|row| row.id).collect();
     for row in release
