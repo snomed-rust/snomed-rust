@@ -665,3 +665,11 @@ Health Terminology Standards Development Organisation (IHTSDO). Use of the
 trademarks does not constitute endorsement of this product by IHTSDO. This
 project is an independent work: it is not affiliated with, endorsed by, or
 certified by SNOMED International, and it ships no SNOMED CT content.
+
+## Handoff from Claude (2026-12-28)
+
+Codex was editing this repository at handoff; its uncommitted changes were left as they were.
+
+- [x] The `[profile.release]` addition is committed and pushed (`88ca520`).
+- [ ] Release the workspace so `cargo install snomed-cli` gets that fix.
+- [ ] Rerun CI run `52370272311`: only `test (macos-15)` did not succeed (cancelled).
