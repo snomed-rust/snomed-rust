@@ -643,7 +643,7 @@ def sign_and_verify_release(
         base.extend(["--homedir", str(gnupghome), "--batch"])
 
     res_det = subprocess.run(
-        [*base, "--armor", "--detach-sign", "--output", str(release_gpg_path), str(release_path)],
+        [*base, "--armor", "--output", str(release_gpg_path), "--detach-sign", str(release_path)],
         capture_output=True,
         text=True,
     )
@@ -651,7 +651,7 @@ def sign_and_verify_release(
         raise RuntimeError(f"gpg detach-sign failed: {res_det.stderr.strip()}")
 
     res_clr = subprocess.run(
-        [*base, "--clearsign", "--output", str(inrelease_path), str(release_path)],
+        [*base, "--output", str(inrelease_path), "--clearsign", str(release_path)],
         capture_output=True,
         text=True,
     )
@@ -1017,7 +1017,7 @@ def run_self_test() -> None:
         gnupghome.mkdir(mode=0o700)
         gen = subprocess.run(
             [
-                "gpg", "--homedir", str(gnupghome), "--batch", "--passphrase", "",
+                "gpg", "--homedir", str(gnupghome), "--rfc4880", "--batch", "--passphrase", "",
                 "--quick-generate-key", "APT Test <apt-test@example.invalid>",
                 "ed25519", "cert,sign", "1d",
             ],
@@ -1034,54 +1034,63 @@ def run_self_test() -> None:
                 return
             die(f"self-test gpg key generation failed: {gen.stderr.strip()}")
 
-        list_res = subprocess.run(
-            ["gpg", "--homedir", str(gnupghome), "--list-keys", "--with-colons"],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-        test_fpr = next(
-            line.split(":")[9] for line in list_res.stdout.splitlines() if line.startswith("fpr:")
-        )
-        test_asc = root / "test-keyring.asc"
-        subprocess.run(
-            ["gpg", "--homedir", str(gnupghome), "--armor", "--export", test_fpr, "-o", str(test_asc)],
-            check=True,
-        )
-        signed_out = root / "signed-repo"
-        subprocess.run(
-            [
-                sys.executable, str(script), "1.2.3", str(dist1), str(signed_out),
-                "--gpg-key", test_fpr, "--keyring-asc", str(test_asc),
-                "--gnupghome", str(gnupghome), "--date", "1700000000",
-            ],
-            check=True,
-        )
-        inrelease = signed_out / "dists" / SUITE / "InRelease"
-        rel = signed_out / "dists" / SUITE / "Release"
-        rel_gpg = signed_out / "dists" / SUITE / "Release.gpg"
-        keyring_gpg = signed_out / KEYRING_GPG_NAME
-        verify_with_gpgv(keyring_gpg, inrelease, None, test_fpr)
-        verify_with_gpgv(keyring_gpg, rel, rel_gpg, test_fpr)
-
-        # Tampered InRelease fails gpgv.
-        tampered = root / "InRelease.tampered"
-        tampered.write_text(inrelease.read_text(encoding="utf-8").replace("snomed-rust", "tampered"), encoding="utf-8")
         try:
-            verify_with_gpgv(keyring_gpg, tampered, None, test_fpr)
-            die("self-test failed: tampered InRelease passed gpgv")
-        except RuntimeError:
-            pass
+            list_res = subprocess.run(
+                ["gpg", "--homedir", str(gnupghome), "--list-keys", "--with-colons"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            test_fpr = next(
+                line.split(":")[9] for line in list_res.stdout.splitlines() if line.startswith("fpr:")
+            )
+            test_asc = root / "test-keyring.asc"
+            subprocess.run(
+                [
+                    "gpg", "--homedir", str(gnupghome), "--rfc4880", "--armor",
+                    "--output", str(test_asc), "--export", test_fpr,
+                ],
+                check=True,
+            )
+            signed_out = root / "signed-repo"
+            subprocess.run(
+                [
+                    sys.executable, str(script), "1.2.3", str(dist1), str(signed_out),
+                    "--gpg-key", test_fpr, "--keyring-asc", str(test_asc),
+                    "--gnupghome", str(gnupghome), "--date", "1700000000",
+                ],
+                check=True,
+            )
+            inrelease = signed_out / "dists" / SUITE / "InRelease"
+            rel = signed_out / "dists" / SUITE / "Release"
+            rel_gpg = signed_out / "dists" / SUITE / "Release.gpg"
+            keyring_gpg = signed_out / KEYRING_GPG_NAME
+            verify_with_gpgv(keyring_gpg, inrelease, None, test_fpr)
+            verify_with_gpgv(keyring_gpg, rel, rel_gpg, test_fpr)
 
-        # Wrong keyring fails gpgv.
-        wrong_gpg, _ = parse_ascii_armored_public_key(default_asc.read_text(encoding="utf-8"))
-        wrong_keyring = root / "wrong.gpg"
-        wrong_keyring.write_bytes(wrong_gpg)
-        try:
-            verify_with_gpgv(wrong_keyring, inrelease, None, None)
-            die("self-test failed: wrong keyring passed gpgv")
-        except RuntimeError:
-            pass
+            # Tampered InRelease fails gpgv.
+            tampered = root / "InRelease.tampered"
+            tampered.write_text(inrelease.read_text(encoding="utf-8").replace("snomed-rust", "tampered"), encoding="utf-8")
+            try:
+                verify_with_gpgv(keyring_gpg, tampered, None, test_fpr)
+                die("self-test failed: tampered InRelease passed gpgv")
+            except RuntimeError:
+                pass
+
+            # Wrong keyring fails gpgv.
+            wrong_gpg, _ = parse_ascii_armored_public_key(default_asc.read_text(encoding="utf-8"))
+            wrong_keyring = root / "wrong.gpg"
+            wrong_keyring.write_bytes(wrong_gpg)
+            try:
+                verify_with_gpgv(wrong_keyring, inrelease, None, None)
+                die("self-test failed: wrong keyring passed gpgv")
+            except RuntimeError:
+                pass
+        finally:
+            subprocess.run(
+                ["gpgconf", "--homedir", str(gnupghome), "--kill", "gpg-agent"],
+                capture_output=True,
+            )
 
     print(
         "write-apt-repo --self-test passed "

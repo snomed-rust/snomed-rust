@@ -490,11 +490,11 @@ jobs:
           gnupghome="$RUNNER_TEMP/apt-gnupg"
           mkdir -p "$gnupghome"
           chmod 700 "$gnupghome"
-          gpg --homedir "$gnupghome" --batch --passphrase "" \
+          gpg --homedir "$gnupghome" --rfc4880 --batch --passphrase "" \
             --quick-generate-key "CI APT Test <ci-apt@example.invalid>" ed25519 cert,sign 1d
           fpr="$(gpg --homedir "$gnupghome" --list-keys --with-colons | awk -F: '$1 == "fpr" { print $10; exit }')"
           asc="$RUNNER_TEMP/test-keyring.asc"
-          gpg --homedir "$gnupghome" --armor --export "$fpr" -o "$asc"
+          gpg --homedir "$gnupghome" --rfc4880 --armor --output "$asc" --export "$fpr"
           repo="/tmp/snomed-apt-ci"
           rm -rf "$repo"
           packaging/debian/write-apt-repo "$version" target/apt-dist "$repo" \
@@ -506,7 +506,7 @@ jobs:
           mkdir -p "$sources_dir"
           cat > "$sources_dir/snomed-rust-ci.sources" <<EOF
           Types: deb
-          URIs: file:$repo
+          URIs: file://$repo
           Suites: stable
           Components: main
           Signed-By: /etc/apt/keyrings/snomed-rust-ci.gpg
