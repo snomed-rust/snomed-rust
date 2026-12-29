@@ -103,6 +103,23 @@ changes (spec/02 rule 6). The example exits with an error if either
 directory contributes no Snapshot rows or validation reports findings. Share aggregate
 measurements and keep RF2 files and detailed error output local.
 
+If the report lists unverified module dependencies, check the versions
+of the loaded modules against the distributor's release metadata. An
+unchanged module can satisfy a dependency even when all its rows predate
+the required version. Supply that module's confirmed version after the
+directories in both examples. For instance, run the rehearsal with
+
+```sh
+target/release/examples/rehearse_release "$base" "$extension" \
+    --module-version "$base_module=$base_version"
+```
+
+Use a module concept SCTID and an eight-digit date (`YYYYMMDD`). Repeat
+the flag for other modules. For repeated IDs, the greatest date wins
+regardless of argument order.
+Missing target rows and versions below the required date still fail
+validation (spec/08 rule 5). Keep the declarations with the run record.
+
 ### Comparing FHIR operations with a reference server
 
 After the import rehearsal, use the [comparison example](../snomed-fhir/examples/compare_release.rs)
@@ -116,7 +133,9 @@ cargo run --release -p snomed-fhir --example compare_release -- \
     "$module" "$date" "$dialect" "$capture" "$base" "$extension"
 ```
 
-Omit the final argument for a standalone edition. Take the local edition
+Omit `"$extension"` for a standalone edition. Append the same
+`--module-version` flags used in the rehearsal. The comparison rejects
+module versions later than `"$date"`. Take the local edition
 module SCTID, eight-digit release date and language refset SCTID from
 your deployment. Confirm the server's language selection maps to this
 same dialect. The example checks these values against the capture.

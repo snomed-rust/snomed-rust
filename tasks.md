@@ -383,6 +383,9 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       the edition module. Check ownership and latest row dates per directory
       (spec/02 rule 6). Reject header-only inputs, future rows and dialects
       with no active description. Retested the synthetic 15-page comparison.
+- [x] Accept repeatable `--module-version` declarations in the import
+      rehearsal and offline comparison (spec/08 rule 5). Checked a synthetic
+      unchanged base, known-old and absent targets, and repeated declarations.
 - [ ] Run the comparison on a matching licensed edition and reference
       server. Record edition, dialect, versions and divergence reasons.
 - [x] Measured [repeated descendant queries](BENCHMARKS.md#repeated-descendant-queries)

@@ -168,8 +168,13 @@ directly).
    loaded rows and any authoritative per-module versions supplied by the loader
    or host (`SnapshotStoreBuilder::add_module_version`,
    `SnapshotStore::validate_with_module_versions`, and `snomed validate
-   --module-version <module-id>=<YYYYMMDD>`). A target module's observed version
-   is the latest date among its concept, description, relationship (including
+   --module-version <module-id>=<YYYYMMDD>`). The `rehearse_release` and
+   `compare_release` examples accept the same repeatable flag after the
+   directories. Both examples require a module concept SCTID and a valid
+   date. The greatest declared date per module wins regardless of order.
+   Neither example infers a declaration from filenames or observed row dates.
+   A target module's observed version is the latest date among its concept,
+   description, relationship (including
    concrete-value relationships), refset member, and alternate-identifier
    `effectiveTime` values, plus the `sourceEffectiveTime` of active dependency
    rows it declares itself — a **lower bound** on its release date, because an

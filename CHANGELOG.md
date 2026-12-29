@@ -19,6 +19,9 @@ because its dev-dependency on it must already be on crates.io), not independentl
 - `snomed-store` reports the latest row date per module for each directory
   import in `LoadReport::module_effective_times`. The release rehearsal
   prints these dates separately for the base and extension.
+- The `rehearse_release` and `compare_release` examples accept repeated
+  `--module-version ID=YYYYMMDD` flags to validate dependencies on unchanged
+  modules using release metadata.
 - The `snomed-fhir` example `compare_release` compares displays,
   subsumption outcomes and complete expansion code sets with a local
   reference capture. It checks the edition, date and dialect before

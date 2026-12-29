@@ -94,7 +94,9 @@ release date on the selected edition's files and an active module concept.
 Load the base before any extension (spec/02 rule 5). Each directory must
 contribute rows and none may postdate the requested release. The final
 directory must contain rows owned by the selected module (spec/02 rule 6).
-A module's last change can predate the release. Require at least one active
+A module's last change can predate the release. Accept authoritative module
+versions from the operator (spec/08 rule 5). Reject any declaration later
+than the selected release before comparing. Require at least one active
 language member for an active description in the combined Snapshot for
 the requested dialect. Keep HTTP and resource handling in the host.
 

@@ -326,6 +326,8 @@ Check the edition against the last directory's row ownership before
 comparing. Both store loaders collect each module's latest row date
 during import (spec/02 rule 6). This keeps base and extension evidence
 separate without rereading files or inferring published module versions.
+Both examples accept authoritative module versions from the operator
+through the same `--module-version` option as `snomed validate` (spec/08 rule 5).
 
 Keep on-demand traversal until a consumer workload justifies the build and
 memory costs of an index. The [hierarchy baseline](BENCHMARKS.md#repeated-descendant-queries)

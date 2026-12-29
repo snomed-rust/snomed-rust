@@ -16,3 +16,7 @@ workspace = true
 [dependencies]
 snomed-core.workspace = true
 snomed-rf2.workspace = true
+
+[[example]]
+name = "rehearse_release"
+test = true

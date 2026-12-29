@@ -14,6 +14,8 @@ use snomed_rf2::filename::ReleaseFileName;
 use snomed_rf2::release_type::ReleaseType;
 use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
 
+const USAGE: &str = "usage: compare_release MODULE DATE DIALECT CAPTURE.tsv BASE [EXTENSION] [--module-version ID=YYYYMMDD]...";
+
 #[derive(PartialEq, Eq)]
 struct Context {
     module: SctId,
@@ -38,9 +40,37 @@ impl Context {
         })
     }
 
-    fn load(&self, base: &str, extension: Option<&str>) -> Result<SnapshotStore, &'static str> {
+    fn builder(&self, flags: &[String]) -> Result<SnapshotStoreBuilder, &'static str> {
+        let (pairs, leftover) = flags.as_chunks::<2>();
+        if !leftover.is_empty() {
+            return Err(USAGE);
+        }
         let mut builder = SnapshotStoreBuilder::new();
-        let mut dirs = std::iter::once(base).chain(extension).peekable();
+        for [flag, value] in pairs {
+            if flag != "--module-version" {
+                return Err(USAGE);
+            }
+            let (id, date) = value.split_once('=').ok_or(USAGE)?;
+            let version = EffectiveTime::parse(date).map_err(|_| "invalid module version")?;
+            if version > self.date {
+                return Err("module version newer than the local release date");
+            }
+            builder.add_module_version(concept(id)?, version);
+        }
+        Ok(builder)
+    }
+
+    fn load(&self, inputs: &[String]) -> Result<SnapshotStore, &'static str> {
+        let count = inputs
+            .iter()
+            .take_while(|s| *s != "--module-version")
+            .count();
+        if !(1..=2).contains(&count) {
+            return Err(USAGE);
+        }
+        let (directories, flags) = inputs.split_at(count);
+        let mut builder = self.builder(flags)?;
+        let mut dirs = directories.iter().peekable();
         while let Some(dir) = dirs.next() {
             let report = builder
                 .load_release_dir(Path::new(dir), ReleaseType::Snapshot)
@@ -258,17 +288,12 @@ fn run() -> Result<Report, String> {
         .skip(1)
         .map(|s| s.into_string().map_err(|_| "expected UTF-8 arguments"))
         .collect::<Result<_, _>>()?;
-    let [module, date, dialect, file, base, rest @ ..] = args.as_slice() else {
-        return Err(
-            "usage: compare_release MODULE DATE DIALECT CAPTURE.tsv BASE [EXTENSION]".into(),
-        );
+    let [module, date, dialect, file, inputs @ ..] = args.as_slice() else {
+        return Err(USAGE.into());
     };
-    if rest.len() > 1 {
-        return Err("expected at most one extension".into());
-    }
     let ctx = Context::parse(module, date, dialect)?;
     let capture = std::fs::read_to_string(file).map_err(|_| "cannot read UTF-8 capture")?;
-    let store = ctx.load(base, rest.first().map(String::as_str))?;
+    let store = ctx.load(inputs)?;
     compare(&store, &ctx, &capture)
 }
 
@@ -333,6 +358,25 @@ mod tests {
     }
 
     #[test]
+    fn reject_malformed_declarations_without_echoing_inputs() {
+        let flag = "--module-version";
+        let id = SctId::compose(1000, ComponentType::Description, None).unwrap();
+        let wrong_kind = format!("{id}=20250101");
+        for args in [
+            &[flag][..],
+            &["--other", "138875005=20250101"],
+            &[flag, "private"],
+            &[flag, "private=20250101"],
+            &[flag, "138875005=private"],
+            &[flag, &wrong_kind],
+        ] {
+            let inputs: Vec<_> = args.iter().map(|arg| arg.to_string()).collect();
+            let result = context().builder(&inputs).map(|_| ());
+            assert!(!result.unwrap_err().contains("private"));
+        }
+    }
+
+    #[test]
     fn check_edition_ownership_dates_and_usable_dialect_before_comparison() {
         use std::fs;
         let nonce = std::time::SystemTime::now()
@@ -346,12 +390,13 @@ mod tests {
         let extension = dir.join("extension");
         fs::create_dir(&base).unwrap();
         fs::create_dir(&extension).unwrap();
+        let dirs = [
+            base.to_str().unwrap().to_owned(),
+            extension.to_str().unwrap().to_owned(),
+        ];
         let load = |ctx: Context, with_extension: bool| {
-            ctx.load(
-                base.to_str().unwrap(),
-                with_extension.then(|| extension.to_str().unwrap()),
-            )
-            .map(|_| ())
+            ctx.load(if with_extension { &dirs } else { &dirs[..1] })
+                .map(|_| ())
         };
         let header = "id\teffectiveTime\tactive\tmoduleId";
         let row = format!("20250101\t1\t{CORE_MODULE}");
@@ -400,6 +445,33 @@ mod tests {
         assert!(load(context(), true).is_err());
         fs::write(&update, valid).unwrap();
         assert_eq!(load(context(), true), Ok(()));
+
+        // The base was released after its last row changed. Only explicit
+        // version evidence can resolve this dependency (spec/08 rule 5).
+        fs::write(extension.join("der2_ssRefset_ModuleDependencySnapshot_INT_20250801.txt"),
+            format!("{header}\trefsetId\treferencedComponentId\tsourceEffectiveTime\ttargetEffectiveTime\n\
+                     80000000-0000-4000-8000-000000000002\t20250801\t1\t{ROOT_CONCEPT}\t{MODULE_DEPENDENCY_REFSET}\t{CORE_MODULE}\t20250801\t20250701\n")).unwrap();
+        let check = |dates: &[&str]| {
+            let mut inputs = dirs.to_vec();
+            for date in dates {
+                inputs.extend([
+                    "--module-version".to_owned(),
+                    format!("{CORE_MODULE}={date}"),
+                ]);
+            }
+            Context {
+                module: ROOT_CONCEPT,
+                ..context()
+            }
+            .load(&inputs)
+            .map(|_| ())
+        };
+        assert!(check(&[]).is_err());
+        assert!(check(&["20250101"]).is_err());
+        assert_eq!(check(&["20250701"]), Ok(()));
+        assert_eq!(check(&["20250801", "20250101"]), Ok(()));
+        assert_eq!(check(&["20250101", "20250801"]), Ok(()));
+        assert!(check(&["20250901", "20250801"]).is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 

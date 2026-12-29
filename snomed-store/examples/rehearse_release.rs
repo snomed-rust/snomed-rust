@@ -8,6 +8,8 @@ use std::error::Error;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use snomed_core::sctid::{ComponentType, SctId};
+use snomed_core::time::EffectiveTime;
 use snomed_rf2::filename::ReleaseFileName;
 use snomed_rf2::release_type::ReleaseType;
 use snomed_store::SnapshotStoreBuilder;
@@ -25,11 +27,41 @@ fn release_identities(paths: &[PathBuf]) -> Result<BTreeSet<(String, String)>, B
     Ok(identities)
 }
 
+const USAGE: &str = "usage: rehearse_release BASE EXTENSION [--module-version ID=YYYYMMDD]...";
+
+// Only declarations from the operator provide authoritative versions (spec/08 rule 5).
+fn add_versions(
+    builder: &mut SnapshotStoreBuilder,
+    args: &[PathBuf],
+) -> Result<(), Box<dyn Error>> {
+    let (pairs, leftover) = args.as_chunks::<2>();
+    if !leftover.is_empty() {
+        return Err(USAGE.into());
+    }
+    for [flag, value] in pairs {
+        if flag.as_os_str() != "--module-version" {
+            return Err(USAGE.into());
+        }
+        let (id, date) = value
+            .to_str()
+            .and_then(|s| s.split_once('='))
+            .ok_or(USAGE)?;
+        let module = SctId::parse(id)?;
+        if module.component_type() != Some(ComponentType::Concept) {
+            return Err("expected a module concept SCTID".into());
+        }
+        builder.add_module_version(module, EffectiveTime::parse(date)?);
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
-    let [base, extension] = args.as_slice() else {
-        return Err("usage: rehearse_release <base-release-dir> <extension-release-dir>".into());
+    let [base, extension, flags @ ..] = args.as_slice() else {
+        return Err(USAGE.into());
     };
+    let mut builder = SnapshotStoreBuilder::new();
+    add_versions(&mut builder, flags)?;
 
     println!(
         "platform: {}/{}",
@@ -37,7 +69,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::env::consts::ARCH
     );
     let started = Instant::now();
-    let mut builder = SnapshotStoreBuilder::new();
     for (label, directory) in [("base", base), ("extension", extension)] {
         let report = builder.load_release_dir(directory, ReleaseType::Snapshot)?;
         if report.module_effective_times.is_empty() {
@@ -108,6 +139,28 @@ fn main() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn require_complete_module_version_pairs() {
+        let parse = |args: &[&str]| {
+            let flags: Vec<_> = args.iter().map(PathBuf::from).collect();
+            add_versions(&mut SnapshotStoreBuilder::new(), &flags)
+        };
+        let flag = "--module-version";
+        let version = "900000000000207008=20250801";
+        assert!(parse(&[]).is_ok());
+        assert!(parse(&[flag, version, flag, "138875005=20250101"]).is_ok());
+        for args in [
+            &[flag][..],
+            &["--other", version],
+            &[flag, "138875005"],
+            &[flag, "invalid=20250101"],
+            &[flag, "138875005=20250229"],
+            &[flag, version, flag],
+        ] {
+            assert!(parse(args).is_err());
+        }
+    }
 
     #[test]
     fn release_identities_are_unique_and_sorted() {
