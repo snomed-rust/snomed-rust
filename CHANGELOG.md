@@ -14,20 +14,7 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
-### Added
-
-- `snomed-store` reports the latest row date per module for each directory
-  import in `LoadReport::module_effective_times`. The release rehearsal
-  prints these dates separately for the base and extension.
-- The `rehearse_release` and `compare_release` examples accept repeated
-  `--module-version ID=YYYYMMDD` flags to validate dependencies on unchanged
-  modules using release metadata.
-- The `snomed-fhir` example `compare_release` compares displays,
-  subsumption outcomes, and complete expansion code sets with a local
-  reference capture. It checks the edition, date, and dialect before
-  reporting differences without display text or response bodies.
-
-## [0.69.0] — 2026-12-28
+## [0.69.0] — 2026-12-29
 
 ### Changed
 
@@ -42,6 +29,16 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Added
 
+- `snomed-store` reports the latest row date per module for each directory
+  import in `LoadReport::module_effective_times`. The release rehearsal
+  prints these dates separately for the base and extension.
+- The `rehearse_release` and `compare_release` examples accept repeated
+  `--module-version ID=YYYYMMDD` flags to validate dependencies on unchanged
+  modules using release metadata.
+- The `snomed-fhir` example `compare_release` compares displays,
+  subsumption outcomes, and complete expansion code sets with a local
+  reference capture. It checks the edition, date, and dialect before
+  reporting differences without display text or response bodies.
 - `ValidationReport::concepts_with_only_inactive_parents` lists active
   non-root concepts whose direct IS-A parents all resolve to inactive
   concepts. `snomed validate` reports these separately and exits 1.

@@ -102,11 +102,8 @@ production-readiness audit follow-ups are in
 
 ### Handoff (2026-12-29)
 
-- Local `main` is at `70f9054`. The ten-crate 0.69.0 candidate is
-  `release/0.69.0` at `abeaaef`. The 11 later commits through `5fa7985`
-  on `maintenance/pages-and-ci` (plus this session's review fixes) are
-  unreleased. Confirm release contents with the maintainer before merging
-  or publishing.
+- Preparing release `0.69.0` from `maintenance/pages-and-ci` (folded
+  `[Unreleased]` changelog items into `0.69.0` dated `2026-12-29`).
 - Reviewed recent commits (`88ca520..5fa7985`) and fixed: clean-room
   wrapper isolation in `bin/test-coverage` (with regression assertions in
   `bin/test-ci-local`); `bin/with-toolchain nightly-2026-12-02` in

@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.69.0**, released 2026-12-28 |
+| Version | **0.69.0**, released 2026-12-29 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
@@ -134,7 +134,7 @@ project is young and says so.
 | 2026-12-25 | 0.67.0 — normal forms, snapshot UUIDs, fake releases, export and ECL fixes |
 | 2026-12-26 | 0.67.1 — rootless Podman FROM scratch OCI container archives, SBOMs, and provenance |
 | 2026-12-27 | 0.68.0 — generated metadata, export diagnostics, and signed OCI bundles |
-| 2026-12-28 | 0.69.0 — inactive parent validation, CLI overflow checks, and APT packages |
+| 2026-12-29 | 0.69.0 — inactive parent validation, CLI overflow checks, and APT packages |
 
 ## Following updates
 
