@@ -40,10 +40,31 @@ the same compiler wrapper settings as the rest of the run.
 ## Hosted CI timings
 
 The manual CI workflow's `cold_cache` input skips the Cargo cache action
-for `test`, `msrv`, `fuzz` and `bench`. It leaves all checks enabled.
+for `test`, `msrv`, `fuzz`, and `bench`. It leaves all checks enabled.
 Only clean artifacts for a cache save after a successful cache step
 without an exact hit. Compare job durations at the same revision and
 record the run IDs and cache status. Other jobs use their usual caches.
+
+Each of these jobs has its own restore prefix, including the runner OS
+and job name. Include the hash of `rust-toolchain.toml` for `test` and
+`bench` and the selected `RUSTUP_TOOLCHAIN` for `msrv`. The `fuzz` job
+uses rolling nightly and keeps its own cache of `cargo-fuzz` and build
+artifacts. Append the manifest hash to the prefix for the primary key.
+This allows reuse across manifest edits within the same job and pin.
+
+The 28 December 2026 runs below predate these prefixes. Durations in
+seconds cover the four jobs in attempt 1, excluding queue time.
+
+| Run | Commit | Test | MSRV | Bench | Fuzz | Restores |
+|---|---|---:|---:|---:|---:|---|
+| [52370272311](https://github.com/snomed-rust/snomed-rust/actions/runs/52370272311/attempts/1) | `88ca520` | 69 | 18 | 71 | 185 | Test and MSRV fallback, bench and fuzz exact |
+| [52374573026](https://github.com/snomed-rust/snomed-rust/actions/runs/52374573026/attempts/1) | `70f9054` | 74 | 17 | 71 | 190 | All four exact |
+
+The first run restored entries named exactly `Linux-cargo-` and
+`Linux-cargo-msrv-`, created on 15 November and only 1,406 and 1,393
+bytes respectively. The test prefix also covered MSRV keys because
+both jobs cached the same paths. Record fallback restores separately
+from exact hits and disabled caches.
 
 ## Components
 

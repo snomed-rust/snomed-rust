@@ -495,6 +495,62 @@ fn quoted_value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
     })
 }
 
+// spec/tests/optimizations, "Hosted CI timings". A fallback must stay
+// within one job and compiler pin, even when the manifests change.
+#[test]
+fn timed_jobs_isolate_cargo_caches_and_skip_them_on_cold_runs() {
+    let Some(root) = root() else { return };
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    assert!(workflow.contains("\n  workflow_dispatch:\n    inputs:\n      cold_cache:\n"));
+    let cleanup = "if: steps.cache.outcome == 'success' && steps.cache.outputs.cache-hit != 'true'";
+    let stable = "${{ hashFiles('rust-toolchain.toml') }}-";
+    for (job, compiler) in [
+        ("test", stable),
+        ("msrv", "${{ env.RUSTUP_TOOLCHAIN }}-"),
+        ("bench", stable),
+        ("fuzz", ""),
+    ] {
+        let (_, rest) = workflow.split_once(&format!("\n  {job}:\n")).unwrap();
+        let job_lines: Vec<_> = rest
+            .lines()
+            .take_while(|line| line.is_empty() || line.starts_with("    "))
+            .collect();
+        let step = |name: &str| {
+            job_lines
+                .split(|line| line.starts_with("      - "))
+                .find(|step| step.iter().any(|line| line.contains(name)))
+                .expect("cache or cleanup step in timed job")
+        };
+        let cache = step("id: cache");
+        let prefix = format!("{}-cargo-{job}-{compiler}", "${{ runner.os }}");
+        let field = |name: &str| {
+            cache
+                .iter()
+                .find_map(|line| line.trim().strip_prefix(name))
+                .unwrap()
+        };
+        let key = field("key: ");
+        assert!(
+            key.strip_prefix(&prefix)
+                .is_some_and(|suffix| suffix.starts_with("${{ hashFiles(")),
+            "{job} cache key: {key}"
+        );
+        assert_eq!(field("restore-keys: "), prefix, "{job} restore prefix");
+        assert!(
+            cache
+                .iter()
+                .any(|line| line.trim() == "if: ${{ !inputs.cold_cache }}"),
+            "{job} must skip its cache on cold runs"
+        );
+        assert!(
+            step("clean --workspace")
+                .iter()
+                .any(|line| line.trim() == cleanup),
+            "{job} must skip cache cleanup on cold runs and exact hits"
+        );
+    }
+}
+
 #[test]
 fn toolchain_and_msrv_pins_stay_synchronized() {
     let Some(root) = root() else { return };

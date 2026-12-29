@@ -93,8 +93,8 @@ from 2026-11-25 through release 0.59.0 are in
 sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial container tooling are recorded in
-[`docs/tasks-archive-67.md`](docs/tasks-archive-67.md). The 26–27 December
-audit, agent review and dependency updates are in
+[`docs/tasks-archive-67.md`](docs/tasks-archive-67.md). The 26–28 December
+audits, agent reviews, and dependency updates are in
 [`docs/tasks-archive-68.md`](docs/tasks-archive-68.md).
 
 ## Next up
@@ -114,31 +114,6 @@ audit, agent review and dependency updates are in
       The macOS retry on `70f9054` also passed (run `52374573026`).
 - [ ] Release all ten crates together so standalone `cargo install snomed-cli`
       receives the overflow-check fix in `88ca520`.
-
-### Agent review and maintenance (2026-12-28)
-
-- [x] Checked the CLI release profile from `88ca520` on `origin/main`.
-      The packaged manifest keeps overflow checks. The workspace profile
-      notice did not fail strict Clippy or Rustdoc in run `52370272311`.
-      Check both manifests in `bin/check-dist`.
-- [x] Rebuilt the published 0.68.0 packages on macOS and Linux. Both
-      architectures matched byte for byte. Verified the downloaded ARM64
-      package before installing from the APT cache on Ubuntu 26.10.
-      Preserve the preceding by-hash indexes and publish SHA-512 as well as
-      SHA-256. Refuse an unsigned update over a signed suite.
-- [x] Reviewed `3ab0d59` and verified the proposed Fedora 45 digest
-      against the registry for both architectures. Use a patch artifact
-      and job summary for weekly proposals after GitHub denied workflow
-      PR creation in run `52312336463`. No repository write access needed.
-- [x] Move the development and container toolchains to Rust 1.101.0 and
-      MSRV to 1.99. Check the two-minor gap in the workflow test.
-- [x] Reproduced a Rustdoc output collision on `target/doc/snomed`.
-      Omit only the binary wrapper and verify the facade prelude and
-      CLI library pages after the strict workspace documentation build.
-- [x] Verified 853 workspace tests plus the opt-in pinned ECL corpus,
-      exact production coverage (100% on all four metrics), Clippy on
-      1.99.1 and 1.101.0, benchmark smoke, snapshot fuzzing, 69 helper
-      assertions, and a rootless ARM64 build and smoke test on the new base.
 
 ### Debian APT repository and `cargo-dist` (2026-12-27)
 
@@ -446,6 +421,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] Isolate the CI and Pages test repositories from inherited Git paths,
       configuration, and push settings. A forced fast push caused seven
       helper failures, and the Pages test wrote to a caller-supplied index.
+- [x] Checked [two more CI runs](spec/tests/optimizations/index.md#hosted-ci-timings)
+      on 29 December. Both fallback restores used nearly empty November
+      caches. Separate prefixes by job and pinned toolchain. Test each
+      job's restore scope, cold-cache switch, and cleanup conditions.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s
@@ -453,7 +432,8 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       and `fuzz` 162 s (vs 179 s). Exact cache hits in runs `52038362874`
       and `52041487098` gave test 71/64 s, bench 51/57 s, MSRV 17/20 s,
       and fuzz 161/181 s. The new results overlap the earlier MSRV and
-      fuzz times. Still need a run with no caches restored.
+      fuzz times. After the manual workflow reaches main, compare an
+      exact-hit run and a `cold_cache=true` run at the same commit.
 
 ### Code audit, 30 November 2026 (what is left)
 

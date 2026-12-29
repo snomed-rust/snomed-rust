@@ -2,6 +2,31 @@
 
 Archived from `tasks.md` on 2026-12-29 for the 40 KB budget.
 
+### Agent review and maintenance (2026-12-28)
+
+- [x] Checked the CLI release profile from `88ca520` on `origin/main`.
+      The packaged manifest keeps overflow checks. The workspace profile
+      notice did not fail strict Clippy or Rustdoc in run `52370272311`.
+      Check both manifests in `bin/check-dist`.
+- [x] Rebuilt the published 0.68.0 packages on macOS and Linux. Both
+      architectures matched byte for byte. Verified the downloaded ARM64
+      package before installing from the APT cache on Ubuntu 26.10.
+      Preserve the preceding by-hash indexes and publish SHA-512 as well as
+      SHA-256. Refuse an unsigned update over a signed suite.
+- [x] Reviewed `3ab0d59` and verified the proposed Fedora 45 digest
+      against the registry for both architectures. Use a patch artifact
+      and job summary for weekly proposals after GitHub denied workflow
+      PR creation in run `52312336463`. No repository write access needed.
+- [x] Move the development and container toolchains to Rust 1.101.0 and
+      MSRV to 1.99. Check the two-minor gap in the workflow test.
+- [x] Reproduced a Rustdoc output collision on `target/doc/snomed`.
+      Omit only the binary wrapper and verify the facade prelude and
+      CLI library pages after the strict workspace documentation build.
+- [x] Verified 853 workspace tests plus the opt-in pinned ECL corpus,
+      exact production coverage (100% on all four metrics), Clippy on
+      1.99.1 and 1.101.0, benchmark smoke, snapshot fuzzing, 69 helper
+      assertions, and a rootless ARM64 build and smoke test on the new base.
+
 ### Dependencies (2026-12-27)
 
 - [x] Refresh the Fedora 45 multi-architecture pin, local Cargo resolutions
