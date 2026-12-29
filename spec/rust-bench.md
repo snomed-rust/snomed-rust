@@ -74,6 +74,11 @@ Criterion writes `benches/target/criterion/` and prints
    what caught `^R <mid-concept>` selecting a concept in no refset, and
    `^R (<< <mid-concept>)` selecting a subtree with no members.
 
+   Before timing either FHIR expansion, verify that the requested page
+   contains 100 entries. Check the totals before paging as well. The
+   generated hierarchy has 20,000 concepts and the substring `concept 1`
+   matches 11,111 of them (spec/11 rule 6).
+
    The `release` benchmark uses `snomed-fake` with seed 71 and 1,500
    lower-level concepts. Use version four and its immediately preceding
    Snapshot (spec/15 rule 9). Before timing, check that the Delta changes
@@ -110,3 +115,18 @@ Criterion writes `benches/target/criterion/` and prints
    noisy for the numbers to mean anything, so CI runs `--test` (each case
    once) to prove they still work, and real measurements happen on a quiet
    machine.
+
+## Collecting a report
+
+[`bin/benchmark-report`](../bin/benchmark-report) takes a new directory
+and runs the local suite in a separate `CRITERION_HOME`. List the cases
+first and require one current result per case in that order. Ignore
+`base/` and `change/` data. Read the mean and its 95% confidence interval
+from `new/estimates.json`. Check the mean against the arithmetic average
+of each sample's time divided by its iteration count in `new/sample.json`.
+Linear sampling can give a different slope in the console.
+
+Report samples, measured iterations, and time per iteration. A batch is
+one iteration. Keep the raw data local and check the hardware, load,
+and fixture before updating [the baseline](../BENCHMARKS.md) by hand.
+CI checks the report logic with synthetic JSON only.

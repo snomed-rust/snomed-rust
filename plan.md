@@ -542,15 +542,15 @@ measures repeated broad and small-subtree queries on synthetic data.
 
 ## Current status
 
-All eight phases above are closed. As of 0.63.0 (2026-12-21) the
-workspace is 10 published
-crates (the libraries dependency-free, `snomed-cli` depending only on
-clap), 759 passing tests (1 ignored opt-in ECL corpus test), a clean
-`cargo clippy --all-targets`, 14 fuzz targets, and seven criterion
-benchmark files. What is *not* done is tracked
-in two places and nowhere
-else: `tasks.md`'s "Next up" (scoped work and known gaps, each with the
-spec section that documents it) and the deliberately-rejected lists —
+All eight phases above are closed. On 29 December 2026 the workspace
+has ten crates, 14 fuzz targets, and 81 Criterion cases across eight
+benchmark files. Only `snomed-cli` takes an external dependency, clap.
+Collect [benchmark reports](BENCHMARKS.md#running-them-yourself) in a
+fresh directory. Check the complete case list and sample means before
+reviewing machine load and deciding which figures to publish.
+
+Remaining work is tracked in `tasks.md` under "Next up" (scoped work
+and known gaps, each with its spec section) and the deliberately-rejected lists —
 `spec/10-ecl-unimplemented.md` for ECL, and the "Not yet implemented"
 sections of `spec/11`-`spec/14` — where every entry fails with a typed
 error rather than being silently approximated.

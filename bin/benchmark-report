@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""Collect an isolated Criterion run for review (spec/rust-bench.md)."""
+
+import argparse
+import datetime
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+OPTIONS = "--noplot --sample-size 20 --warm-up-time 1 --measurement-time 2"
+
+
+def case_names(listing):
+    names = []
+    for line in listing.splitlines():
+        if line.strip():
+            name = line.removesuffix(": benchmark")
+            if not name or name == line or name in names:
+                raise ValueError(f"unexpected or repeated benchmark listing {line!r}")
+            names.append(name)
+    if not names:
+        raise ValueError("no benchmark cases listed")
+    return names
+
+
+def positive(value):
+    return type(value) in (int, float) and math.isfinite(value) and value > 0
+
+
+def row(name, mean, sample):
+    """Criterion times are in ns. Each sample contributes one time per iteration."""
+    interval = mean["confidence_interval"]
+    low, point, high = (
+        interval["lower_bound"],
+        mean["point_estimate"],
+        interval["upper_bound"],
+    )
+    if (
+        interval["confidence_level"] != 0.95
+        or not all(map(positive, (low, point, high)))
+        or not low <= point <= high
+    ):
+        raise ValueError(f"{name} has an invalid 95% mean interval")
+
+    counts, times = sample["iters"], sample["times"]
+    if (
+        not isinstance(counts, list)
+        or not isinstance(times, list)
+        or len(counts) != len(times)
+        or len(counts) < 10
+        or not all(positive(n) and int(n) == n for n in counts)
+        or not all(map(positive, times))
+    ):
+        raise ValueError(f"{name} has invalid samples")
+    measured = math.fsum(t / n for t, n in zip(times, counts)) / len(counts)
+    if not math.isclose(measured, point, rel_tol=1e-9):
+        raise ValueError(f"{name} mean disagrees with the samples")
+
+    for scale, unit in [(1e9, "s"), (1e6, "ms"), (1e3, "µs"), (1, "ns")]:
+        if point >= scale or scale == 1:
+            return (
+                f"| `{name}` | {len(counts)} | {sum(map(int, counts)):,} | "
+                f"{point / scale:.4g} {unit} | {low / scale:.4g}–{high / scale:.4g} {unit} |"
+            )
+
+
+def table(home, names):
+    rows = {}
+    for path in home.rglob("new/benchmark.json"):
+        name = json.loads(path.read_text(encoding="utf-8"))["full_id"]
+        if name not in names or name in rows:
+            raise ValueError(f"unexpected or duplicate case {name!r}")
+        estimates = json.loads(
+            path.with_name("estimates.json").read_text(encoding="utf-8")
+        )
+        sample = json.loads(path.with_name("sample.json").read_text(encoding="utf-8"))
+        rows[name] = row(name, estimates["mean"], sample)
+    missing = set(names) - rows.keys()
+    if missing:
+        raise ValueError(f"missing cases {sorted(missing)}")
+    return "\n".join(
+        [
+            "| Case | Samples | Iterations | Mean per iteration | 95% confidence interval |",
+            "|---|---:|---:|---:|---:|",
+            *(rows[name] for name in names),
+        ]
+    )
+
+
+def collect(directory):
+    directory.mkdir(parents=True, exist_ok=False)
+    home = directory / "criterion"
+    env = dict(os.environ, CRITERION_HOME=str(home))
+    command = [str(ROOT / "bin/test-benchmarks"), "--"]
+    listing = subprocess.check_output(
+        command + ["--list"], cwd=ROOT, env=env, text=True
+    )
+    names = case_names(listing)
+    (directory / "cases.txt").write_text(listing, encoding="utf-8")
+
+    compiler = subprocess.check_output(["rustc", "-V"], cwd=ROOT, text=True).strip()
+    with (ROOT / "benches/Cargo.lock").open("rb") as lock:
+        versions = [
+            p["version"]
+            for p in tomllib.load(lock)["package"]
+            if p["name"] == "criterion"
+        ]
+    if len(versions) != 1:
+        raise ValueError("expected one Criterion version in benches/Cargo.lock")
+    start = datetime.datetime.now(datetime.timezone.utc)
+    subprocess.run(command + OPTIONS.split(), cwd=ROOT, env=env, check=True)
+    report = (
+        f"# Local benchmark run on {start:%Y-%m-%d at %H:%M UTC}\n\n"
+        f"{compiler}, Criterion {versions[0]}, {platform.system()} {platform.machine()}.\n\n"
+        f"`bin/test-benchmarks -- {OPTIONS}`\n\n"
+        "Review the machine load and fixture before publishing results. "
+        "Times cover one iteration, which can include a batch of operations.\n\n"
+        f"Cases measured across the suite — {len(names)}.\n\n"
+        + table(home, names)
+        + "\n"
+    )
+    output = directory / "report.md"
+    output.write_text(report, encoding="utf-8")
+    print(f"Wrote {output}")
+
+
+def self_test():
+    def reject(fn, *args):
+        try:
+            fn(*args)
+        except ValueError:
+            return
+        raise AssertionError(f"{fn.__name__} accepted bad input")
+
+    reject(case_names, "")
+    reject(case_names, "unknown case")
+    reject(case_names, "a: benchmark\na: benchmark")
+    names = case_names("z: benchmark\n\na: benchmark\n")
+    mean = {
+        "point_estimate": 1500,
+        "confidence_interval": {
+            "confidence_level": 0.95,
+            "lower_bound": 1200,
+            "upper_bound": 1800,
+        },
+    }
+    sample = {"iters": [1, 2] * 5, "times": [1000, 4000] * 5}
+    for bad in (0, -1, 1501, True, float("nan")):
+        reject(row, "a", dict(mean, point_estimate=bad), sample)
+    reject(
+        row,
+        "a",
+        dict(
+            mean,
+            confidence_interval=dict(
+                mean["confidence_interval"], confidence_level=0.90
+            ),
+        ),
+        sample,
+    )
+    reject(row, "a", mean, dict(sample, iters=[1]))
+    reject(row, "a", mean, dict(sample, iters=[0] * 10))
+
+    with tempfile.TemporaryDirectory() as temp:
+        home = Path(temp)
+        try:
+            collect(home)
+        except FileExistsError:
+            pass
+        else:
+            raise AssertionError("reused an existing results directory")
+        for name in names:
+            new = home / name / "new"
+            new.mkdir(parents=True)
+            (new / "benchmark.json").write_text(json.dumps({"full_id": name}))
+            (new / "estimates.json").write_text(json.dumps({"mean": mean, "slope": {}}))
+            (new / "sample.json").write_text(json.dumps(sample))
+        # Criterion also writes a baseline for each case. It must never
+        # substitute for a missing current result.
+        prior = home / "prior/base"
+        prior.mkdir(parents=True)
+        (prior / "benchmark.json").write_text('{"full_id": "missing"}')
+        result = table(home, names)
+        if "| `z` | 10 | 15 | 1.5 µs | 1.2–1.8 µs |\n| `a`" not in result:
+            raise AssertionError(result)
+        reject(table, home, names + ["missing"])
+        reject(table, home, ["z"])
+        (home / "a/new/benchmark.json").write_text(json.dumps({"full_id": "z"}))
+        reject(table, home, names)
+    print("Benchmark report self-test passed.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--self-test",
+        action="store_true",
+        help="check synthetic results without timing",
+    )
+    parser.add_argument(
+        "directory", nargs="?", type=Path, help="new directory for results"
+    )
+    args = parser.parse_args()
+    if args.self_test and args.directory is None:
+        self_test()
+    elif args.directory is not None and not args.self_test:
+        collect(args.directory.absolute())
+    else:
+        parser.error("provide a new results directory or --self-test")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+        OverflowError,
+        subprocess.CalledProcessError,
+    ) as error:
+        sys.exit(f"Benchmark report failed: {error}")

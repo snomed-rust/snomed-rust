@@ -125,6 +125,9 @@ eval "$(printf 'dist-workspace.toml\n' | "$ROOT/bin/ci-changes" --stdin --format
 assert_eq "dist-workspace scripts" "$scripts" "true"
 assert_eq "dist-workspace rust" "$rust" "false"
 
+REPORT_SELFTEST="$("$ROOT/bin/benchmark-report" --self-test)"
+assert_contains "benchmark report self-test" "$REPORT_SELFTEST" "passed"
+
 # 7b. Container scanner policy, release signing, APT repo, and cargo-dist self-tests
 SCAN_SELFTEST="$("$ROOT/bin/container-scan" --self-test)"
 assert_contains "container-scan self-test" "$SCAN_SELFTEST" "passed"

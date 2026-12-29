@@ -62,43 +62,32 @@ fn bench_fhir(c: &mut Criterion) {
     let url = format!("http://snomed.info/sct?fhir_vs=isa/{root}");
     let mut group = c.benchmark_group("fhir_expand");
     group.sample_size(20);
-    group.bench_function("isa_first_page", |b| {
-        b.iter(|| {
-            black_box(
-                expand(
-                    &store,
-                    black_box(&url),
-                    &ExpandOptions {
-                        active_only: true,
-                        count: Some(100),
-                        ..ExpandOptions::default()
-                    },
+    // Guard both the page and the work before paging (spec/rust-bench.md
+    // rule 2). In 0..20_000, 11_111 decimal labels start with the digit 1.
+    for (name, filter, expected) in [
+        ("isa_first_page", None, 20_000),
+        ("isa_filtered", Some("concept 1"), 11_111),
+    ] {
+        let options = ExpandOptions {
+            active_only: true,
+            filter,
+            count: Some(100),
+            ..ExpandOptions::default()
+        };
+        let page = expand(&store, &url, &options).expect("valid implicit value set");
+        assert_eq!(page.total, expected, "{name} fixture changed");
+        assert_eq!(page.contains.len(), 100);
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                black_box(
+                    expand(black_box(&store), black_box(&url), black_box(&options))
+                        .expect("valid implicit value set")
+                        .contains
+                        .len(),
                 )
-                .expect("valid implicit value set")
-                .contains
-                .len(),
-            )
-        })
-    });
-    group.bench_function("isa_filtered", |b| {
-        b.iter(|| {
-            black_box(
-                expand(
-                    &store,
-                    black_box(&url),
-                    &ExpandOptions {
-                        active_only: true,
-                        filter: Some("concept 1"),
-                        count: Some(100),
-                        ..ExpandOptions::default()
-                    },
-                )
-                .expect("valid filtered implicit value set")
-                .contains
-                .len(),
-            )
-        })
-    });
+            })
+        });
+    }
     group.finish();
 }
 

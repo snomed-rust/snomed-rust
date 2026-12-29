@@ -542,8 +542,13 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
 - [x] Decide whether to keep the untracked `doc/audits/antigravity.md` in the
       directory above this repository. (2026-12-04: assessed, see below, and
       removed.)
-- [ ] Refresh `BENCHMARKS.md` on an idle machine (the 2026-12-03 run was
-      under heavy load, so its numbers were not recorded).
+- [x] Add [isolated benchmark reports](BENCHMARKS.md#running-them-yourself).
+      Check the mean against raw samples and require one result per case.
+      Verified all 1,600 samples across 81 cases against the case list and
+      smoke run. Check FHIR page sizes and totals before timing.
+- [ ] Refresh `BENCHMARKS.md` on an idle machine. CPU idle time fell to
+      2% during classification on 29 December. Keep the previous baseline
+      until a quiet run is available.
 
 ### Production readiness audit follow-ups (2026-11-26)
 

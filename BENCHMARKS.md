@@ -28,20 +28,30 @@ cargo bench --manifest-path benches/Cargo.toml -- ancestors  # one case
 cargo bench --manifest-path benches/Cargo.toml -- --test     # smoke run, no timing
 ```
 
-`benches/` is a separate package outside the Cargo workspace, on purpose:
-criterion is an external dependency, and the published crates have none, not
-even a dev-dependency that every `cargo test` would have to build. So
-benchmarking is opt-in and costs nothing to anyone who is not doing it.
+For a complete local report on a quiet machine, choose a new output
+directory. The command uses Python 3.11 or later and the repo's Rust
+toolchain through [`bin/with-toolchain`](bin/with-toolchain).
 
-[criterion](https://docs.rs/criterion) runs each case to a statistical
-confidence interval and compares against the previous run on the same machine,
-printing `change: [-3.1% +0.4%]`. A 15% regression shows up as a regression
-rather than as noise. Results land in `benches/target/criterion/`, including
-an HTML report.
+```sh
+bin/with-toolchain active bin/benchmark-report target/bench-run
+```
 
-CI compiles the benchmarks and smoke-runs them with `--test` on every push, but
-does not time them: shared runners are too noisy for the numbers to mean
-anything.
+Open `target/bench-run/report.md` to review every case in suite order.
+The [report helper](bin/benchmark-report) saves the case list and the
+raw Criterion data alongside the report. It checks the mean against
+the samples and rejects incomplete runs. The 95% interval comes from
+the same mean estimate. For linear sampling, Criterion's console can
+show a fitted slope instead. Some groups override the requested sample
+count. Check the actual counts in the report.
+
+Record CPU, memory, OS version, and source revision with the results.
+Check for competing work throughout the run. Repeat on a quiet machine
+if load interferes. The helper leaves this document and the usual
+`benches/target/criterion/` baseline untouched.
+
+Criterion lives in the separate `benches/` package. CI smoke-runs each
+case once with `--test` and checks the report helper on synthetic data.
+Only compare runs on the same machine with the same fixture.
 
 ## Machine and method
 
@@ -57,16 +67,11 @@ has a separate run and method below.
 | criterion | 0.8 |
 | Command | `cargo bench --manifest-path benches/Cargo.toml -- --noplot --sample-size 20 --warm-up-time 1 --measurement-time 2` |
 
-Figures are criterion's **mean**, with its 95% confidence interval where the
-spread is worth seeing. Nothing here is a best-of; nothing is hand-timed.
-
-Several benchmarks run a batch per iteration — 200 identifiers, 200 queries,
-20,000 rows — because timing a single 20-nanosecond call accurately is harder
-than timing two hundred of them. Where that is the case, the table gives both
-the batch figure criterion reported and the per-item figure derived from it,
-and says which is which. **A derived per-item number assumes the batch is
-uniform**, which for these fixtures it is, but it is arithmetic rather than a
-measurement.
+The tables show batch or single-call timings. For a batch of queries,
+divide by 200 to get the average cost per query. For RF2 rows, divide
+by the actual row count in the table. Query costs can vary with the
+size of the selected subtree. These averages cannot predict the latency
+of a particular request.
 
 ## Fixture
 
@@ -240,13 +245,16 @@ expands to, and it does not:
 | `$lookup` | 75.08 µs | ~375 ns |
 | `$subsumes` | 269.80 µs | ~1.35 µs |
 
-`$expand` returns a set rather than a single answer, so it is timed per call:
-**2.05 ms** for the first page of an IS-A expansion, **10.91 ms** filtered.
+The first page of an IS-A `$expand` took **2.05 ms** per call and the
+filtered version took **10.91 ms**. The current benchmark checks both
+100-entry pages before timing. The hierarchy contains 20,000 concepts.
+The filter `concept 1` matches descriptions of 11,111 concepts before paging.
 
 ### Classification
 
-The EL completion algorithm is the most expensive thing in this workspace, and
-its **scaling shape matters more than any single number**.
+The following table records the 30 November run. It predates the
+classifier changes in 0.64.1, 0.65.2, and 0.66.0 described below.
+Use these measurements only for that historical workload.
 
 | Concepts | Axioms | `classify` | `necessary_normal_form` |
 |---|---|---|---|
@@ -289,7 +297,7 @@ a second chain as long, has 10 million subsumptions and took between 1 s and
 4 s (16 s in 0.65.2). Limit the input size, or the time allowed, before
 classifying axioms you do not trust.
 
-The table predates 0.64.1, which names each distinct nested expression once
+Version 0.64.1 names each distinct nested expression once
 (spec/13 rule 2). On 23 December 2026 the same axiom sets ran through both
 versions on the same loaded machine, one run each, so only the ratios mean
 anything:
