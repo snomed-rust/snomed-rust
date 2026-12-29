@@ -2,7 +2,7 @@
 # Run a command with one rustup toolchain, whatever else is on PATH.
 #
 # Usage: bin/with-toolchain TOOLCHAIN COMMAND [ARG...]
-#        TOOLCHAIN is a rustup name such as 1.98 or nightly, or "active" for
+#        TOOLCHAIN is a rustup name such as 1.99 or nightly, or "active" for
 #        the one rust-toolchain.toml selects.
 #
 # `cargo +nightly` and RUSTUP_TOOLCHAIN only work when `cargo` is rustup's
