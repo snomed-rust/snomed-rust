@@ -97,8 +97,10 @@ cargo build --release -p snomed-store --example rehearse_release
 Record the edition identifiers, release dates, OS, hardware, loaded and skipped
 file counts, load and indexing time, validation time, peak resident memory
 with its unit, and validation counts. Treat skipped files as inputs to review.
-The example exits with an error if either directory loads no supported
-Snapshot files or structural validation reports findings. Share aggregate
+Check the module IDs and latest row dates reported for each directory.
+These dates can precede the release date when a module has no recent
+changes (spec/02 rule 6). The example exits with an error if either
+directory contributes no Snapshot rows or validation reports findings. Share aggregate
 measurements and keep RF2 files and detailed error output local.
 
 ### Comparing FHIR operations with a reference server
@@ -117,11 +119,14 @@ cargo run --release -p snomed-fhir --example compare_release -- \
 Omit the final argument for a standalone edition. Take the local edition
 module SCTID, eight-digit release date and language refset SCTID from
 your deployment. Confirm the server's language selection maps to this
-same dialect. The example checks these values against the capture and
-checks the local module concept, dialect membership and dates on the
-last directory's Snapshot files. The operator identifies the edition
-because a snapshot can contain several modules. Skipped files or
-validation findings require review before comparison.
+same dialect. The example checks these values against the capture.
+The local module concept must be active and own rows in the last
+directory. Its Snapshot filenames must match the requested release date.
+Each directory must contribute rows and none may be newer than that date.
+At least one active description in the combined store must have active
+membership in the dialect. Skipped files or validation findings require
+review before comparison. Several modules may satisfy these checks, so
+confirm the edition against your distribution's release metadata.
 
 Prepare a UTF-8 file with literal tabs between fields, one row per line,
 without quoting. Start with one `reference` row, followed by named cases.

@@ -135,7 +135,7 @@ impl HistoryStoreBuilder {
             if !selected.insert(crate::load::alias_key(canonical, &parsed)) {
                 continue;
             }
-            match self.dispatch(&path, &parsed)? {
+            match self.dispatch(&path, &parsed, &mut report)? {
                 None => report.loaded.push(path),
                 Some(reason) => report.skipped.push((path, reason)),
             }
@@ -143,10 +143,17 @@ impl HistoryStoreBuilder {
         Ok(report)
     }
 
-    fn dispatch(&mut self, path: &Path, f: &ReleaseFileName) -> Result<Option<String>, LoadError> {
+    fn dispatch(
+        &mut self,
+        path: &Path,
+        f: &ReleaseFileName,
+        report: &mut LoadReport,
+    ) -> Result<Option<String>, LoadError> {
         macro_rules! load {
-            ($record:ty, $add:ident) => {
+            ($record:ty, $add:ident $(, $field:ident)?) => {
                 return crate::load::finish_dispatch(load_rows::<$record, _>(path, |row| {
+                    let fields = &row$(.$field)?;
+                    report.record_module(fields.module_id, fields.effective_time);
                     self.$add(row);
                 }))
             };
@@ -166,57 +173,57 @@ impl HistoryStoreBuilder {
             // one place that knows RF2's file naming (spec/08); this match
             // only names the row type each kind loads.
             (content_type, summary) => match f.refset_kind() {
-                Some(RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member),
+                Some(RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member, core),
                 Some(RefsetKind::Language) => {
-                    load!(LanguageRefsetMember, add_language_member)
+                    load!(LanguageRefsetMember, add_language_member, core)
                 }
                 Some(RefsetKind::Association) => {
-                    load!(AssociationRefsetMember, add_association_member)
+                    load!(AssociationRefsetMember, add_association_member, core)
                 }
                 Some(RefsetKind::AttributeValue) => {
-                    load!(AttributeValueRefsetMember, add_attribute_value_member)
+                    load!(AttributeValueRefsetMember, add_attribute_value_member, core)
                 }
                 Some(RefsetKind::SimpleMap) => {
-                    load!(SimpleMapRefsetMember, add_simple_map_member)
+                    load!(SimpleMapRefsetMember, add_simple_map_member, core)
                 }
                 Some(RefsetKind::ExtendedMap) => {
-                    load!(ExtendedMapRefsetMember, add_extended_map_member)
+                    load!(ExtendedMapRefsetMember, add_extended_map_member, core)
                 }
                 Some(RefsetKind::OwlExpression) => {
-                    load!(OwlExpressionRefsetMember, add_owl_expression_member)
+                    load!(OwlExpressionRefsetMember, add_owl_expression_member, core)
                 }
                 Some(RefsetKind::ModuleDependency) => {
-                    load!(ModuleDependencyRefsetMember, add_module_dependency_member)
+                    load!(ModuleDependencyRefsetMember, add_module_dependency_member, core)
                 }
                 Some(RefsetKind::RefsetDescriptor) => {
-                    load!(RefsetDescriptorRefsetMember, add_refset_descriptor_member)
+                    load!(RefsetDescriptorRefsetMember, add_refset_descriptor_member, core)
                 }
                 Some(RefsetKind::DescriptionType) => {
-                    load!(DescriptionTypeRefsetMember, add_description_type_member)
+                    load!(DescriptionTypeRefsetMember, add_description_type_member, core)
                 }
                 Some(RefsetKind::MrcmDomain) => {
-                    load!(MrcmDomainRefsetMember, add_mrcm_domain_member)
+                    load!(MrcmDomainRefsetMember, add_mrcm_domain_member, core)
                 }
                 Some(RefsetKind::MrcmAttributeDomain) => {
-                    load!(MrcmAttributeDomainRefsetMember, add_mrcm_attribute_domain_member)
+                    load!(MrcmAttributeDomainRefsetMember, add_mrcm_attribute_domain_member, core)
                 }
                 Some(RefsetKind::MrcmAttributeRange) => {
-                    load!(MrcmAttributeRangeRefsetMember, add_mrcm_attribute_range_member)
+                    load!(MrcmAttributeRangeRefsetMember, add_mrcm_attribute_range_member, core)
                 }
                 Some(RefsetKind::MrcmModuleScope) => {
-                    load!(MrcmModuleScopeRefsetMember, add_mrcm_module_scope_member)
+                    load!(MrcmModuleScopeRefsetMember, add_mrcm_module_scope_member, core)
                 }
                 Some(RefsetKind::OrderedComponent) => {
-                    load!(OrderedComponentRefsetMember, add_ordered_component_member)
+                    load!(OrderedComponentRefsetMember, add_ordered_component_member, core)
                 }
                 Some(RefsetKind::OrderedAssociation) => {
-                    load!(OrderedAssociationRefsetMember, add_ordered_association_member)
+                    load!(OrderedAssociationRefsetMember, add_ordered_association_member, core)
                 }
                 Some(RefsetKind::ComponentAnnotation) => {
-                    load!(ComponentAnnotationRefsetMember, add_component_annotation_member)
+                    load!(ComponentAnnotationRefsetMember, add_component_annotation_member, core)
                 }
                 Some(RefsetKind::MemberAnnotation) => {
-                    load!(MemberAnnotationRefsetMember, add_member_annotation_member)
+                    load!(MemberAnnotationRefsetMember, add_member_annotation_member, core)
                 }
                 None => {
                     Ok(Some(format!(
@@ -656,12 +663,12 @@ mod tests {
             let path = root.join(name);
             let parsed = ReleaseFileName::parse(name).unwrap();
             assert!(matches!(
-                builder.dispatch(&path, &parsed),
+                builder.dispatch(&path, &parsed, &mut LoadReport::default()),
                 Err(LoadError::Io { .. })
             ));
             std::fs::write(&path, "").unwrap();
             assert!(matches!(
-                builder.dispatch(&path, &parsed),
+                builder.dispatch(&path, &parsed, &mut LoadReport::default()),
                 Err(LoadError::Rf2 { .. })
             ));
             std::fs::remove_file(path).unwrap();

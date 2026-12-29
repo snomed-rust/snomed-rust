@@ -90,9 +90,13 @@ The optional `compare_release` example compares a local capture of
 successful operations with a validated Snapshot. The operator supplies the
 local edition module, date and language refset independently of the capture
 (spec/11, "System and version URIs"). Require matching context, a matching
-release date on the selected edition's files, the module concept and active
-dialect membership. Load the base before any extension (spec/02 rule 5).
-Keep HTTP and resource handling in the host.
+release date on the selected edition's files and an active module concept.
+Load the base before any extension (spec/02 rule 5). Each directory must
+contribute rows and none may postdate the requested release. The final
+directory must contain rows owned by the selected module (spec/02 rule 6).
+A module's last change can predate the release. Require at least one active
+language member for an active description in the combined Snapshot for
+the requested dialect. Keep HTTP and resource handling in the host.
 
 Compare display text exactly, distinguish missing displays, and compare
 the ordered pair's subsumption outcome. Require contiguous reference

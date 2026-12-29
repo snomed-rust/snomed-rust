@@ -59,6 +59,11 @@ programmatically with `add_concept`/`add_concepts`,
 pair per refset type, then call `.build()`. Alternate identifiers use
 `add_alternate_identifier(s)`.
 
+`LoadReport::module_effective_times` records the latest row date per
+module in this directory load (spec/02 rule 6). A header-only file counts
+as loaded but contributes no module. Use release metadata for declared
+module versions (spec/08 rule 5).
+
 The directory-walking/file-selection half of `load_release_dir` is also
 available standalone as `list_release_files(dir, release_type) ->
 Result<Vec<(PathBuf, ReleaseFileName)>, LoadError>`, for callers that want

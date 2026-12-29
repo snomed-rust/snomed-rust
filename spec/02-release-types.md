@@ -104,6 +104,13 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
    After an error, discard that builder and reload all required directories
    on retry. This also removes rows the corrected input omits.
 
+6. Each successful directory load reports the greatest row `effectiveTime`
+   for each `moduleId` in that call, sorted by module SCTID. Include inactive
+   rows and all versions read, even if another version wins in the builder.
+   Header-only files contribute no modules. These observations exclude
+   filename dates, dependency source and target dates, and earlier loads.
+   They do not declare a module version (spec/08 rule 5).
+
 A second public entry point, `list_release_files(dir, release_type)`,
 implements rules 1-2's *file selection* half only (recurse, parse names,
 filter by release type) and returns the matched `(path, ReleaseFileName)`

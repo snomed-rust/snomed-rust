@@ -40,8 +40,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut builder = SnapshotStoreBuilder::new();
     for (label, directory) in [("base", base), ("extension", extension)] {
         let report = builder.load_release_dir(directory, ReleaseType::Snapshot)?;
-        if report.loaded.is_empty() {
-            return Err(format!("{label} directory has no supported Snapshot files").into());
+        if report.module_effective_times.is_empty() {
+            return Err(format!("{label} directory has no supported Snapshot rows").into());
         }
         println!(
             "{label}: {} files loaded, {} skipped",
@@ -50,6 +50,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
         for (edition, date) in release_identities(&report.loaded)? {
             println!("{label} edition: {edition}, release date: {date}");
+        }
+        for (module, date) in report.module_effective_times {
+            println!("{label} module: {module}, latest row effectiveTime: {date}");
         }
     }
     let store = builder.build();

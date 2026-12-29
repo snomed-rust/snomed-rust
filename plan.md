@@ -322,6 +322,10 @@ partial loads without descriptors (spec/11 rule 8). Use the licensed-release
 rehearsal for an optional comparison of the three shared operations.
 The `snomed-fhir` example `compare_release` reads a private local TSV
 capture from the operator. HTTP integration belongs in `fhir-loco`.
+Check the edition against the last directory's row ownership before
+comparing. Both store loaders collect each module's latest row date
+during import (spec/02 rule 6). This keeps base and extension evidence
+separate without rereading files or inferring published module versions.
 
 Keep on-demand traversal until a consumer workload justifies the build and
 memory costs of an index. The [hierarchy baseline](BENCHMARKS.md#repeated-descendant-queries)

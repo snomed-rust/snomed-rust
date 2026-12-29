@@ -1,7 +1,7 @@
 //! Loading an unzipped RF2 release directory into a [`SnapshotStoreBuilder`],
 //! per `spec/02-release-types.md#loading-a-release-directory`.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::fs::{self, File};
 use std::io::BufReader;
@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use snomed_core::components::{
     AlternateIdentifier, Concept, Description, Relationship, RelationshipConcreteValue,
 };
+use snomed_core::sctid::SctId;
+use snomed_core::time::EffectiveTime;
 use snomed_rf2::error::Rf2Error;
 use snomed_rf2::filename::{RefsetKind, ReleaseFileName};
 use snomed_rf2::reader::Rf2Reader;
@@ -88,6 +90,17 @@ impl std::error::Error for LoadError {
 pub struct LoadReport {
     pub loaded: Vec<PathBuf>,
     pub skipped: Vec<(PathBuf, String)>,
+    /// Greatest row `effectiveTime` per owning module in this load, including
+    /// inactive rows (spec/02 rule 6). Observations alone cannot establish
+    /// the published module version (spec/08 rule 5).
+    pub module_effective_times: BTreeMap<SctId, EffectiveTime>,
+}
+
+impl LoadReport {
+    pub(crate) fn record_module(&mut self, module: SctId, date: EffectiveTime) {
+        let latest = self.module_effective_times.entry(module).or_insert(date);
+        *latest = (*latest).max(date);
+    }
 }
 
 impl SnapshotStoreBuilder {
@@ -121,7 +134,7 @@ impl SnapshotStoreBuilder {
             if !selected.insert(alias_key(canonical, &parsed)) {
                 continue;
             }
-            match dispatch(self, &path, &parsed)? {
+            match dispatch(self, &path, &parsed, &mut report)? {
                 None => report.loaded.push(path),
                 Some(reason) => report.skipped.push((path, reason)),
             }
@@ -251,10 +264,13 @@ fn dispatch(
     builder: &mut SnapshotStoreBuilder,
     path: &Path,
     f: &ReleaseFileName,
+    report: &mut LoadReport,
 ) -> Result<Option<String>, LoadError> {
     macro_rules! load {
-        ($record:ty, $add:ident) => {
+        ($record:ty, $add:ident $(, $field:ident)?) => {
             return finish_dispatch(load_rows::<$record, _>(path, |row| {
+                let fields = &row$(.$field)?;
+                report.record_module(fields.module_id, fields.effective_time);
                 builder.$add(row);
             }))
         };
@@ -271,51 +287,51 @@ fn dispatch(
         }
         ("Identifier", _) => load!(AlternateIdentifier, add_alternate_identifier),
         (content_type, summary) => match f.refset_kind() {
-            Some(RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member),
-            Some(RefsetKind::Language) => load!(LanguageRefsetMember, add_language_member),
+            Some(RefsetKind::Simple) => load!(SimpleRefsetMember, add_simple_member, core),
+            Some(RefsetKind::Language) => load!(LanguageRefsetMember, add_language_member, core),
             Some(RefsetKind::Association) => {
-                load!(AssociationRefsetMember, add_association_member)
+                load!(AssociationRefsetMember, add_association_member, core)
             }
             Some(RefsetKind::AttributeValue) => {
-                load!(AttributeValueRefsetMember, add_attribute_value_member)
+                load!(AttributeValueRefsetMember, add_attribute_value_member, core)
             }
-            Some(RefsetKind::SimpleMap) => load!(SimpleMapRefsetMember, add_simple_map_member),
+            Some(RefsetKind::SimpleMap) => load!(SimpleMapRefsetMember, add_simple_map_member, core),
             Some(RefsetKind::ExtendedMap) => {
-                load!(ExtendedMapRefsetMember, add_extended_map_member)
+                load!(ExtendedMapRefsetMember, add_extended_map_member, core)
             }
             Some(RefsetKind::OwlExpression) => {
-                load!(OwlExpressionRefsetMember, add_owl_expression_member)
+                load!(OwlExpressionRefsetMember, add_owl_expression_member, core)
             }
             Some(RefsetKind::ModuleDependency) => {
-                load!(ModuleDependencyRefsetMember, add_module_dependency_member)
+                load!(ModuleDependencyRefsetMember, add_module_dependency_member, core)
             }
             Some(RefsetKind::RefsetDescriptor) => {
-                load!(RefsetDescriptorRefsetMember, add_refset_descriptor_member)
+                load!(RefsetDescriptorRefsetMember, add_refset_descriptor_member, core)
             }
             Some(RefsetKind::DescriptionType) => {
-                load!(DescriptionTypeRefsetMember, add_description_type_member)
+                load!(DescriptionTypeRefsetMember, add_description_type_member, core)
             }
-            Some(RefsetKind::MrcmDomain) => load!(MrcmDomainRefsetMember, add_mrcm_domain_member),
+            Some(RefsetKind::MrcmDomain) => load!(MrcmDomainRefsetMember, add_mrcm_domain_member, core),
             Some(RefsetKind::MrcmAttributeDomain) => {
-                load!(MrcmAttributeDomainRefsetMember, add_mrcm_attribute_domain_member)
+                load!(MrcmAttributeDomainRefsetMember, add_mrcm_attribute_domain_member, core)
             }
             Some(RefsetKind::MrcmAttributeRange) => {
-                load!(MrcmAttributeRangeRefsetMember, add_mrcm_attribute_range_member)
+                load!(MrcmAttributeRangeRefsetMember, add_mrcm_attribute_range_member, core)
             }
             Some(RefsetKind::MrcmModuleScope) => {
-                load!(MrcmModuleScopeRefsetMember, add_mrcm_module_scope_member)
+                load!(MrcmModuleScopeRefsetMember, add_mrcm_module_scope_member, core)
             }
             Some(RefsetKind::OrderedComponent) => {
-                load!(OrderedComponentRefsetMember, add_ordered_component_member)
+                load!(OrderedComponentRefsetMember, add_ordered_component_member, core)
             }
             Some(RefsetKind::OrderedAssociation) => {
-                load!(OrderedAssociationRefsetMember, add_ordered_association_member)
+                load!(OrderedAssociationRefsetMember, add_ordered_association_member, core)
             }
             Some(RefsetKind::ComponentAnnotation) => {
-                load!(ComponentAnnotationRefsetMember, add_component_annotation_member)
+                load!(ComponentAnnotationRefsetMember, add_component_annotation_member, core)
             }
             Some(RefsetKind::MemberAnnotation) => {
-                load!(MemberAnnotationRefsetMember, add_member_annotation_member)
+                load!(MemberAnnotationRefsetMember, add_member_annotation_member, core)
             }
             None => {
                 Ok(Some(format!(
@@ -443,12 +459,12 @@ mod tests {
             let path = tmp.path().join(name);
             let parsed = ReleaseFileName::parse(name).unwrap();
             assert!(matches!(
-                dispatch(&mut builder, &path, &parsed),
+                dispatch(&mut builder, &path, &parsed, &mut LoadReport::default()),
                 Err(LoadError::Io { .. })
             ));
             fs::write(&path, "").unwrap();
             assert!(matches!(
-                dispatch(&mut builder, &path, &parsed),
+                dispatch(&mut builder, &path, &parsed, &mut LoadReport::default()),
                 Err(LoadError::Rf2 { .. })
             ));
             fs::remove_file(path).unwrap();

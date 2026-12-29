@@ -52,6 +52,61 @@ fn member_id(index: usize) -> String {
     format!("80000000-0000-4000-8000-{index:012}")
 }
 
+#[test]
+fn module_dates_describe_only_the_rows_read_in_this_call() {
+    use snomed_core::constants::{CORE_MODULE, ROOT_CONCEPT};
+    let release = TempDir::new();
+    let headers = TempDir::new();
+    let concept_header = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n";
+    let views = [
+        (ReleaseType::Snapshot, 20250401),
+        (ReleaseType::Delta, 20250501),
+        (ReleaseType::Full, 20250301),
+    ];
+    for (view, latest) in views {
+        let name = format!("sct2_Concept_{view}_INT_20250801.txt");
+        write(&headers.path().join(&name), concept_header);
+        write(
+            &release.path().join(name),
+            &format!(
+                "{concept_header}\
+                 {ROOT}\t{latest}\t1\t{MODULE}\t{ROOT}\n\
+                 {MODULE}\t20250101\t1\t{MODULE}\t{ROOT}\n"
+            ),
+        );
+        // The inactive row is the only evidence for its owning module.
+        // The dependency dates and filename date must not affect the result.
+        write(
+            &release.path().join(format!("der2_ssRefset_ModuleDependency{view}_INT_20250801.txt")),
+            &format!(
+                "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tsourceEffectiveTime\ttargetEffectiveTime\n\
+                 {}\t20250201\t0\t{ROOT}\t{ROOT}\t{MODULE}\t20250601\t20250501\n",
+                member_id(1)
+            ),
+        );
+    }
+    let expected = |latest| {
+        std::collections::BTreeMap::from([
+            (ROOT_CONCEPT, EffectiveTime::new_unchecked(20250201)),
+            (CORE_MODULE, EffectiveTime::new_unchecked(latest)),
+        ])
+    };
+    let mut snapshot = SnapshotStore::builder();
+    // Load Full last. Its older concept rows lose to the Delta in the store.
+    for (view, latest) in views {
+        let report = snapshot.load_release_dir(release.path(), view).unwrap();
+        assert_eq!(report.module_effective_times, expected(latest));
+        let empty = snapshot.load_release_dir(headers.path(), view).unwrap();
+        assert_eq!(empty.loaded.len(), 1);
+        assert!(empty.module_effective_times.is_empty());
+    }
+    let mut history = HistoryStore::builder();
+    let full = history.load_release_dir(release.path()).unwrap();
+    assert_eq!(full.module_effective_times, expected(20250301));
+    let empty = history.load_release_dir(headers.path()).unwrap();
+    assert!(empty.module_effective_times.is_empty());
+}
+
 #[cfg(unix)]
 #[test]
 fn directory_aliases_and_cycles_select_each_release_file_once() {

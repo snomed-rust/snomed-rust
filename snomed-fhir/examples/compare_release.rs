@@ -45,11 +45,21 @@ impl Context {
             let report = builder
                 .load_release_dir(Path::new(dir), ReleaseType::Snapshot)
                 .map_err(|_| "Snapshot load failed, inspect the local import rehearsal")?;
-            if report.loaded.is_empty() || !report.skipped.is_empty() {
+            if report.module_effective_times.is_empty() || !report.skipped.is_empty() {
                 return Err("empty or partial Snapshot, review the local input files");
+            }
+            if report
+                .module_effective_times
+                .values()
+                .any(|date| *date > self.date)
+            {
+                return Err("Snapshot contains rows newer than the local release date");
             }
             // The base release can have a different date from the extension.
             if dirs.peek().is_none() {
+                if !report.module_effective_times.contains_key(&self.module) {
+                    return Err("edition module owns no rows in the selected Snapshot");
+                }
                 for path in report.loaded {
                     let file = path
                         .file_name()
@@ -69,11 +79,15 @@ impl Context {
         if !store.is_active(self.module) {
             return Err("edition module concept missing or inactive");
         }
-        if !store
-            .member_components(self.dialect)
-            .any(|id| store.acceptability(self.dialect, id).is_some())
-        {
-            return Err("no active language members for the local dialect");
+        if !store.member_components(self.dialect).any(|id| {
+            store.acceptability(self.dialect, id).is_some()
+                && store
+                    .description(id)
+                    .is_some_and(|description| description.active)
+        }) {
+            return Err(
+                "no active descriptions with active language membership for the local dialect",
+            );
         }
         Ok(store)
     }
@@ -316,6 +330,77 @@ mod tests {
             case_significance_id: CASE_INSENSITIVE,
         });
         builder.build()
+    }
+
+    #[test]
+    fn check_edition_ownership_dates_and_usable_dialect_before_comparison() {
+        use std::fs;
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir =
+            std::env::temp_dir().join(format!("snomed-comparison-{}-{nonce}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let base = dir.join("base");
+        let extension = dir.join("extension");
+        fs::create_dir(&base).unwrap();
+        fs::create_dir(&extension).unwrap();
+        let load = |ctx: Context, with_extension: bool| {
+            ctx.load(
+                base.to_str().unwrap(),
+                with_extension.then(|| extension.to_str().unwrap()),
+            )
+            .map(|_| ())
+        };
+        let header = "id\teffectiveTime\tactive\tmoduleId";
+        let row = format!("20250101\t1\t{CORE_MODULE}");
+        let concepts = format!("{header}\tdefinitionStatusId\n");
+        let root = format!("{ROOT_CONCEPT}\t{row}\t{PRIMITIVE}\n");
+        fs::write(
+            base.join("sct2_Concept_Snapshot_INT_20250801.txt"),
+            format!("{concepts}{root}{CORE_MODULE}\t{row}\t{PRIMITIVE}\n"),
+        )
+        .unwrap();
+        let rel = SctId::compose(1000, ComponentType::Relationship, None).unwrap();
+        fs::write(base.join("sct2_Relationship_Snapshot_INT_20250801.txt"),
+            format!("{header}\tsourceId\tdestinationId\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId\n\
+                     {rel}\t{row}\t{CORE_MODULE}\t{ROOT_CONCEPT}\t0\t{IS_A}\t{INFERRED_RELATIONSHIP}\t{EXISTENTIAL_MODIFIER}\n")).unwrap();
+        let id = SctId::compose(1000, ComponentType::Description, None).unwrap();
+        fs::write(base.join("der2_cRefset_LanguageSnapshot-en_INT_20250801.txt"),
+            format!("{header}\trefsetId\treferencedComponentId\tacceptabilityId\n\
+                     80000000-0000-4000-8000-000000000001\t{row}\t{US_ENGLISH_LANGUAGE_REFSET}\t{id}\t{PREFERRED}\n")).unwrap();
+        assert!(load(context(), false).is_err());
+        for active in [0_u8, 1] {
+            fs::write(base.join("sct2_Description_Snapshot-en_INT_20250801.txt"),
+                format!("{header}\tconceptId\tlanguageCode\ttypeId\tterm\tcaseSignificanceId\n\
+                         {id}\t20250101\t{active}\t{CORE_MODULE}\t{ROOT_CONCEPT}\ten\t{SYNONYM}\tFictional label\t{CASE_INSENSITIVE}\n")).unwrap();
+            assert_eq!(load(context(), false).is_ok(), active == 1);
+        }
+        assert!(load(
+            Context {
+                module: ROOT_CONCEPT,
+                ..context()
+            },
+            false
+        )
+        .is_err());
+
+        let update = extension.join("sct2_Concept_Snapshot_INT_20250801.txt");
+        fs::write(&update, &concepts).unwrap();
+        assert!(load(context(), true).is_err());
+        let valid = format!("{concepts}{root}");
+        fs::write(&update, valid.replace("20250101", "20250901")).unwrap();
+        assert!(load(context(), true).is_err());
+        fs::write(
+            &update,
+            valid.replace(&CORE_MODULE.to_string(), &ROOT_CONCEPT.to_string()),
+        )
+        .unwrap();
+        assert!(load(context(), true).is_err());
+        fs::write(&update, valid).unwrap();
+        assert_eq!(load(context(), true), Ok(()));
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
