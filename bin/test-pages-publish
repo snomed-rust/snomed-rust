@@ -4,8 +4,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/test-pages.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
-export GIT_ALLOW_PROTOCOL=file
+. "$ROOT/bin/git-test-env.sh"
 git init -q --bare -b main "$TMP/pages.git"
 git init -q -b main "$TMP/work"
 cd "$TMP/work"

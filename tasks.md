@@ -443,6 +443,9 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] Invalidate the pre-push stamp when switching between Cargo and
       nextest, changing cache policy, or enabling the helper tests again.
       Verify that identical settings still share a pass across mirrors.
+- [x] Isolate the CI and Pages test repositories from inherited Git paths,
+      configuration, and push settings. A forced fast push caused seven
+      helper failures, and the Pages test wrote to a caller-supplied index.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s

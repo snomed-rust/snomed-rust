@@ -20,6 +20,14 @@ mirrors when its contents are unchanged. Include the selected runner
 (Cargo or nextest), `CI_KEEP_CACHE`, and `CI_LOCAL_SKIP_SELF_TEST` in
 the key so changing which checks run requires a fresh pass.
 
+The temporary repositories in `bin/test-ci-local` and
+`bin/test-pages-publish` must use their own worktrees, indexes,
+configuration, and hooks. Before creating them, clear Git's
+repository-local environment variables and the caller's pre-push
+overrides with [the shared test setup](../../../bin/git-test-env.sh).
+Allow only local file transport for fixture pushes. The parent push
+retains its selected mode and cache settings.
+
 In `--changed` smoke and fast modes, direct edits under `fuzz/` run
 nightly formatting and Clippy. A workspace dependency change alone
 requires the nightly checks only in full mode. Direct site edits run

@@ -171,9 +171,8 @@ assert_contains "list-no-nextest cargo test" "$LIST_NO_NEXTEST" "cargo test --li
 LIST_KEEP_CACHE="$(CI_KEEP_CACHE=1 "$ROOT/bin/ci-local" --list)"
 assert_contains "list-keep-cache" "$LIST_KEEP_CACHE" "cache=kept"
 
-# The temporary repositories below must not depend on the caller's settings:
-# commit signing, hooks, or templates.
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+# Keep the caller's index, configuration, and push options out of the fixtures.
+. "$ROOT/bin/git-test-env.sh"
 
 # 9. Isolated temp repo tests: docs-only zero-Cargo skip + multi-mirror pre-push stamp deduplication
 TMP_BASE="$(mktemp -d "${TMPDIR:-/tmp}/test-ci-local.XXXXXX")"
@@ -395,6 +394,24 @@ done
 STAMP_PATH="$(git -C "$WORK_REPO" rev-parse --git-dir)/ci-local-pre-push.stamp"
 [ -f "$WORK_REPO/$STAMP_PATH" ] && STAMP_EXISTS="true" || STAMP_EXISTS="false"
 assert_eq "stamp file created" "$STAMP_EXISTS" "true"
+
+# A forced fast push in the parent must still exercise default smoke
+# checks and reuse in the fixture. Point Git at a disposable caller index.
+(
+	cd "$WORK_REPO"
+	export GIT_INDEX_FILE="$TMP_BASE/caller-index"
+	export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=test.inherited GIT_CONFIG_VALUE_0=yes
+	export CI_PRE_PUSH_MODE=fast CI_PRE_PUSH_NO_CACHE=1 CI_PRE_PUSH_DRY_RUN=1 CI_PRE_PUSH_STAMP_TTL=0
+	. "$ROOT/bin/git-test-env.sh"
+	git diff --cached --quiet || { echo "fixture inherited the caller's index" >&2; exit 1; }
+	if git config --get test.inherited >/dev/null; then
+		echo "fixture inherited the caller's Git configuration" >&2
+		exit 1
+	fi
+	printf 'refs/heads/main %s refs/heads/main %s\n' "$HEAD_SHA" "$HEAD_SHA" |
+		.githooks/pre-push origin mirror >/dev/null
+)
+assert_eq "caller push options cannot disable fixture reuse" "$(cat "$CALL_LOG")" "--smoke"
 
 # Test CI_PRE_PUSH_NO_CACHE=1 bypasses stamp
 (
