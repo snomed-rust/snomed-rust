@@ -10,6 +10,7 @@ cd "$ROOT"
 
 PASS=0
 FAIL=0
+ORIGINAL_PATH="$PATH"
 
 assert_eq() {
 	label="$1"
@@ -50,7 +51,7 @@ assert_not_contains() {
 }
 
 # The environment output below must set each flag.
-rust='' crates='' docs='' benches='' fuzz='' site='' scripts='' ci=''
+rust='' crates='' docs='' benches='' fuzz='' fuzz_direct='' site='' scripts='' ci=''
 
 # 1. snomed-cli fan-out (itself, and the facade's `cli` feature)
 eval "$(printf 'snomed-cli/src/main.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
@@ -71,12 +72,13 @@ assert_eq "mid-fhir rust" "$rust" "true"
 assert_eq "mid-fhir crates" "$crates" "-p snomed -p snomed-fhir"
 assert_eq "mid-fhir benches" "$benches" "true"
 assert_eq "mid-fhir fuzz" "$fuzz" "true"
+assert_eq "indirect fuzz change" "$fuzz_direct" "false"
 
 eval "$(printf 'snomed-fake/src/history.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "fake release benchmark" "$benches" "true"
 assert_eq "fake generation fuzz target" "$fuzz" "true"
 
-# 4. Core crate fan-out (snomed-core -> all 9 crates)
+# 4. Core crate fan-out (snomed-core -> every workspace crate)
 eval "$(printf 'snomed-core/src/lib.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "core rust" "$rust" "true"
 assert_eq "core crates" "$crates" "all"
@@ -100,6 +102,7 @@ assert_eq "benches-only rust" "$rust" "false"
 
 eval "$(printf 'fuzz/fuzz_targets/owl_parse.rs\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
 assert_eq "fuzz-only fuzz" "$fuzz" "true"
+assert_eq "direct fuzz change" "$fuzz_direct" "true"
 assert_eq "fuzz-only rust" "$rust" "false"
 
 eval "$(printf 'bin/ci-local\nMakefile\n' | "$ROOT/bin/ci-changes" --stdin --format=env)"
@@ -199,7 +202,7 @@ chmod +x "$SHIM_BIN/cargo"
 	git add README.md Cargo.toml bin
 	git commit -q -m "init"
 	printf '\nUpdated docs.\n' >>README.md
-	OUT="$(PATH="$SHIM_BIN:$PATH" "$DOCS_REPO/bin/ci-local" --changed)"
+	OUT="$(PATH="$SHIM_BIN:$ORIGINAL_PATH" "$DOCS_REPO/bin/ci-local" --changed)"
 	printf '%s\n' "$OUT"
 ) >"$TMP_BASE/docs-run.log" 2>&1 || {
 	cat "$TMP_BASE/docs-run.log" >&2
@@ -214,7 +217,7 @@ assert_not_contains "docs-zero-cargo no cargo" "$(cat "$TMP_BASE/docs-run.log")"
 	cd "$DOCS_REPO"
 	mkdir -p sample/src docs
 	printf '[workspace]\nmembers = ["sample"]\n' >Cargo.toml
-	printf '[package]\nname = "sample"\nversion = "0.1.0"\nedition = "2024"\n' >sample/Cargo.toml
+	printf '[package]\nname = "sample"\nversion = "0.1.0"\nedition = "2024"\npublish = false\n' >sample/Cargo.toml
 	printf 'pub fn example() {}\n' >sample/src/example.rs
 	touch sample/src/lib.rs
 	git add .
@@ -236,6 +239,58 @@ for comparison in staged-move committed-move literal-paths; do
 	esac
 done
 
+# Direct site and fuzz edits must actually run their checks. Make the
+# tools fail on demand, including on hosts without pnpm or nightly.
+(
+	cd "$DOCS_REPO"
+	export PATH="$SHIM_BIN:$ORIGINAL_PATH"
+	cat >"$SHIM_BIN/pnpm" <<'EOF'
+#!/bin/sh
+echo "site command: $*"
+exit "${SITE_STATUS:-0}"
+EOF
+	cat >"$SHIM_BIN/rustup" <<'EOF'
+#!/bin/sh
+exit "${NIGHTLY_STATUS:-0}"
+EOF
+	cat >bin/with-toolchain <<'EOF'
+#!/bin/sh
+echo "toolchain command: $*"
+if [ "$3" = clippy ]; then exit "${CLIPPY_STATUS:-0}"; fi
+EOF
+	chmod +x "$SHIM_BIN/pnpm" "$SHIM_BIN/rustup" bin/with-toolchain
+	git add .
+	git commit -qm "fixture tools"
+	mkdir -p snomed-rust.github.io/src
+	touch snomed-rust.github.io/README.md
+	bin/ci-local --changed >"$TMP_BASE/site-docs"
+	touch snomed-rust.github.io/src/example.svelte
+	if bin/ci-local --changed --fast >"$TMP_BASE/site-missing" 2>&1; then exit 1; fi
+	mkdir -p snomed-rust.github.io/node_modules
+	bin/ci-local --changed >"$TMP_BASE/site-check"
+	status=0
+	SITE_STATUS=13 bin/ci-local --changed --fast >"$TMP_BASE/site-failure" 2>&1 || status=$?
+	[ "$status" -eq 13 ]
+	git add snomed-rust.github.io
+	git commit -qm "sample site"
+	mkdir -p fuzz/fuzz_targets
+	touch fuzz/fuzz_targets/example.rs
+	if NIGHTLY_STATUS=1 bin/ci-local --changed >"$TMP_BASE/fuzz-missing" 2>&1; then exit 1; fi
+	status=0
+	CLIPPY_STATUS=14 bin/ci-local --changed >"$TMP_BASE/fuzz-check" 2>&1 || status=$?
+	[ "$status" -eq 14 ]
+	bin/ci-local --changed --fast >"$TMP_BASE/fuzz-fast"
+)
+assert_contains "site docs alone" "$(cat "$TMP_BASE/site-docs")" "docs=true"
+assert_contains "site without packages" "$(cat "$TMP_BASE/site-missing")" "snomed-rust.github.io/node_modules"
+assert_contains "site-only zero Cargo" "$(cat "$TMP_BASE/site-check")" "site command: --dir $(git -C "$DOCS_REPO" rev-parse --show-toplevel)/snomed-rust.github.io run check"
+assert_contains "site check failure" "$(cat "$TMP_BASE/site-failure")" "exit 13"
+assert_contains "missing nightly" "$(cat "$TMP_BASE/fuzz-missing")" "missing prerequisites: nightly"
+assert_contains "fuzz format" "$(cat "$TMP_BASE/fuzz-check")" "toolchain command: nightly cargo fmt --all -- --check"
+assert_contains "fuzz Clippy" "$(cat "$TMP_BASE/fuzz-check")" "toolchain command: nightly cargo clippy --all-targets -- -D warnings"
+assert_contains "fuzz check failure" "$(cat "$TMP_BASE/fuzz-check")" "exit 14"
+assert_not_contains "fuzz build reserved for full mode" "$(cat "$TMP_BASE/fuzz-fast")" "cargo fuzz build"
+
 # 9aa. Clean-room sanitization strips kache/wrapper env vars unless CI_KEEP_CACHE=1
 ENV_REPO="$TMP_BASE/env-repo"
 ENV_SHIM="$TMP_BASE/env-shim"
@@ -243,6 +298,11 @@ mkdir -p "$ENV_REPO/bin" "$ENV_SHIM"
 cp "$ROOT/bin/ci-local" "$ROOT/bin/ci-changes" "$ROOT/bin/check-docs" "$ROOT/bin/check-trademarks" "$ENV_REPO/bin/"
 cat >"$ENV_SHIM/cargo" <<'EOF'
 #!/bin/sh
+if [ "$1" = metadata ]; then
+	echo "<${RUSTC_WRAPPER-unset}><${RUSTC_WORKSPACE_WRAPPER-unset}>" >"$METADATA_LOG"
+	echo '{"packages":[],"workspace_members":[]}'
+	exit 0
+fi
 echo "COMPILER_WRAPPERS=<${RUSTC_WRAPPER-unset}><${RUSTC_WORKSPACE_WRAPPER-unset}>"
 echo "BUILD_WRAPPERS=<${CARGO_BUILD_RUSTC_WRAPPER-unset}><${CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER-unset}>"
 echo "RUNNER=${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER:-unset}"
@@ -263,10 +323,15 @@ chmod +x "$ENV_SHIM/cargo" "$ENV_REPO/bin/"*
 	export CARGO_BUILD_RUSTC_WRAPPER=build CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER=local
 	export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="kache test-runner"
 	export KACHE_ENDPOINT="http://127.0.0.1:9999"
-	export CARGO_NEXTEST=0 CI_LOCAL_SKIP_SELF_TEST=1 PATH="$ENV_SHIM:$PATH"
+	export CARGO_NEXTEST=0 CI_LOCAL_SKIP_SELF_TEST=1 PATH="$ENV_SHIM:$ORIGINAL_PATH"
 	"$ENV_REPO/bin/ci-local" --smoke >"$TMP_BASE/env-clean.log" 2>&1
 	CI_KEEP_CACHE=1 "$ENV_REPO/bin/ci-local" --smoke >"$TMP_BASE/env-kept.log" 2>&1
+	touch probe.rs
+	METADATA_LOG="$TMP_BASE/metadata-clean" bin/ci-local --changed --list >/dev/null
+	METADATA_LOG="$TMP_BASE/metadata-kept" CI_KEEP_CACHE=1 bin/ci-local --changed --list >/dev/null
 )
+assert_eq "metadata disables configured wrappers" "$(cat "$TMP_BASE/metadata-clean")" "<><>"
+assert_eq "metadata keeps requested wrappers" "$(cat "$TMP_BASE/metadata-kept")" "<kache><workspace>"
 clean="$(cat "$TMP_BASE/env-clean.log")"
 kept="$(cat "$TMP_BASE/env-kept.log")"
 assert_contains "clean-room disables configured wrappers" "$clean" "COMPILER_WRAPPERS=<><>"
@@ -421,6 +486,26 @@ assert_eq "mixed bases fall back to smoke" "$(tail -n 1 "$CALL_LOG")" "--smoke"
 )
 assert_eq "only matching untracked content reuses a pass" "$(cat "$CALL_LOG")" "--smoke
 --smoke"
+
+# Identical trees can request different checks. Force nextest availability
+# even on runners with only Cargo installed.
+: >"$CALL_LOG"
+(
+	cd "$WORK_REPO"
+	# Start with a fresh tree signature even when nextest is absent on the host.
+	touch runner-settings.rs "$SHIM_BIN/cargo-nextest"
+	chmod +x "$SHIM_BIN/cargo-nextest"
+	export PATH="$SHIM_BIN:$ORIGINAL_PATH" CI_LOCAL_SKIP_SELF_TEST=0 CI_KEEP_CACHE=0 CARGO_NEXTEST=0
+	.githooks/pre-push origin mirror </dev/null
+	export CARGO_NEXTEST=1
+	.githooks/pre-push origin mirror </dev/null
+	export CI_KEEP_CACHE=1
+	.githooks/pre-push origin mirror </dev/null
+	export CI_LOCAL_SKIP_SELF_TEST=1
+	.githooks/pre-push origin mirror </dev/null
+	.githooks/pre-push origin mirror </dev/null
+) >/dev/null
+assert_eq "only matching CI settings reuse a pass" "$(wc -l <"$CALL_LOG" | tr -d ' ')" "4"
 
 if [ "$FAIL" -ne 0 ]; then
 	echo "test-ci-local: $PASS passed, $FAIL failed." >&2

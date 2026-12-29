@@ -432,6 +432,14 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       wrappers after unsetting the environment overrides. Remapped paths
       hid the CLI entry point from the coverage inventory. Disable both
       wrappers explicitly in local CI and test the `CI_KEEP_CACHE=1` opt-in.
+- [x] Fix scoped CI passing a broken fuzz target with zero steps and a
+      broken Svelte file with only documentation checks. Run nightly
+      formatting and Clippy on direct fuzz edits and Svelte checks on
+      site sources. Test failures, missing prerequisites, and zero Cargo
+      calls on site edits. Keep wrapper overrides through Cargo metadata.
+- [x] Invalidate the pre-push stamp when switching between Cargo and
+      nextest, changing cache policy, or enabling the helper tests again.
+      Verify that identical settings still share a pass across mirrors.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s

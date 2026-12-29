@@ -16,7 +16,18 @@ with NUL separators so Git quoting and embedded newlines cannot hide
 an affected crate. The public `--stdin` format stays newline-separated.
 When a non-ignored untracked file changes, invalidate the pre-push
 stamp even if its path and size stay the same. Preserve reuse across
-mirrors when its contents are unchanged.
+mirrors when its contents are unchanged. Include the selected runner
+(Cargo or nextest), `CI_KEEP_CACHE`, and `CI_LOCAL_SKIP_SELF_TEST` in
+the key so changing which checks run requires a fresh pass.
+
+In `--changed` smoke and fast modes, direct edits under `fuzz/` run
+nightly formatting and Clippy. A workspace dependency change alone
+requires the nightly checks only in full mode. Direct site edits run
+`pnpm run check` unless all site changes are Markdown. A required check
+must fail if its toolchain or installed site dependencies are missing.
+The scoped `--list` preview can show these checks before installation.
+Full mode still checks prerequisites when listing. Cargo metadata uses
+the same compiler wrapper settings as the rest of the run.
 
 ## Hosted CI timings
 
@@ -68,9 +79,9 @@ Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heav
 | Unit tests (`--lib`) | `nextest --profile smoke` | Closure (`nextest --profile smoke`) | Covered by `--profile ci` | Covered by `--profile ci` | `test` job (`cargo test --all`) |
 | Integration tests and doctests | Deferred | Deferred | `nextest --profile ci` + `cargo test --doc` | `nextest --profile ci` + `cargo test --doc` | `test` job (`cargo test --all`) |
 | Criterion benchmark smoke (`benches/`) | Deferred | When `benches=true` | Yes | Yes | `bench` job |
-| Website check / build (`snomed-rust.github.io/`) | Deferred | Check when `site=true` (under `--fast`) | When `site=true` | Check and build | Site deploy workflow |
+| Website check / build (`snomed-rust.github.io/`) | Deferred | Check non-Markdown site edits | When scoped to non-Markdown site edits | Check and build | Site deploy workflow |
 | MSRV N-2 / N-1 (`bin/make-ci-minimum-supported-rust-version`) | Deferred | Deferred | Deferred | Yes | `msrv` job (`1.99`) |
-| Nightly libFuzzer build and smoke (`fuzz/`) | Deferred | Deferred | Deferred | Fmt, clippy, build | `fuzz` job (with 20s runs) |
+| Nightly libFuzzer checks (`fuzz/`) | Deferred | Fmt and Clippy for direct edits | Same when scoped | Fmt, Clippy, build | `fuzz` job (with 20s runs) |
 | Line / exact production coverage (`cargo-llvm-cov`) | Deferred | Deferred | Deferred | 95% line floor | `coverage` job (100% exact) |
 
 Full mode checks prerequisites before starting, including for `--list`.

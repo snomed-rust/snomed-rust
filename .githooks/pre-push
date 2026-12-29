@@ -130,7 +130,14 @@ if [ "$MODE" = "changed" ]; then
 	fi
 fi
 
-STAMP_KEY="${MODE}|${HEAD_OID}|${REFS_KEY}|${TREE_SIG}|${CHANGED_BASE}"
+# A pass with a different runner, compiler cache policy, or helper suite
+# does not establish the result for this invocation.
+RUNNER=cargo-test
+if [ "${CARGO_NEXTEST:-1}" != 0 ] && command -v cargo-nextest >/dev/null 2>&1; then
+	RUNNER=nextest
+fi
+CHECKS="${RUNNER}|${CI_KEEP_CACHE:-0}|${CI_LOCAL_SKIP_SELF_TEST:-0}"
+STAMP_KEY="${MODE}|${HEAD_OID}|${REFS_KEY}|${TREE_SIG}|${CHANGED_BASE}|${CHECKS}"
 
 run_ci_local() {
 	if [ -n "$CHANGED_BASE" ]; then
