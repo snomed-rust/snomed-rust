@@ -100,8 +100,10 @@ cd "$ROOT"
 # Global CARGO_TARGET_*_RUNNER wrappers (such as kache test-runner) wrap every
 # per-test process under cargo-nextest and can add ~15 minutes of wall time.
 if [ "${CI_KEEP_CACHE:-0}" != "1" ]; then
-	unset RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER \
-		CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER \
+	# Unsetting these lets Cargo fall back to wrappers in config.toml.
+	# Empty values explicitly disable both layers, including path remapping.
+	export RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER=""
+	unset CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER \
 		CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER \
 		CARGO_TARGET_X86_64_APPLE_DARWIN_RUNNER \
 		CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER \

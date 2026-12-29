@@ -243,7 +243,8 @@ mkdir -p "$ENV_REPO/bin" "$ENV_SHIM"
 cp "$ROOT/bin/ci-local" "$ROOT/bin/ci-changes" "$ROOT/bin/check-docs" "$ROOT/bin/check-trademarks" "$ENV_REPO/bin/"
 cat >"$ENV_SHIM/cargo" <<'EOF'
 #!/bin/sh
-echo "WRAPPER=${RUSTC_WRAPPER:-unset}"
+echo "COMPILER_WRAPPERS=<${RUSTC_WRAPPER-unset}><${RUSTC_WORKSPACE_WRAPPER-unset}>"
+echo "BUILD_WRAPPERS=<${CARGO_BUILD_RUSTC_WRAPPER-unset}><${CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER-unset}>"
 echo "RUNNER=${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER:-unset}"
 echo "KACHE=${KACHE_ENDPOINT:-unset}"
 exit 0
@@ -258,17 +259,24 @@ chmod +x "$ENV_SHIM/cargo" "$ENV_REPO/bin/"*
 	printf '# Env Test\n' >README.md
 	git add Cargo.toml README.md bin
 	git commit -q -m "init"
-	RUSTC_WRAPPER=kache \
-	CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="kache test-runner" \
-	KACHE_ENDPOINT="http://127.0.0.1:9999" \
-	CARGO_NEXTEST=0 \
-	CI_LOCAL_SKIP_SELF_TEST=1 \
-	PATH="$ENV_SHIM:$PATH" \
-		"$ENV_REPO/bin/ci-local" --smoke
-) >"$TMP_BASE/env-clean.log" 2>&1
-assert_contains "clean-room unsets RUSTC_WRAPPER" "$(cat "$TMP_BASE/env-clean.log")" "WRAPPER=unset"
-assert_contains "clean-room unsets RUNNER" "$(cat "$TMP_BASE/env-clean.log")" "RUNNER=unset"
-assert_contains "clean-room unsets KACHE_*" "$(cat "$TMP_BASE/env-clean.log")" "KACHE=unset"
+	export RUSTC_WRAPPER=kache RUSTC_WORKSPACE_WRAPPER=workspace
+	export CARGO_BUILD_RUSTC_WRAPPER=build CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER=local
+	export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUNNER="kache test-runner"
+	export KACHE_ENDPOINT="http://127.0.0.1:9999"
+	export CARGO_NEXTEST=0 CI_LOCAL_SKIP_SELF_TEST=1 PATH="$ENV_SHIM:$PATH"
+	"$ENV_REPO/bin/ci-local" --smoke >"$TMP_BASE/env-clean.log" 2>&1
+	CI_KEEP_CACHE=1 "$ENV_REPO/bin/ci-local" --smoke >"$TMP_BASE/env-kept.log" 2>&1
+)
+clean="$(cat "$TMP_BASE/env-clean.log")"
+kept="$(cat "$TMP_BASE/env-kept.log")"
+assert_contains "clean-room disables configured wrappers" "$clean" "COMPILER_WRAPPERS=<><>"
+assert_contains "clean-room clears Cargo overrides" "$clean" "BUILD_WRAPPERS=<unset><unset>"
+assert_contains "clean-room unsets RUNNER" "$clean" "RUNNER=unset"
+assert_contains "clean-room unsets KACHE_*" "$clean" "KACHE=unset"
+assert_contains "keep compiler wrappers" "$kept" "COMPILER_WRAPPERS=<kache><workspace>"
+assert_contains "keep Cargo overrides" "$kept" "BUILD_WRAPPERS=<build><local>"
+assert_contains "keep runner" "$kept" "RUNNER=kache test-runner"
+assert_contains "keep KACHE_*" "$kept" "KACHE=http://127.0.0.1:9999"
 
 # 9b. multi-mirror .githooks/pre-push stamp deduplication test
 for i in 1 2 3 4; do

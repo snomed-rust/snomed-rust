@@ -428,6 +428,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       Rust filename each previously skipped Rust checks.
 - [x] Invalidate cached pre-push results when an untracked file changes
       in place. Verify that identical contents still reuse a pass.
+- [x] On 29 December, reproduced Cargo falling back to configured compiler
+      wrappers after unsetting the environment overrides. Remapped paths
+      hid the CLI entry point from the coverage inventory. Disable both
+      wrappers explicitly in local CI and test the `CI_KEEP_CACHE=1` opt-in.
 - [ ] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s

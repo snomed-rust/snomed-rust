@@ -32,10 +32,13 @@ For a quicker local line-coverage report, `make test-coverage` runs
 `bin/test-coverage` (`cargo-llvm-cov` on the pinned stable toolchain, failing
 below 95% of lines). It does not replace the exact gate.
 
-The local equivalent of the CI gate is:
+For a local run, disable compiler wrappers that remap source paths so the
+checker can match the reported files to the workspace. Empty overrides
+also disable wrappers configured in Cargo's `config.toml`.
 
 ```sh
-cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json \
+RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER="" \
+  cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json \
   --output-path coverage.json --ignore-filename-regex '(^|/)tests/'
 bin/check-production-coverage coverage.json
 ```
