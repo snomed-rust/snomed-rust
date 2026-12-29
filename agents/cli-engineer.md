@@ -101,10 +101,11 @@ before writing. I/O and RF2 parsing failures propagate to the caller.
 Every file output goes through `reject_input_as_output` and
 `write_replacing` (spec/02-release-types.md, "Exporting"); never open a
 destination with `File::create` yourself.
-Directory mode calls `snomed_store::list_release_files` for the
-walk-and-filter step rather than reimplementing it — that's real domain
-logic (see "the one rule that matters most" above) and already lives in
-`snomed-store`.
+Directory mode calls `snomed_store::list_all_release_files_with_skips` for
+the walk-and-filter step (walking once across views, protecting
+non-target-view inputs, and reporting malformed filenames) rather than
+reimplementing it — that's real domain logic (see "the one rule that matters
+most" above) and already lives in `snomed-store`.
 
 ## `classify`/`nnf` compose three crates, own none of their logic
 

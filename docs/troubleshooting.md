@@ -123,7 +123,7 @@ validation (spec/08 rule 5). Keep the declarations with the run record.
 ### Comparing FHIR operations with a reference server
 
 After the import rehearsal, use the [comparison example](../snomed-fhir/examples/compare_release.rs)
-to check successful `$lookup`, `$subsumes` and `$expand` answers offline.
+to check successful `$lookup`, `$subsumes`, and `$expand` answers offline.
 Use an authorized reference server for the same release. Keep its responses
 and the normalized capture outside the repository. Use synthetic case names
 and exclude patient data. The example performs no network requests.
@@ -136,7 +136,7 @@ cargo run --release -p snomed-fhir --example compare_release -- \
 Omit `"$extension"` for a standalone edition. Append the same
 `--module-version` flags used in the rehearsal. The comparison rejects
 module versions later than `"$date"`. Take the local edition
-module SCTID, eight-digit release date and language refset SCTID from
+module SCTID, eight-digit release date, and language refset SCTID from
 your deployment. Confirm the server's language selection maps to this
 same dialect. The example checks these values against the capture.
 The local module concept must be active and own rows in the last
@@ -149,7 +149,7 @@ confirm the edition against your distribution's release metadata.
 
 Prepare a UTF-8 file with literal tabs between fields, one row per line,
 without quoting. Start with one `reference` row, followed by named cases.
-Use only ASCII letters, digits, dots, underscores, plus signs and hyphens
+Use only ASCII letters, digits, dots, underscores, plus signs, and hyphens
 for the reference software version and unique case names. The example
 includes those labels in the report.
 
@@ -168,7 +168,7 @@ before comparing the complete sets regardless of code order.
 
 Exit 0 means all cases matched. Exit 1 indicates a difference or an
 output failure. Exit 2 means input or context checks failed. Record case
-names, versions, counts and reasons. For an expansion, `missing` counts
+names, versions, counts, and reasons. For an expansion, `missing` counts
 codes present only on the reference server and `extra` counts codes
 present only locally. Investigate differences locally before sharing
 aggregate findings.

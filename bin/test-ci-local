@@ -297,7 +297,12 @@ assert_not_contains "fuzz build reserved for full mode" "$(cat "$TMP_BASE/fuzz-f
 ENV_REPO="$TMP_BASE/env-repo"
 ENV_SHIM="$TMP_BASE/env-shim"
 mkdir -p "$ENV_REPO/bin" "$ENV_SHIM"
-cp "$ROOT/bin/ci-local" "$ROOT/bin/ci-changes" "$ROOT/bin/check-docs" "$ROOT/bin/check-trademarks" "$ENV_REPO/bin/"
+cp "$ROOT/bin/ci-local" "$ROOT/bin/ci-changes" "$ROOT/bin/check-docs" "$ROOT/bin/check-trademarks" "$ROOT/bin/test-coverage" "$ENV_REPO/bin/"
+cat >"$ENV_REPO/bin/with-toolchain" <<'EOF'
+#!/bin/sh
+shift
+exec "$@"
+EOF
 cat >"$ENV_SHIM/cargo" <<'EOF'
 #!/bin/sh
 if [ "$1" = metadata ]; then
@@ -328,6 +333,8 @@ chmod +x "$ENV_SHIM/cargo" "$ENV_REPO/bin/"*
 	export CARGO_NEXTEST=0 CI_LOCAL_SKIP_SELF_TEST=1 PATH="$ENV_SHIM:$ORIGINAL_PATH"
 	"$ENV_REPO/bin/ci-local" --smoke >"$TMP_BASE/env-clean.log" 2>&1
 	CI_KEEP_CACHE=1 "$ENV_REPO/bin/ci-local" --smoke >"$TMP_BASE/env-kept.log" 2>&1
+	"$ENV_REPO/bin/test-coverage" >"$TMP_BASE/cov-clean.log" 2>&1
+	CI_KEEP_CACHE=1 "$ENV_REPO/bin/test-coverage" >"$TMP_BASE/cov-kept.log" 2>&1
 	touch probe.rs
 	METADATA_LOG="$TMP_BASE/metadata-clean" bin/ci-local --changed --list >/dev/null
 	METADATA_LOG="$TMP_BASE/metadata-kept" CI_KEEP_CACHE=1 bin/ci-local --changed --list >/dev/null
@@ -336,6 +343,8 @@ assert_eq "metadata disables configured wrappers" "$(cat "$TMP_BASE/metadata-cle
 assert_eq "metadata keeps requested wrappers" "$(cat "$TMP_BASE/metadata-kept")" "<kache><workspace>"
 clean="$(cat "$TMP_BASE/env-clean.log")"
 kept="$(cat "$TMP_BASE/env-kept.log")"
+cov_clean="$(cat "$TMP_BASE/cov-clean.log")"
+cov_kept="$(cat "$TMP_BASE/cov-kept.log")"
 assert_contains "clean-room disables configured wrappers" "$clean" "COMPILER_WRAPPERS=<><>"
 assert_contains "clean-room clears Cargo overrides" "$clean" "BUILD_WRAPPERS=<unset><unset>"
 assert_contains "clean-room unsets RUNNER" "$clean" "RUNNER=unset"
@@ -344,6 +353,14 @@ assert_contains "keep compiler wrappers" "$kept" "COMPILER_WRAPPERS=<kache><work
 assert_contains "keep Cargo overrides" "$kept" "BUILD_WRAPPERS=<build><local>"
 assert_contains "keep runner" "$kept" "RUNNER=kache test-runner"
 assert_contains "keep KACHE_*" "$kept" "KACHE=http://127.0.0.1:9999"
+assert_contains "coverage clean-room disables configured wrappers" "$cov_clean" "COMPILER_WRAPPERS=<><>"
+assert_contains "coverage clean-room clears Cargo overrides" "$cov_clean" "BUILD_WRAPPERS=<unset><unset>"
+assert_contains "coverage clean-room unsets RUNNER" "$cov_clean" "RUNNER=unset"
+assert_contains "coverage clean-room unsets KACHE_*" "$cov_clean" "KACHE=unset"
+assert_contains "coverage keeps compiler wrappers" "$cov_kept" "COMPILER_WRAPPERS=<kache><workspace>"
+assert_contains "coverage keeps Cargo overrides" "$cov_kept" "BUILD_WRAPPERS=<build><local>"
+assert_contains "coverage keeps runner" "$cov_kept" "RUNNER=kache test-runner"
+assert_contains "coverage keeps KACHE_*" "$cov_kept" "KACHE=http://127.0.0.1:9999"
 
 # 9b. multi-mirror .githooks/pre-push stamp deduplication test
 for i in 1 2 3 4; do

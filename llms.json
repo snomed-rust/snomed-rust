@@ -37,7 +37,8 @@
         { "title": "spec/12-owl.md", "url": "spec/12-owl.md", "description": "OWL 2 functional-syntax subset used in the OWL Expression refset" },
         { "title": "spec/13-classification.md", "url": "spec/13-classification.md", "description": "EL-profile subsumption classification" },
         { "title": "spec/14-necessary-normal-form.md", "url": "spec/14-necessary-normal-form.md", "description": "necessary normal form (RF2 relationship) generation" },
-        { "title": "spec/15-fake.md", "url": "spec/15-fake.md", "description": "fake, fictional, deterministic release generation" }
+        { "title": "spec/15-fake.md", "url": "spec/15-fake.md", "description": "fake, fictional, deterministic release generation" },
+        { "title": "spec/16-cli.md", "url": "spec/16-cli.md", "description": "command-line streams, errors, and exit status for the snomed binary" }
       ]
     },
     {
@@ -70,6 +71,7 @@
         { "title": "spec/professionalization/index.md", "url": "spec/professionalization/index.md", "description": "verified plans, accurate special files, CI-backed claims, trademark notice presence" },
         { "title": "spec/llms-json-and-llms-txt/index.md", "url": "spec/llms-json-and-llms-txt/index.md", "description": "this file and llms.txt — purpose, size budget, and link-target rule" },
         { "title": "spec/tests/optimizations/index.md", "url": "spec/tests/optimizations/index.md", "description": "local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication" },
+        { "title": "spec/release-binaries/index.md", "url": "spec/release-binaries/index.md", "description": "prebuilt CLI archives, checksums, attestations, Homebrew tap, signed APT repository, and winget manifests" },
         { "title": "spec/containerization-with-podman/index.md", "url": "spec/containerization-with-podman/index.md", "description": "rootless Podman, Containerfile, FROM scratch OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification" },
         { "title": "spec/cargo-dist/index.md", "url": "spec/cargo-dist/index.md", "description": "cargo-dist 0.33.1 archive and installer planning alongside the SHA-pinned release workflow" }
       ]

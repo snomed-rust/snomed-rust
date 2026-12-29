@@ -91,27 +91,31 @@ it likely needs a `refset_descriptor_members`-driven approach, not a blind
 
 ## One place knows RF2's file-naming heuristics
 
-`load::refset_kind(content_type, summary)` maps a release file's name
-elements onto a `RefsetKind`, including the substring heuristics real
-releases need (`summary.contains("Association")`). Both
-`SnapshotStoreBuilder` and `HistoryStoreBuilder` dispatch through it, so
-adding a refset type means teaching *one* function what the file is
-called; each builder's own match then only names the row type it loads.
-Don't reintroduce the naming knowledge into a dispatcher.
+`snomed_rf2::filename::ReleaseFileName::refset_kind(&self)` maps a release
+file's name elements onto a `RefsetKind`, including the substring heuristics
+real releases need (`summary.contains("Association")`).
+`SnapshotStoreBuilder`, `HistoryStoreBuilder`, and `snomed-cli` export all
+dispatch through it, so adding a refset type means teaching *one* method
+what the file is called; each caller's own match then only names the row
+type it loads or exports. Don't reintroduce the naming knowledge into a
+dispatcher.
 
 ## Directory walking is reusable, not `SnapshotStoreBuilder`-only
 
-`load.rs::list_release_files(dir, release_type)` exposes the
+`load.rs::list_release_files(dir, release_type)`,
+`load.rs::list_all_release_files(dir)`, and
+`load.rs::list_all_release_files_with_skips(dir, &mut skipped)` expose the
 file-selection half of `load_release_dir` (recursive walk +
 `ReleaseFileName` parse + release-view filter) standalone, returning
-`(PathBuf, ReleaseFileName)` pairs instead of loading anything. It exists
+`(PathBuf, ReleaseFileName)` pairs instead of loading anything. They exist
 so callers that want to route recognized files somewhere other than a
-`SnapshotStoreBuilder` — e.g. `snomed export`'s whole-directory mode —
-don't have to reimplement directory walking (which would be exactly the
-kind of domain-logic duplication `agents/cli-engineer.md` warns against).
-If `load_release_dir`'s file-selection rules change, `list_release_files`
-must change with them; they share `collect_txt_files` so most of that is
-automatic.
+`SnapshotStoreBuilder` — e.g. `snomed export`'s whole-directory mode, which
+uses `list_all_release_files_with_skips` to protect non-target-view inputs
+and report malformed filenames — don't have to reimplement directory walking
+(which would be exactly the kind of domain-logic duplication
+`agents/cli-engineer.md` warns against). If `load_release_dir`'s
+file-selection rules change, these helpers must change with them; they share
+`collect_txt_files` so most of that is automatic.
 
 ## Per-refset-type accessors need a "give me everything" escape hatch too
 

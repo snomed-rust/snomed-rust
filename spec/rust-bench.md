@@ -98,7 +98,7 @@ Criterion writes `benches/target/criterion/` and prints
    route yields a clean store with the expected active concepts. Generate
    and write files outside the measurements. For Delta, also load the
    prior Snapshot outside the measurement. Include directory traversal,
-   reading, parsing and index construction. The filesystem cache can be warm.
+   reading, parsing, and index construction. The filesystem cache can be warm.
    Keep the earlier per-operation fixtures and baselines independent.
 3. **Changing the fixture resets the baseline.** Criterion's
    `change: [-x% +y%]` compares against the previous run *on this

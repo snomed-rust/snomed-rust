@@ -201,7 +201,7 @@ four signatures and checksums, and confirms the remote digests before
 publication. A failure leaves the draft unpublished. Inspect any incomplete
 draft before retrying. No hosted job receives the signing key.
 
-The image supplies the version, revision, platform and builder inputs.
+The image supplies the version, revision, platform, and builder inputs.
 Provenance omits unmeasured start and finish times. The older 0.67.1
 release has GitHub attestations but no detached signatures. Verify those
 archives with `gh attestation verify FILE --repo snomed-rust/snomed-rust`.
@@ -209,7 +209,7 @@ The detached-signature procedure below requires a signed bundle.
 
 ### Sign a standalone bundle
 
-Generate SLSA v1.0 / in-toto provenance, a verification manifest and
+Generate SLSA v1.0 / in-toto provenance, a verification manifest, and
 detached signatures locally
 
 ```sh

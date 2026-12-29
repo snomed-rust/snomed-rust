@@ -30,7 +30,8 @@ tool is installed by CI and is not a Cargo dependency of any published crate.
 
 For a quicker local line-coverage report, `make test-coverage` runs
 `bin/test-coverage` (`cargo-llvm-cov` on the pinned stable toolchain, failing
-below 95% of lines). It does not replace the exact gate.
+below 95% of lines). It disables compiler and test-runner wrappers unless
+`CI_KEEP_CACHE=1`. It does not replace the exact gate.
 
 For a local run, disable compiler wrappers that remap source paths so the
 checker can match the reported files to the workspace. Empty overrides
@@ -38,7 +39,7 @@ also disable wrappers configured in Cargo's `config.toml`.
 
 ```sh
 RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER="" \
-  cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json \
+  bin/with-toolchain nightly-2026-12-02 cargo llvm-cov --workspace --branch --json \
   --output-path coverage.json --ignore-filename-regex '(^|/)tests/'
 bin/check-production-coverage coverage.json
 ```

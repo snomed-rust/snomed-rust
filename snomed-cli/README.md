@@ -74,7 +74,7 @@ containing `Terminology/` and `Refset/`, or the top of a release with
 either works). `load`/`lookup`/`ecl` read the **Snapshot** view by default;
 `load --full` reads the **Full** view instead.
 
-### Output, errors and exit status
+### Output, errors, and exit status
 
 Standard output carries only the answer, and the same command on the same
 input always prints the same bytes. Elapsed time and, except for `load`, the
@@ -214,9 +214,11 @@ as in `load` and `validate`. Content types with no
 exporter yet are skipped and reported by name, exactly like `load`'s
 `LoadReport`; malformed data inside a recognized file is a hard error, also
 like `load`. This mode is a thin wrapper around `snomed_store::
-list_release_files` plus the same per-file dispatch single-file mode uses —
-the directory-walking and release-view-filtering logic itself lives in
-`snomed-store`, not duplicated here (see `agents/cli-engineer.md`).
+list_all_release_files_with_skips` plus the same per-file dispatch
+single-file mode uses — it walks once across views, protects
+non-target-view inputs, and reports malformed filenames while keeping the
+directory-walking and release-view-filtering logic in `snomed-store` rather
+than duplicating it here (see `agents/cli-engineer.md`).
 
 ### `validate`
 
@@ -354,7 +356,7 @@ It holds the root and 14 metadata concepts, top-level hierarchies, a random
 hierarchy below them, attribute types, simple refsets, FSNs and synonyms, one
 OWL axiom per non-root concept, and the inferred relationships. Those are the necessary
 normal form of the axioms, which is why there are more of them than stated
-attributes: inherited attributes are included. The release loads, validates
+attributes: inherited attributes are included. The release loads, validates,
 and classifies cleanly. A second run into the same directory fails and names a
 file already there. `--releases N` writes N yearly versions, as Full, Snapshot,
 and Delta views. With zero attribute types, both percentages have no effect. `snomed help fake` lists each option's default.

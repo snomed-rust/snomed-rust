@@ -148,13 +148,14 @@ impl SnapshotStoreBuilder {
 /// [`ReleaseFileName`]. This is the file-selection half of
 /// [`SnapshotStoreBuilder::load_release_dir`] (spec/02) exposed standalone,
 /// for callers that want to route each file somewhere other than a
-/// `SnapshotStoreBuilder` — e.g. `snomed export`'s whole-directory mode.
-/// Files that aren't `.txt`, don't parse as an RF2 release name, or belong
-/// to a different release view are silently omitted — a deliberate
-/// divergence from `load_release_dir`, which records unparseable-name
-/// files in [`LoadReport::skipped`] (spec/02); this function's return
-/// shape has no report, so callers needing skip visibility should use
-/// `load_release_dir` instead.
+/// `SnapshotStoreBuilder`. Files that aren't `.txt`, don't parse as an RF2
+/// release name, or belong to a different release view are silently omitted —
+/// a deliberate divergence from `load_release_dir`, which records
+/// unparseable-name files in [`LoadReport::skipped`] (spec/02); this
+/// function's return shape has no report, so callers needing skip visibility
+/// should use [`list_all_release_files_with_skips`] (which `snomed export`'s
+/// whole-directory mode uses) or [`SnapshotStoreBuilder::load_release_dir`]
+/// instead.
 pub fn list_release_files(
     dir: &Path,
     release_type: ReleaseType,

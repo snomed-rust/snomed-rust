@@ -52,6 +52,7 @@ Details, upgrading, and uninstalling: [INSTALL.md](INSTALL.md)
 - [spec/13-classification.md](spec/13-classification.md): EL-profile subsumption classification
 - [spec/14-necessary-normal-form.md](spec/14-necessary-normal-form.md): necessary normal form (RF2 relationship) generation
 - [spec/15-fake.md](spec/15-fake.md): fake, fictional, deterministic release generation
+- [spec/16-cli.md](spec/16-cli.md): command-line streams, errors, and exit status for the `snomed` binary
 
 ## Crates
 
@@ -80,6 +81,7 @@ Details, upgrading, and uninstalling: [INSTALL.md](INSTALL.md)
 - [spec/professionalization/index.md](spec/professionalization/index.md): verified plans, accurate special files, CI-backed claims, trademark notice presence
 - [spec/llms-json-and-llms-txt/index.md](spec/llms-json-and-llms-txt/index.md): this file and `llms.json` — purpose, size budget, and link-target rule
 - [spec/tests/optimizations/index.md](spec/tests/optimizations/index.md): local CI and test optimizations, crate-closure scoping, and multi-mirror push deduplication
+- [spec/release-binaries/index.md](spec/release-binaries/index.md): prebuilt CLI archives, checksums, attestations, Homebrew tap, signed APT repository, and winget manifests
 - [spec/containerization-with-podman/index.md](spec/containerization-with-podman/index.md): rootless Podman, `Containerfile`, `FROM scratch` OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification
 - [spec/cargo-dist/index.md](spec/cargo-dist/index.md): `cargo-dist` `0.33.1` archive and installer planning alongside the SHA-pinned release workflow
 

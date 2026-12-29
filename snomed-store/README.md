@@ -65,11 +65,14 @@ as loaded but contributes no module. Use release metadata for declared
 module versions (spec/08 rule 5).
 
 The directory-walking/file-selection half of `load_release_dir` is also
-available standalone as `list_release_files(dir, release_type) ->
-Result<Vec<(PathBuf, ReleaseFileName)>, LoadError>`, for callers that want
-to route each recognized file somewhere other than a `SnapshotStoreBuilder`
-— `snomed export`'s whole-release-directory mode uses it this way
-rather than duplicating the walk-and-filter logic.
+available standalone as `list_release_files(dir, release_type)`,
+`list_all_release_files(dir)`, and
+`list_all_release_files_with_skips(dir, &mut skipped)`, for callers that want
+to route each recognized file somewhere other than a `SnapshotStoreBuilder`.
+`snomed export`'s whole-release-directory mode uses
+`list_all_release_files_with_skips` so it can protect inputs across all
+release views and report malformed filenames without loading a store or
+duplicating the walk-and-filter logic.
 
 Query surface (all `O(1)` or index-backed except the transitive-closure
 methods, which do a cycle-safe breadth-first search):

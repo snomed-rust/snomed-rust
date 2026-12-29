@@ -78,8 +78,9 @@ stale pointers behind in silence.
 | [13-classification.md](spec/13-classification.md) — EL subsumption | `snomed-classify` |
 | [14-necessary-normal-form.md](spec/14-necessary-normal-form.md) — RF2 relationship generation | `snomed-classify` |
 | [15-fake.md](spec/15-fake.md) — fake fictional releases | `snomed-fake`, `snomed-cli` |
+| [16-cli.md](spec/16-cli.md) — command-line streams, errors, and exit status | `snomed-cli` |
 
-Twenty-four further `spec/` files are project policy rather than a distillation
+Twenty-five further `spec/` files are project policy rather than a distillation
 of an external specification, and bind the same way:
 
 | Policy | Covers | Lives in |
@@ -106,13 +107,11 @@ of an external specification, and bind the same way:
 | [node-current-version/](spec/node-current-version/index.md) | the GitHub Pages site's Node.js version: current major (26), enforced at CI and install time | `snomed-rust.github.io/.github/workflows/deploy.yml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc` |
 | [monorepo-github-pages/](spec/monorepo-github-pages/index.md) | the GitHub Pages site publishes via `git subtree` to a read-only sibling repo, never edited directly | `Makefile`, `snomed-rust.github.io/README.md` |
 | [tests/optimizations/](spec/tests/optimizations/index.md) | local CI and test optimizations: crate-closure scoping, smoke profile, clean-room runner sanitization, and multi-mirror push deduplication | `.config/nextest.toml`, `bin/ci-changes`, `bin/ci-local`, `.githooks/pre-push`, `Makefile` |
+| [release-binaries/](spec/release-binaries/index.md) | prebuilt CLI release archives, checksums, attestations, Homebrew bottles, signed APT packages, and winget manifests | `.github/workflows/release.yml`, `packaging/`, `bin/release-archive` |
 | [containerization-with-podman/](spec/containerization-with-podman/index.md) | rootless Podman, `Containerfile`, `FROM scratch` OCI image, supply-chain independence, SBOM/provenance/signing, and offline verification | `Containerfile`, `packaging/container/`, `bin/container-*`, `docs/containers.md` |
 | [cargo-dist/](spec/cargo-dist/index.md) | `cargo-dist` `0.33.1` configuration, pinned installer, and `dist plan` check | `dist-workspace.toml`, `Cargo.toml`, `bin/install-cargo-dist`, `bin/check-dist`, `.github/workflows/ci.yml` |
 
-`snomed` (the facade) and `snomed-cli` (the terminal binary) both sit on
-top of every crate above rather than implementing a spec of their own —
-see [`snomed/README.md`](snomed/README.md) and
-[`snomed-cli/README.md`](snomed-cli/README.md).
+`snomed` (the facade) sits on top of every crate above rather than implementing a spec of its own — see [`snomed/README.md`](snomed/README.md).
 
 ## A worked example spanning five crates
 

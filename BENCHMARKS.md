@@ -112,7 +112,7 @@ and times `load_release_dir` end to end, filesystem included.
 
 The [release benchmark](benches/benches/release.rs) uses `snomed-fake`
 with seed 71, 1,500 lower-level concepts and four annual versions. It
-loads all six RF2 files in each view, including the OWL, language and
+loads all six RF2 files in each view, including the OWL, language, and
 simple refsets. All three routes must produce a clean store with 1,529
 concepts, 1,445 active. These are fixture counts verified on 2026-12-28.
 
@@ -123,8 +123,8 @@ concepts, 1,445 active. These are fixture counts verified on 2026-12-28.
 | `release_load/delta_over_snapshot` | 372 | Previous Snapshot with 1,481 active concepts |
 
 Each case includes directory traversal, reading uncompressed files,
-parsing, resolving versions and building the indexes. Generation, file
-writes and loading the previous Snapshot happen outside the timed loop.
+parsing, resolving versions, and building the indexes. Generation, file
+writes, and loading the previous Snapshot happen outside the timed loop.
 Repeated reads can use the filesystem cache. `release_validate/snapshot`
 measures validation of the already built current Snapshot. Changes to
 the generator can reset these baselines (spec/rust-bench.md rule 3).

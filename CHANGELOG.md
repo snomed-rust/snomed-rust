@@ -23,8 +23,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
   `--module-version ID=YYYYMMDD` flags to validate dependencies on unchanged
   modules using release metadata.
 - The `snomed-fhir` example `compare_release` compares displays,
-  subsumption outcomes and complete expansion code sets with a local
-  reference capture. It checks the edition, date and dialect before
+  subsumption outcomes, and complete expansion code sets with a local
+  reference capture. It checks the edition, date, and dialect before
   reporting differences without display text or response bodies.
 
 ## [0.69.0] — 2026-12-28
@@ -125,7 +125,7 @@ Maintenance, container packaging, and CI tooling release; no Rust API changes.
 - Directory export walks all release views once. It reports skipped files
   on stderr even if none can be exported. File errors identify the
   affected paths.
-- ECL requires whitespace or a comment after `AND`, `OR` and `MINUS`.
+- ECL requires whitespace or a comment after `AND`, `OR`, and `MINUS`.
   Comma conjunctions still need no separator.
 
 ## [0.66.1] — 2026-12-24

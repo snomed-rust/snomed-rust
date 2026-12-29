@@ -71,7 +71,7 @@ from exact hits and disabled caches.
 - [`.config/nextest.toml`](../../../.config/nextest.toml): adds `[profile.smoke]` with `fail-fast = true`, `retries = 0`, `slow-timeout = { period = "60s", terminate-after = 10 }`, `status-level = "fail"`, and `final-status-level = "fail"`.
 - [`bin/ci-changes`](../../../bin/ci-changes): POSIX `sh` classifier (`--stdin`, `--base REF`, or working tree plus untracked files; `--format=env|human`) using `cargo metadata --no-deps --format-version=1` when workspace crates are touched to compute the transitive reverse-dependent closure across the workspace crates, alongside `benches/` and `fuzz/` (also set when a crate they build on is in the closure), `docs`, `site`, `scripts`, and `ci`.
 - [`bin/ci-local`](../../../bin/ci-local): POSIX `sh` runner supporting `--smoke` (default), `--changed [BASE]`, `--fast`, `--full`, `--list`, `--keep-going`, `CARGO_NEXTEST=0`, and `CI_KEEP_CACHE=1`.
-- [`bin/with-toolchain`](../../../bin/with-toolchain): runs a command with one rustup toolchain even when another Rust is first on `PATH`, and fails if the version does not match. The MSRV, fuzz and coverage steps go through it.
+- [`bin/with-toolchain`](../../../bin/with-toolchain): runs a command with one rustup toolchain even when another Rust is first on `PATH`, and fails if the version does not match. The MSRV, fuzz, and coverage steps go through it.
 - [`bin/fuzz-smoke`](../../../bin/fuzz-smoke): runs every fuzz target briefly over its seeds, several at a time (spec/rust-fuzz.md, "CI"). GitHub Actions uses it; it also works locally.
 - [`bin/free-runner-disk`](../../../bin/free-runner-disk): deletes unused toolchains from a GitHub runner, only when less free space is left than the job asks for.
 - [`bin/test-ci-local`](../../../bin/test-ci-local): POSIX `sh` test suite covering `bin/ci-changes` fan-out (leaf crates, mid-tier crates, `snomed-core`, docs, and site), `bin/ci-local --list`, docs-only zero-Cargo skipping, clean-room runner sanitization, and isolated four-mirror `.githooks/pre-push` stamp deduplication.
@@ -114,5 +114,5 @@ Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heav
 | Line / exact production coverage (`cargo-llvm-cov`) | Deferred | Deferred | Deferred | 95% line floor | `coverage` job (100% exact) |
 
 Full mode checks prerequisites before starting, including for `--list`.
-Missing nightly, cargo-fuzz, cargo-llvm-cov, pnpm or installed site
+Missing nightly, cargo-fuzz, cargo-llvm-cov, pnpm, or installed site
 dependencies for a selected gate must be reported and return nonzero.

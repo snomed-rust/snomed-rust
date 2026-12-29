@@ -208,7 +208,7 @@ bin/ci-local --smoke          # default fast gate: docs, trademarks, helper test
 cargo test                    # unit + integration + doctests
 cargo clippy --all-targets    # kept warning-free
 cargo fmt
-cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json --output-path coverage.json --ignore-filename-regex '(^|/)tests/' && bin/check-production-coverage coverage.json
+RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER="" bin/with-toolchain nightly-2026-12-02 cargo llvm-cov --workspace --branch --json --output-path coverage.json --ignore-filename-regex '(^|/)tests/' && bin/check-production-coverage coverage.json
 
 cargo bench --manifest-path benches/Cargo.toml          # criterion benchmarks
 cargo +nightly fuzz run ecl_parse                       # from fuzz/, needs cargo-fuzz

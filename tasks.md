@@ -94,10 +94,39 @@ sections are in [`docs/tasks-archive-61.md`](docs/tasks-archive-61.md).
 
 Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial container tooling are recorded in
 [`docs/tasks-archive-67.md`](docs/tasks-archive-67.md). The 26–28 December
-audits, agent reviews, and dependency updates are in
+audits, agent reviews, dependency updates, and completed 2026-11-26
+production-readiness audit follow-ups are in
 [`docs/tasks-archive-68.md`](docs/tasks-archive-68.md).
 
 ## Next up
+
+### Handoff (2026-12-29)
+
+- Local `main` is at `70f9054`. The ten-crate 0.69.0 candidate is
+  `release/0.69.0` at `abeaaef`. The 11 later commits through `5fa7985`
+  on `maintenance/pages-and-ci` (plus this session's review fixes) are
+  unreleased. Confirm release contents with the maintainer before merging
+  or publishing.
+- Reviewed recent commits (`88ca520..5fa7985`) and fixed: clean-room
+  wrapper isolation in `bin/test-coverage` (with regression assertions in
+  `bin/test-ci-local`); `bin/with-toolchain nightly-2026-12-02` in
+  `spec/rust-coverage.md` and `README.md` (and empty wrapper overrides in
+  `agents/fake-engineer.md`); `NEWS.md` maturity version `0.69.0`;
+  `spec/16-cli.md` and `spec/release-binaries/` entries in `index.md` and
+  all four `llms.*` files; stale `list_release_files` / `load::refset_kind`
+  references across `snomed-store`, `snomed-cli`, `agents/`, and
+  `skills/snomed-rust-maintainer-skill/SKILL.md`; and serial commas across
+  recent docs.
+- Verified locally after these fixes: `bin/ci-local --fast`, `cargo test --all`,
+  strict workspace rustdoc, exact 100.00% production coverage across regions,
+  functions, lines, and branches, and website `svelte-check` plus `vite build`.
+- [ ] On a quiet machine run `bin/with-toolchain active bin/benchmark-report
+      target/bench-run` in a fresh output directory. Host load averages were
+      high (~74–91) during the 2026-12-29 review, so [the timings](BENCHMARKS.md)
+      keep the previous baseline until a quiet run is available.
+- [ ] Once the workflow reaches main, compare exact hits and `cold_cache=true`
+      on one revision. The [import and FHIR checks](docs/troubleshooting.md#rehearsing-a-base-edition-and-extension-import)
+      still need licensed inputs and a matching reference capture.
 
 ### Release 0.69.0 (2026-12-28)
 
@@ -150,7 +179,7 @@ audits, agent reviews, and dependency updates are in
 ### Release 0.68.0 (2026-12-27)
 
 - [x] Prepare all ten crates for the store API addition, changed generator
-      output, CLI fixes and signed OCI bundles.
+      output, CLI fixes, and signed OCI bundles.
 - [x] Exercise closed stdout on the binary directly. Podman can return
       attach status 126 on Linux. Require successful, complete ECL results
       in both container runs. Isolate helper tests from CI_KEEP_CACHE.
@@ -163,7 +192,7 @@ audits, agent reviews, and dependency updates are in
       Verified the 22 listed checksums and four signatures after download.
 - [x] Verified four Homebrew bottles, tap commit `11dd157`, and a clean
       Linux ARM64 bottle install. Verified Pages `2810fa6` (run
-      `52040802033`), live release links, JSON-LD and both llms files.
+      `52040802033`), live release links, JSON-LD, and both llms files.
 - [x] Validated and installed on Windows x64 and ARM64 in run `52040701904`.
       Compared both sets of manifests with signed commit `9b4e03756` on
       `joelparkerhenderson/winget-pkgs`. The upstream comparison shows
@@ -356,13 +385,13 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       codes in 15 pages. Verified mismatch and refusal exit codes.
 - [x] On 29 December, reproduced a false match with the root concept as
       the edition module. Check ownership and latest row dates per directory
-      (spec/02 rule 6). Reject header-only inputs, future rows and dialects
+      (spec/02 rule 6). Reject header-only inputs, future rows, and dialects
       with no active description. Retested the synthetic 15-page comparison.
 - [x] Accept repeatable `--module-version` declarations in the import
       rehearsal and offline comparison (spec/08 rule 5). Checked a synthetic
       unchanged base, known-old and absent targets, and repeated declarations.
 - [ ] Run the comparison on a matching licensed edition and reference
-      server. Record edition, dialect, versions and divergence reasons.
+      server. Record edition, dialect, versions, and divergence reasons.
 - [x] Measured [repeated descendant queries](BENCHMARKS.md#repeated-descendant-queries)
       on 15 December using a seeded multi-parent hierarchy. Recorded build
       time, process peak RSS, query counts, and per-call intervals. Retain
@@ -523,7 +552,7 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
       its `<pre>`. Reproduced 2026-12-05; maintainer to file the drafted issue.
 - [x] Verified the split and live Pages tip both equal `5d569b5` on
       2026-12-28. `make publish` now preserves history. Tested clean
-      exports, dirty files, failed splits and divergence on a local remote.
+      exports, dirty files, failed splits, and divergence on a local remote.
       Use the manual Pages deploy for workspace-only releases.
 - [x] Decide whether to keep the untracked `doc/audits/antigravity.md` in the
       directory above this repository. (2026-12-04: assessed, see below, and
@@ -543,62 +572,8 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
 
 ### Production readiness audit follow-ups (2026-11-26)
 
-- [x] **Exact coverage gate restored.** CI's exact-coverage job was already
-      red at `043e3c0` (17 regions: unreachable `?` branches from the
-      checked-arithmetic work, the module-dependency `validate` output, an
-      error `Display`). Covered by tests or removed by restructuring
-      (`semantic_tag` splits instead of index arithmetic; NNF numbering is
-      injectable). 100.00% regions/functions/lines, 644 tests.
+Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.md).
 
-Assessed from the external audit at `043e3c0` (since deleted). All six
-findings were source-verified; each is a real defect.
-
-- [x] **ECL numeric comparison loses precision.** (Done.) `numeric_matches`
-      and `field_numeric_matches` (`snomed-ecl/src/eval.rs`) parsed both
-      sides as `f64`, so `#9007199254740993 = #9007199254740992` held and
-      `>` failed. Now an exact digit-wise `compare_decimal` (sign, leading
-      and trailing zeros normalized; non-grammar spellings never match).
-      spec/10-ecl-refinements.md "Concrete value comparisons" updated.
-- [x] **Classifier drops required premises (unsound).** (Done: interned
-      opaque atoms on both sides; spec/13 updated.) `normalize.rs`
-      drops a `DataHasValue` conjunct on the *left* of an inclusion, so
-      `EquivalentClasses(:A ObjectIntersectionOf(:B DataHasValue(...)))`
-      yields `B ⊑ A`. Dropping a conclusion is sound (incomplete); dropping
-      a premise is not. Replace a left-side `DataHasValue` with an atom
-      nothing else derives (interned per attribute + literal), at the top
-      level and inside fillers. Tests: the equivalence above does not make
-      `B ⊑ A`; `A ⊑ B` still holds; the construct is still reported skipped.
-- [x] **NNF nondeterministic for equivalent concepts.** Two equivalent
-      concepts are each other's proximal parent, so `groups_for`'s
-      `in_progress` guard returns an empty set for whichever is reached
-      second and caches it; which one loses inherited attributes depends on
-      `HashSet` order (13/30 runs in the audit). (Done: groups are computed
-      per equivalence class, cached for every member; the now-unreachable
-      in-progress guard is gone; spec/14 rule 3 rewritten. The test repeats
-      30 runs and checks both equivalents carry the attribute.)
-- [x] **`validate` exits 0 with findings or no content.** (Done: a typed
-      `ValidationFailed` carries the report; the binary prints it and exits 1.) `cmd_validate`
-      returns `Ok` when issues are found, and an empty directory reports
-      "no issues found (0 concepts checked)". Exit non-zero when the report
-      is not clean or nothing was loaded; keep the report on stdout.
-- [x] **Directory export overwrites colliding outputs.** (Done: refused
-      before any write, naming both inputs.) `cmd_export_dir`
-      writes `<file_stem>.ndjson`; two inputs with the same stem (e.g. the
-      same file in two subdirectories) both count as exported while one
-      file survives. Detect a repeated output path and fail (or skip with a
-      reason) before writing; the count must equal files written.
-- [x] **FHIR `$expand` of the all-refsets form emits unresolved codes.**
-      (Done: spec/11 rule 6 covers the bare `refset` form.)
-      `ImplicitValueSet::AllRefsets` returns `store.refset_ids()` unfiltered,
-      so a refset id with no concept row is emitted with `inactive: true`.
-      Extend spec/11 rule 6 to this form and drop non-concepts before
-      `total` and paging.
-
-- [x] Raised exact production region, function, and line coverage to 100% and
-      raised CI. The pinned-nightly metric excludes test source while running
-      all 623 tests and unions only identical source coordinates across LLVM's
-      separately compiled unit/integration objects. Raw duplicate-object
-      summary: 99.60%/100.00%/99.84%; exact source coverage: 100% throughout.
 - [ ] Run the licensed base-plus-extension rehearsal. The tool and procedure
       are ready. Supply extracted directories for the extension and its
       matching base. Record edition identifiers, release dates, load and

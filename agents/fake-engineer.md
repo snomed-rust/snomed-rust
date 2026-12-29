@@ -44,7 +44,7 @@ is written so that every path is reachable from a test:
 
 Run the gate locally with the commands in `spec/rust-coverage.md`. If your
 `~/.cargo/config.toml` sets a caching `rustc-wrapper` (kache, sccache),
-override it for the run (`RUSTC_WRAPPER=/usr/bin/env`). Cached artifacts
+disable it for the run (`RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER=""`). Cached artifacts
 carry remapped source paths, which the checker cannot attribute, so it
 reports false misses.
 

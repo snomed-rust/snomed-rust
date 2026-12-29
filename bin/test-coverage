@@ -6,6 +6,18 @@
 # Override the floor: COVERAGE_FLOOR=90 bin/test-coverage
 set -eu
 cd "$(dirname "$0")/.."
+# Clean-room cache/wrapper sanitization unless CI_KEEP_CACHE=1.
+# Empty overrides prevent Cargo from falling back to wrappers in config.toml.
+if [ "${CI_KEEP_CACHE:-0}" != "1" ]; then
+  export RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER=""
+  unset CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
+  for var in $(env | sed -n \
+    -e 's/^\(CARGO_TARGET_[^=]*_RUNNER\)=.*/\1/p' \
+    -e 's/^\(KACHE_[^=]*\)=.*/\1/p' \
+    -e 's/^\(SCCACHE_[^=]*\)=.*/\1/p'); do
+    unset "$var"
+  done
+fi
 # cargo-llvm-cov needs the llvm-tools of a rustup toolchain.
 if command -v rustup >/dev/null 2>&1; then
   set -- bin/with-toolchain active cargo llvm-cov "$@"
