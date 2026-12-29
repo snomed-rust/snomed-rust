@@ -20,7 +20,7 @@ an external specification.
 | `store` | `SnapshotStoreBuilder::build`, `validate`, `ancestors`, `descendants`, `subsumes`, `fsn`, `preferred_term` | Index construction and structural validation are release-level costs. Hierarchy queries are a per-request cost |
 | `hierarchy` | Index build and repeated `descendants` queries on a seeded multi-parent hierarchy | Compare a full traversal with a fixed small subtree. Measure process peak RSS on the standalone benchmark executable to exclude Cargo and rustc |
 | `ecl` | `parse` and `evaluate` for each hierarchy operator, conjunction, disjunction, exclusion; `^ *` and `^R`; the refinements; the description filters (`term` in each search type, `type`, `language`, `dialectId`, and a conjunction); and dot notation beside the reverse-flag refinement it desugars to | An ECL query is a terminology server's hot path — and each family has a different cost profile: filters scale with description count rather than hierarchy depth, and the `ecl_dotted` pairing exists to check that the sugar and its expansion stay the same order of cost |
-| `classify` | `classify` and `necessary_normal_form` at 500 / 2 000 / 8 000 concepts, over axioms that include a property chain | The EL completion algorithm is the most expensive thing here, and its scaling shape matters more than any single number. The chain is load-bearing: without one, normal form's second pass is skipped and a "normal form" benchmark silently measures only its first pass |
+| `classify` | Classification and normal form at 500 / 2,000 / 8,000 concepts, plus classification with shared values, one attribute, distinct roles, and long transitive chains | Each shape exercises different completion rules. The normal form workload needs a property chain that affects the output. |
 | `fhir` | `$lookup`, `$subsumes`, `$expand` (first page, and filtered) | The operations a FHIR terminology server exposes |
 
 ## Layout
@@ -68,6 +68,18 @@ Criterion writes `benches/target/criterion/` and prints
    a feature that never executed. When adding a benchmark for a
    conditional code path, check that the fixture meets the condition —
    the failure is silent and the number looks plausible.
+
+   Before timing the main classification fixture, compare its normal
+   forms with those from the same axioms without the two-property chain.
+   Both runs must produce complete forms for all concepts with no skipped
+   constructs. Check how many concepts have fewer attributes with the
+   chain against the counts in [BENCHMARKS.md](../BENCHMARKS.md#classification).
+
+   Separately exercise transitive completion (spec/13 rule 4) on chains
+   of 200 and 800 links. Use a general concept inclusion to identify nodes
+   related to the last node. Without transitivity only one node qualifies.
+   With transitivity every node except the last qualifies. Check both
+   cases before timing classification with transitivity enabled.
 
    `benches/benches/ecl.rs` now asserts each expression matches something
    before timing it, which is cheaper than remembering. That assertion is

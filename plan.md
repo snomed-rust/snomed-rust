@@ -294,11 +294,12 @@ logic and `snomed-cli` holding clap and installing a binary named `snomed`.
 - **Binary renamed** `snomed-cli` → `snomed`. The crate keeps its name, so
   `cargo install snomed-cli` still works. Breaking for scripts that called
   `snomed-cli`, and for anything matching the old `usage:` error texts.
-- **Follow-ups** (`tasks.md`): move `benches/src/lib.rs` and the two
-  synthetic-benchmark examples onto `snomed-fake` (it changes benchmark
-  inputs, so the first run after compares unlike data, per
-  spec/rust-bench.md); a `fuzz/` target for `generate`; and a Full and
-  Delta view with history.
+- **Follow-ups** (`tasks.md`). The `fake_generate` fuzz target and the
+  Full and Delta views are complete. The release benchmark uses
+  `snomed-fake`. Keep the seeded query and classification fixtures in
+  `benches/src/lib.rs` to preserve their workloads and baselines
+  (spec/rust-bench.md rules 2–3). The two synthetic examples keep their
+  own generators because `snomed-fake` depends on their crates.
 
 ### Facade features (2026-12-22)
 
@@ -545,7 +546,7 @@ measures repeated broad and small-subtree queries on synthetic data.
 ## Current status
 
 All eight phases above are closed. On 29 December 2026 the workspace
-has ten crates, 14 fuzz targets, and 81 Criterion cases across eight
+has ten crates, 14 fuzz targets, and 83 Criterion cases across eight
 benchmark files. Only `snomed-cli` takes an external dependency, clap.
 Collect [benchmark reports](BENCHMARKS.md#running-them-yourself) in a
 fresh directory. Check the complete case list and sample means before

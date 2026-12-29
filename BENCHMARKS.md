@@ -252,6 +252,23 @@ The filter `concept 1` matches descriptions of 11,111 concepts before paging.
 
 ### Classification
 
+The current [classification benchmark](benches/benches/classify.rs) checks
+the effect of the property chain before timing. On 29 December 2026,
+including the chain reduced the number of attributes in 70 of 500,
+356 of 2,000, and 1,663 of 8,000 normal forms compared with omitting it.
+Both runs produced complete forms with no skipped constructs.
+
+`classify_transitive_chain` measures classification on a linear chain of
+200 or 800 part-of links (spec/13 rule 4). Each fixture adds a transitivity
+axiom and a rule that marks anything related to the final node. The
+benchmark checks that removing transitivity leaves one marked node and
+restoring it marks 200 or 800. Only the run with transitivity is timed.
+To smoke-test these cases, run
+
+```sh
+cargo bench --manifest-path benches/Cargo.toml --bench classify -- --test classify_transitive_chain
+```
+
 The following table records the 30 November run. It predates the
 classifier changes in 0.64.1, 0.65.2, and 0.66.0 described below.
 Use these measurements only for that historical workload.

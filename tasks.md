@@ -532,6 +532,11 @@ Per `spec/post-quantum-cryptography/`; record in `docs/cryptography.md`.
       Check the mean against raw samples and require one result per case.
       Verified all 1,600 samples across 81 cases against the case list and
       smoke run. Check FHIR page sizes and totals before timing.
+- [x] Verify that removing the property chain changes normal form attribute
+      counts at all three fixture sizes. Add 200- and 800-link transitive
+      classification cases (spec/13 rule 4). Smoke-test all 83 cases.
+      Confirm that an inert property chain, missing transitivity, and a
+      star in place of a chain each fail the fixture checks.
 - [ ] Refresh `BENCHMARKS.md` on an idle machine. CPU idle time fell to
       2% during classification on 29 December. Keep the previous baseline
       until a quiet run is available.
