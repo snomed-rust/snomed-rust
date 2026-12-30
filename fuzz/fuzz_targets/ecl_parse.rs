@@ -13,7 +13,7 @@ use std::sync::Once;
 
 use libfuzzer_sys::fuzz_target;
 use snomed_core::{ComponentType, SctId};
-use snomed_ecl::{parse, EclError, ExpressionConstraint};
+use snomed_ecl::{parse, parse_with_aliases, EclError, ExpressionConstraint, SchemeAliasMap};
 
 static STATIC_CHECKS: Once = Once::new();
 
@@ -108,9 +108,21 @@ fuzz_target!(|data: &str| {
             "* {{ D dialectId = (900000000000509007(preferred)/*c*/900000000000508004) }}",
             "* {{ D dialect = (en-us(preferred)/*c*/en-gb) }}",
             "* {{ D dialectId = 900000000000509007 (900000000000548007|Pref|/*c*/900000000000549004) }}",
+            "^ [targetComponentId, mapTarget] 447562003 {{ M active = true }}",
+            "^ [*] 447562003",
         ] {
             assert!(parse(good).is_ok(), "{good}");
         }
+        // Alternate identifiers require a caller-supplied alias map; unknown
+        // aliases return a typed error (spec/10).
+        assert!(matches!(
+            parse("EXT#DIS-1"),
+            Err(EclError::UnknownAlternateIdentifierScheme { .. })
+        ));
+        let mut aliases = SchemeAliasMap::new();
+        aliases.insert("EXT", SctId::new_unchecked(900000000000002006));
+        assert!(parse_with_aliases("<< ext#DIS-1 |Disease|", &aliases).is_ok());
+        assert!(parse_with_aliases("^ EXT#REF-1", &aliases).is_ok());
     });
 
     if data.len() <= 18 && data.bytes().all(|b| b.is_ascii_digit()) {

@@ -599,7 +599,7 @@ Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.m
 
 ### Open decisions and remaining gaps
 
-- [ ] Implementation tasks decided 2026-12-30 (`plan.md`):
+- [x] Implementation tasks decided 2026-12-30 (`plan.md`):
       - [x] **`$expand` inline `valueSet`** (`snomed-fhir`): implemented
         `expand_value_set`, `ValueSetCompose`, `ComposeCriterion`, and
         `ComposeFilter` (`spec/11-fhir.md`). `context` stays out of scope.
