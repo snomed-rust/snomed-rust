@@ -537,6 +537,27 @@ measures repeated broad and small-subtree queries on synthetic data.
   parser/eval-only increment (plus, per column, confirming which grammar
   shape it uses), the store side already covering all sixteen types.
 
+### Decisions (2026-12-30)
+
+- **Keep the ten-crate workspace separate.** Do not merge the logic crates
+  into `snomed-core`; consumers keep per-layer dependencies and the
+  `snomed` facade's per-crate features.
+- **Yank `snomed-random` 0.63.0.** Maintainer approved yanking the
+  superseded pre-rename crate (executed with a yank-capable crates.io
+  token).
+- **Migrate `benches/src/lib.rs` to `snomed-fake`.** Accept the intentional
+  baseline reset (`spec/rust-bench.md` rule 3) so Criterion shares the
+  workspace's seeded fake release generator.
+- **Implement `$expand` inline `valueSet` in `snomed-fhir`.** Use the
+  already-scoped typed compose model (`spec/11-fhir.md`).
+- **Opt-in `regex` feature for ECL `regex:` search terms.** Add `regex` as
+  an optional dependency of `snomed-ecl` (forwarded by `snomed`, off by
+  default) so default library builds remain zero-dependency while callers
+  opting into `features = ["regex"]` get linear-time `regex:` matching
+  (`spec/10-ecl-filters.md`).
+- **Keep `{ R ... }` reverse flag inside attribute groups as a known
+  limitation** awaiting official SNOMED International clarification.
+
 ## Non-goals (for now)
 
 - Authoring/extension management workflows (Snow Owl territory).

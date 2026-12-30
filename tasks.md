@@ -278,12 +278,15 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `snomed-core`, with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
       before). Codeberg still returns repository-not-found.
 - [x] Homebrew tap at 0.64.0; `.deb` packages built and tested (not hosted)
-- [ ] Decide whether to yank `snomed-random` 0.63.0
+- [ ] Yank `snomed-random` 0.63.0 (decided 2026-12-30: yes; local publish
+      token lacks `yank` scope — `403 Forbidden` — so run with a yank-capable
+      token or on crates.io).
 
 ### Facade features (2026-12-22)
 
 - [x] One feature per crate in `snomed`, plus `cli` and `full`; CI builds each
-- [ ] Decide whether to merge the logic crates into `snomed-core`
+- [x] Decided 2026-12-30: keep the ten-crate workspace separate rather than
+      merging the logic crates into `snomed-core` (`plan.md`).
 
 ### Debian package (2026-12-21)
 
@@ -319,11 +322,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       crate-count docs, skills, `llms.*`, CHANGELOG `[Unreleased]`.
 - [x] Use `snomed-fake` for the new [release benchmark](BENCHMARKS.md#loading-a-generated-release)
       (2026-12-28). Smoke-tested all 81 cases across eight binaries.
-- [ ] Deferred migration of `benches/src/lib.rs` to `snomed-fake`. Keep
-      the 2026-12-23 recommendation to preserve the existing baselines,
-      known attribute and refset matches and property chain
-      (`spec/rust-bench.md` rules 2–3). The store and classifier examples
-      keep their generators because `snomed-fake` depends on both.
+- [ ] Migrate `benches/src/lib.rs` to `snomed-fake` (decided 2026-12-30,
+      accepting the baseline reset per `spec/rust-bench.md` rule 3). The
+      store and classifier examples keep their generators because
+      `snomed-fake` depends on both.
 - [x] Reconstruct version four from the previous Snapshot and Delta.
       Check all six files with reversed and repeated loads, and derive
       both views from Full independently in `fake_generate` (spec/15 rule 9).
@@ -595,32 +597,27 @@ Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.m
 
 ### Open decisions and remaining gaps
 
-- [ ] Decisions, not tasks — each needs a call before code:
-      - **`$expand` inline `valueSet`** (`snomed-fhir`): shape already
-        determined — a typed compose model the caller maps its JSON onto
-        (spec/11). Needs a decision that the surface is wanted, not a
-        design. `context` is permanently out of scope.
+- [ ] Implementation tasks decided 2026-12-30 (`plan.md`):
+      - **`$expand` inline `valueSet`** (`snomed-fhir`): implement the typed
+        compose model (`spec/11-fhir.md`). `context` stays out of scope.
+      - **ECL `regex:` search terms** (`snomed-ecl`): add `regex` as an
+        opt-in Cargo feature (off by default so default library builds stay
+        zero-dependency).
       - ~~**A `snomed-fhir` HTTP server crate**~~ — decided 2026-11-26:
         no crate here. The owner chose fhir-rust's `fhir-loco` server,
         which now serves `$lookup`/`$subsumes`/`$expand` by depending on
         the published `snomed` crates (its `SV2.20`). The dependency runs
         one way, so this workspace stays dependency-free.
 - [ ] Remaining documented gaps, each awaiting external input or a surface
-      decision: `regex:` search terms
-      (an engine is a dependency); ECL alternate
-      identifiers (the RF2/store substrate is complete, but alias→scheme-SCTID
-      policy belongs to the caller);
+      decision: ECL alternate identifiers (the RF2/store substrate is
+      complete, but alias→scheme-SCTID policy belongs to the caller);
       `^ [A, B]` field selection (blocked on what a non-id result type
       looks like, since `evaluate` returns `HashSet<SctId>`); the reverse
-      flag inside `{ }` comparing unrelated group numbers
-      (`spec/10-ecl-refinements.md`'s "Known limitation" — neither
-      official ECL source defines what `R` inside an attribute group
-      should mean, so this is a documented behavior awaiting a normative
-      answer, not a bug to fix unilaterally);
-      re-running the Phase 4/7 benchmarks
-      against a real International Edition release if one becomes
-      available. Dot notation came off this list on 2026-08-23 — it was
-      the only entry that was a capability rather than a spelling.
+      flag inside `{ }` comparing unrelated group numbers (decided
+      2026-12-30 to keep documented as a known limitation in
+      `spec/10-ecl-refinements.md` awaiting official clarification);
+      re-running the Phase 4/7 benchmarks against a real International
+      Edition release if one becomes available.
 
 ## Trademarks
 
