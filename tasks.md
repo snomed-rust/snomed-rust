@@ -102,8 +102,14 @@ production-readiness audit follow-ups are in
 
 ### Handoff (2026-12-29)
 
-- Preparing release `0.69.0` from `maintenance/pages-and-ci` (folded
-  `[Unreleased]` changelog items into `0.69.0` dated `2026-12-29`).
+- Released `0.69.0` from `main` (`5997782`): all 18 CI jobs passed (run
+  `52602014854`), signed tag `v0.69.0` pushed to GitHub, GitLab, and
+  Codefloe, all ten crates published to crates.io, GitHub Release
+  `v0.69.0` (run `52605793925`) verified, signed, and published with 23
+  assets, website deployed (`d2ff34a`, run `52606134635`), Homebrew tap
+  updated (`3a10d37`, 4 bottles), signed APT repository updated (`c832020`,
+  verified on `amd64` and `arm64` in `debian.yml` run `52693276097`), and
+  winget validated on x64 and ARM64 (`winget.yml` run `52693146186`).
 - Reviewed recent commits (`88ca520..5fa7985`) and fixed: clean-room
   wrapper isolation in `bin/test-coverage` (with regression assertions in
   `bin/test-ci-local`); `bin/with-toolchain nightly-2026-12-02` in
@@ -114,18 +120,15 @@ production-readiness audit follow-ups are in
   references across `snomed-store`, `snomed-cli`, `agents/`, and
   `skills/snomed-rust-maintainer-skill/SKILL.md`; and serial commas across
   recent docs.
-- Verified locally after these fixes: `bin/ci-local --fast`, `cargo test --all`,
-  strict workspace rustdoc, exact 100.00% production coverage across regions,
-  functions, lines, and branches, and website `svelte-check` plus `vite build`.
 - [ ] On a quiet machine run `bin/with-toolchain active bin/benchmark-report
       target/bench-run` in a fresh output directory. Host load averages were
-      high (~74–91) during the 2026-12-29 review, so [the timings](BENCHMARKS.md)
+      high during the 2026-12-29/30 runs, so [the timings](BENCHMARKS.md)
       keep the previous baseline until a quiet run is available.
 - [ ] Once the workflow reaches main, compare exact hits and `cold_cache=true`
       on one revision. The [import and FHIR checks](docs/troubleshooting.md#rehearsing-a-base-edition-and-extension-import)
       still need licensed inputs and a matching reference capture.
 
-### Release 0.69.0 (2026-12-28)
+### Release 0.69.0 (2026-12-29)
 
 - [x] Prepare all ten crates at 0.69.0 for the new validation category,
       updated Rust floor, standalone CLI profile, and APT distribution.
@@ -138,8 +141,13 @@ production-readiness audit follow-ups are in
 - [x] Reviewed the handoff at `70f9054`. Reran the cancelled macOS job
       in run `52370272311`. Attempt 2 passed on `88ca520` (all 18 jobs).
       The macOS retry on `70f9054` also passed (run `52374573026`).
-- [ ] Release all ten crates together so standalone `cargo install snomed-cli`
-      receives the overflow-check fix in `88ca520`.
+- [x] Released all ten crates at 0.69.0 from `5997782` (CI run
+      `52602014854`, signed tag `v0.69.0`, crates.io with maintainer-approved
+      `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` after `snomed-core`),
+      published signed GitHub Release `v0.69.0` (run `52605793925`), deployed
+      Pages (`d2ff34a`, run `52606134635`), updated Homebrew tap (`3a10d37`,
+      4 bottles), updated signed APT repo (`c832020`, verified in `debian.yml`
+      run `52693276097`), and validated winget (`winget.yml` run `52693146186`).
 
 ### Debian APT repository and `cargo-dist` (2026-12-27)
 
@@ -170,8 +178,9 @@ production-readiness audit follow-ups are in
       `52342080669` and `52370272311` passed the other 17 jobs. GitHub
       cancelled both macOS jobs after 15 minutes without an ARM64 runner.
       Local Apple Silicon tests and `bin/release-archive` passed.
-- [ ] Once the reviewed digest lands on main, retire the old automation
-      branch `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6`.
+- [x] Retired the old automation branch
+      `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6` after the
+      reviewed digest landed on `main` (`5997782`).
 
 ### Release 0.68.0 (2026-12-27)
 
