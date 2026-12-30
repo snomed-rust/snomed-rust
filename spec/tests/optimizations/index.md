@@ -59,12 +59,19 @@ seconds cover the four jobs in attempt 1, excluding queue time.
 |---|---|---:|---:|---:|---:|---|
 | [52370272311](https://github.com/snomed-rust/snomed-rust/actions/runs/52370272311/attempts/1) | `88ca520` | 69 | 18 | 71 | 185 | Test and MSRV fallback, bench and fuzz exact |
 | [52374573026](https://github.com/snomed-rust/snomed-rust/actions/runs/52374573026/attempts/1) | `70f9054` | 74 | 17 | 71 | 190 | All four exact |
+| [52709292198](https://github.com/snomed-rust/snomed-rust/actions/runs/52709292198/attempts/1) | `13374f0` | 57 | 18 | 48 | 179 | All four exact (isolated prefixes) |
+| [52709839171](https://github.com/snomed-rust/snomed-rust/actions/runs/52709839171/attempts/1) | `13374f0` | 57 | 14 | 91 | 157 | Disabled (`cold_cache=true`) |
 
 The first run restored entries named exactly `Linux-cargo-` and
 `Linux-cargo-msrv-`, created on 15 November and only 1,406 and 1,393
 bytes respectively. The test prefix also covered MSRV keys because
 both jobs cached the same paths. Record fallback restores separately
-from exact hits and disabled caches.
+from exact hits and disabled caches. On 30 December 2026 (`13374f0`),
+comparing exact hits (`52709292198`) against `cold_cache=true`
+(`52709839171`) showed the largest cache benefit in `bench` (48 s vs
+91 s, avoiding a cold Criterion compile), while `test` matched (57 s vs
+57 s) and `msrv`/`fuzz` were slightly faster cold (14 s vs 18 s and
+157 s vs 179 s) due to cache restore overhead and rolling-nightly variance.
 
 ## Components
 

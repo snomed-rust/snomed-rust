@@ -121,12 +121,16 @@ production-readiness audit follow-ups are in
   `skills/snomed-rust-maintainer-skill/SKILL.md`; and serial commas across
   recent docs.
 - [ ] On a quiet machine run `bin/with-toolchain active bin/benchmark-report
-      target/bench-run` in a fresh output directory. Host load averages were
-      high during the 2026-12-29/30 runs, so [the timings](BENCHMARKS.md)
-      keep the previous baseline until a quiet run is available.
-- [ ] Once the workflow reaches main, compare exact hits and `cold_cache=true`
-      on one revision. The [import and FHIR checks](docs/troubleshooting.md#rehearsing-a-base-edition-and-extension-import)
-      still need licensed inputs and a matching reference capture.
+      target/bench-run` in a fresh output directory. Host load averages
+      remained elevated (7–14 while locally idle on 2026-12-30), so
+      [the timings](BENCHMARKS.md) keep the previous baseline until a quiet
+      run is available.
+- [x] Compared exact cache hits (`52709292198`) and `cold_cache=true`
+      (`52709839171`) on `13374f0` (`spec/tests/optimizations/index.md#hosted-ci-timings`):
+      `test` 57 s vs 57 s, `msrv` 18 s vs 14 s, `bench` 48 s vs 91 s, and
+      `fuzz` 179 s vs 157 s.
+- [ ] Run the [import and FHIR checks](docs/troubleshooting.md#rehearsing-a-base-edition-and-extension-import)
+      once licensed inputs and a matching reference capture are available.
 
 ### Release 0.69.0 (2026-12-29)
 
@@ -460,15 +464,16 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       on 29 December. Both fallback restores used nearly empty November
       caches. Separate prefixes by job and pinned toolchain. Test each
       job's restore scope, cold-cache switch, and cleanup conditions.
-- [ ] **Verify** over more runs: the times above are one run after the change
+- [x] **Verify** over more runs: the times above are one run after the change
       against two before it, all with warm caches. Warm-cache CI run
       `51941529809` (`c56952d`, single toolchain per job) measured `test` 59 s
       (vs 73 s on `f10fea2`), `bench` 38 s (vs 76 s), `msrv` 15 s (vs 18 s),
       and `fuzz` 162 s (vs 179 s). Exact cache hits in runs `52038362874`
       and `52041487098` gave test 71/64 s, bench 51/57 s, MSRV 17/20 s,
-      and fuzz 161/181 s. The new results overlap the earlier MSRV and
-      fuzz times. After the manual workflow reaches main, compare an
-      exact-hit run and a `cold_cache=true` run at the same commit.
+      and fuzz 161/181 s. On 30 December 2026 (`13374f0`), exact hits in run
+      `52709292198` vs `cold_cache=true` in run `52709839171` measured `test`
+      57 s vs 57 s, `msrv` 18 s vs 14 s, `bench` 48 s vs 91 s, and `fuzz`
+      179 s vs 157 s (`spec/tests/optimizations/index.md#hosted-ci-timings`).
 
 ### Code audit, 30 November 2026 (what is left)
 
