@@ -24,8 +24,8 @@ macOS and Windows.
    carries `SHA256SUMS`. `Cargo.lock` is not committed, so the one external
    dependency, `clap`, resolves to its newest compatible version at build time.
 5. A published archive MUST NOT be replaced: the Debian APT repository, the
-   Homebrew formula, the winget manifests, and the Chocolatey package rely on
-   its published contents and checksum.
+   Homebrew formula, the winget manifests, the Chocolatey package, and the
+   Scoop manifest rely on its published contents and checksum.
 6. The workflow MUST refuse a tag whose commit has no successful CI run.
 7. Each archive MUST have a signed build provenance attestation. To check one:
    `gh attestation verify <file> --repo snomed-rust/snomed-rust`. Releases
@@ -71,3 +71,13 @@ macOS and Windows.
     and uninstall the package on Windows `x86_64` and `arm64`, pushing only
     when explicitly requested with `publish: true` and a configured
     `CHOCOLATEY_API_KEY` secret.
+12. The Scoop manifest (`bucket/snomed.json`) MUST be written by
+    `packaging/scoop/write-manifest` from the release's `SHA256SUMS`, and it
+    MUST fail when either Windows archive (`x86_64-pc-windows-msvc.zip` or
+    `aarch64-pc-windows-msvc.zip`) has no checksum there. It MUST configure
+    `architecture.64bit`, `architecture.arm64`, `bin`, `checkver`, and
+    `autoupdate`. Before publishing to `snomed-rust/scoop-bucket`,
+    `.github/workflows/scoop.yml` MUST install, verify `snomed`, and
+    uninstall the manifest on Windows `x86_64` and `arm64`, pushing only when
+    explicitly requested with `publish: true` and a configured
+    `SCOOP_BUCKET_TOKEN` secret.

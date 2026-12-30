@@ -16,6 +16,10 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Added
 
+- Windows Scoop (`scoop`) packaging (`packaging/scoop/write-manifest`,
+  `.github/workflows/scoop.yml`, `spec/release-binaries/index.md` rule 12)
+  with x86-64/ARM64 SHA-256 verification, install/uninstall validation, and
+  opt-in publishing to `snomed-rust/scoop-bucket`.
 - Windows Chocolatey (`choco`) packaging (`packaging/chocolatey/write-package`,
   `.github/workflows/chocolatey.yml`, `spec/release-binaries/index.md` rule 11) with
   x86-64/ARM64 SHA-256 verification, install/uninstall validation, and opt-in

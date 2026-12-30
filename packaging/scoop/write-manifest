@@ -1,0 +1,79 @@
+#!/bin/sh
+# Write the Scoop manifest of a release from its checksums
+# (spec/release-binaries rule 12). See README.md.
+#
+# Usage: packaging/scoop/write-manifest VERSION SHA256SUMS OUTPUT_DIR
+#
+# SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+# Health Terminology Standards Development Organisation (IHTSDO). Use of the
+# trademarks does not constitute endorsement of this product by IHTSDO.
+set -eu
+
+usage='usage: packaging/scoop/write-manifest VERSION SHA256SUMS OUTPUT_DIR'
+version=${1:?$usage}
+sums=${2:?$usage}
+out=${3:?$usage}
+
+repo=https://github.com/snomed-rust/snomed-rust
+
+# The checksum of one archive, in lower-case hex.
+sha256() {
+    sum=$(awk -v name="$1" '$2 == name || $2 == "*" name { print tolower($1) }' "$sums")
+    if [ "${#sum}" -ne 64 ]; then
+        echo "error: no single SHA-256 checksum for $1 in $sums" >&2
+        exit 1
+    fi
+    echo "$sum"
+}
+
+# Both checksums are read before anything is written.
+x64="snomed-$version-x86_64-pc-windows-msvc"
+arm64="snomed-$version-aarch64-pc-windows-msvc"
+x64_sum=$(sha256 "$x64.zip")
+arm64_sum=$(sha256 "$arm64.zip")
+
+dir="$out/bucket"
+mkdir -p "$dir"
+manifest="$dir/snomed.json"
+
+cat >"$manifest" <<EOF
+{
+  "version": "$version",
+  "description": "Command-line toolkit for SNOMED CT release files. SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International Health Terminology Standards Development Organisation (IHTSDO). Use of the trademarks does not constitute endorsement of this product by IHTSDO. This project is an independent work.",
+  "homepage": "$repo",
+  "license": "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0",
+  "architecture": {
+    "64bit": {
+      "url": "$repo/releases/download/v$version/$x64.zip",
+      "hash": "$x64_sum",
+      "extract_dir": "$x64"
+    },
+    "arm64": {
+      "url": "$repo/releases/download/v$version/$arm64.zip",
+      "hash": "$arm64_sum",
+      "extract_dir": "$arm64"
+    }
+  },
+  "bin": "snomed.exe",
+  "checkver": {
+    "github": "$repo"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "$repo/releases/download/v\$version/snomed-\$version-x86_64-pc-windows-msvc.zip",
+        "extract_dir": "snomed-\$version-x86_64-pc-windows-msvc"
+      },
+      "arm64": {
+        "url": "$repo/releases/download/v\$version/snomed-\$version-aarch64-pc-windows-msvc.zip",
+        "extract_dir": "snomed-\$version-aarch64-pc-windows-msvc"
+      }
+    },
+    "hash": {
+      "url": "\$baseurl/SHA256SUMS"
+    }
+  }
+}
+EOF
+
+echo "$manifest"

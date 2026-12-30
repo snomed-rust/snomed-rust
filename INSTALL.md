@@ -70,7 +70,7 @@ API documentation for every crate is on [docs.rs](https://docs.rs/snomed).
 |---|---|---|
 | macOS, Linux | `brew install snomed-rust/tap/snomed` | no |
 | Debian, Ubuntu | `sudo apt install snomed` (after adding the APT repository below) | no |
-| Windows | `winget install snomed` or `choco install snomed` | no |
+| Windows | `winget install snomed`, `choco install snomed`, or `scoop install snomed-rust/snomed` | no |
 | any | `cargo install snomed-cli` | yes |
 
 ### macOS and Linux: Homebrew
@@ -134,6 +134,22 @@ validation, and publishing via `.github/workflows/chocolatey.yml`.
 **Not available yet:** the package is waiting for first publication to the
 [Chocolatey Community Repository](https://community.chocolatey.org/). Until
 then `choco` does not find it; use the Windows archive below or `cargo`.
+
+### Windows: Scoop
+
+```powershell
+scoop bucket add snomed-rust https://github.com/snomed-rust/scoop-bucket
+scoop install snomed-rust/snomed
+```
+
+This installs a prebuilt binary, for x86-64 or ARM64, from the GitHub release
+and verifies its SHA-256 checksum. See
+[`packaging/scoop/`](packaging/scoop/README.md) for local manifest generation,
+validation, and publishing via `.github/workflows/scoop.yml`.
+
+**Not available yet:** the Scoop bucket repository (`snomed-rust/scoop-bucket`)
+is waiting for initial setup and first publication. Until then use the Windows
+archive below or `cargo`.
 
 ### Archives and containers
 

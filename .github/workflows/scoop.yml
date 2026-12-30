@@ -1,0 +1,123 @@
+name: Scoop package
+
+# Writes the Scoop manifest (bucket/snomed.json) of a published release,
+# installs and smoke-tests it on Windows (x64 and ARM64), and optionally
+# publishes it to snomed-rust/scoop-bucket
+# (spec/release-binaries rule 12, packaging/scoop/README.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, such as v0.70.0
+        required: true
+      publish:
+        description: Push bucket/snomed.json to snomed-rust/scoop-bucket (requires SCOOP_BUCKET_TOKEN secret)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.server_url == 'https://github.com'
+    name: install (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-11-arm]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the Scoop manifest
+        shell: bash
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS --dir target/scoop
+          manifest="$(packaging/scoop/write-manifest "${TAG#v}" target/scoop/SHA256SUMS target/scoop)"
+          echo "SCOOP_MANIFEST=$manifest" >> "$GITHUB_ENV"
+
+      - name: Ensure Scoop is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command scoop -ErrorAction SilentlyContinue)) {
+            Invoke-RestMethod -Uri 'https://get.scoop.sh' -OutFile "$env:RUNNER_TEMP\install-scoop.ps1"
+            & "$env:RUNNER_TEMP\install-scoop.ps1" -RunAsAdmin
+            $shims = Join-Path $env:USERPROFILE 'scoop\shims'
+            $env:PATH = "$shims;$env:PATH"
+            Add-Content -Path $env:GITHUB_PATH -Value $shims
+          }
+          scoop --version
+
+      - name: Install, verify, and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ver = $env:TAG.TrimStart('v')
+          $manifestPath = (Resolve-Path $env:SCOOP_MANIFEST).Path
+
+          scoop install "$manifestPath"
+
+          $shims = Join-Path $env:USERPROFILE 'scoop\shims'
+          $env:PATH = "$shims;$env:PATH"
+          (Get-Command snomed).Source
+          $version = snomed --version
+          if ($version -ne "snomed $ver") { throw "installed $version, expected snomed $ver" }
+          snomed sctid 138875005
+          snomed fake "$env:RUNNER_TEMP/release" --concepts 200
+          snomed validate "$env:RUNNER_TEMP/release"
+
+          scoop uninstall snomed
+          if (Get-Command snomed -ErrorAction SilentlyContinue) {
+            throw "snomed still present on PATH after scoop uninstall"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scoop-${{ matrix.runner }}
+          path: target/scoop/bucket/snomed.json
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.server_url == 'https://github.com'
+    needs: install
+    name: publish to snomed-rust/scoop-bucket
+    runs-on: ubuntu-24.04
+    env:
+      SCOOP_BUCKET_TOKEN: ${{ secrets.SCOOP_BUCKET_TOKEN }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scoop-windows-2022
+          path: dist/scoop
+
+      - name: Push bucket/snomed.json to snomed-rust/scoop-bucket
+        run: |
+          set -eu
+          if [ -z "${SCOOP_BUCKET_TOKEN:-}" ]; then
+            echo "::error::SCOOP_BUCKET_TOKEN repository secret is not configured"
+            exit 1
+          fi
+          ver="${TAG#v}"
+          git clone "https://x-access-token:${SCOOP_BUCKET_TOKEN}@github.com/snomed-rust/scoop-bucket.git" bucket-repo
+          mkdir -p bucket-repo/bucket
+          cp dist/scoop/snomed.json bucket-repo/bucket/snomed.json
+          cd bucket-repo
+          git config user.name "snomed-rust-bot"
+          git config user.email "snomed-rust-bot@users.noreply.github.com"
+          git add bucket/snomed.json
+          if git diff --cached --quiet; then
+            echo "bucket/snomed.json is already up to date for $ver"
+            exit 0
+          fi
+          git commit -m "snomed $ver"
+          git push origin HEAD:main

@@ -266,6 +266,14 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] Validated 0.67.1 on Windows x86-64 and ARM (`winget.yml` run
       `51986645054`) and submitted as
       [winget-pkgs 518233](https://github.com/microsoft/winget-pkgs/pull/518233)
+- [x] Windows Scoop (`scoop`) packaging: `packaging/scoop/write-manifest`,
+      `packaging/scoop/README.md`, `.github/workflows/scoop.yml`,
+      `spec/release-binaries/index.md` rule 12, and workflow integration test
+      (`2026-12-30`).
+- [ ] Maintainer: create `snomed-rust/scoop-bucket`, add `SCOOP_BUCKET_TOKEN`
+      GitHub Actions repository secret, and run
+      `gh workflow run scoop.yml -f tag=v0.70.0 -f publish=true` once `v0.70.0`
+      GitHub Release is published.
 - [x] Windows Chocolatey (`choco`) packaging: `packaging/chocolatey/write-package`,
       `packaging/chocolatey/README.md`, `.github/workflows/chocolatey.yml`,
       `spec/release-binaries/index.md` rule 11, and workflow integration test

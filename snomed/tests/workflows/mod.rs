@@ -190,6 +190,62 @@ fn chocolatey_package_names_the_release_archives() {
     fs::remove_dir_all(&out).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn scoop_manifest_names_the_release_archives() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let out = std::env::temp_dir().join(format!("snomed-scoop-{}", std::process::id()));
+    fs::create_dir_all(&out).unwrap();
+    let sums = out.join("SHA256SUMS");
+    let write = |lines: &str| {
+        fs::write(&sums, lines).unwrap();
+        Command::new(root.join("packaging/scoop/write-manifest"))
+            .arg("1.2.3")
+            .args([&sums, &out])
+            .output()
+            .unwrap()
+    };
+    let archives = [
+        ("x86_64-pc-windows-msvc", "a".repeat(64)),
+        ("aarch64-pc-windows-msvc", "b".repeat(64)),
+    ];
+    let line = |(target, sum): &(&str, String)| format!("{sum}  snomed-1.2.3-{target}.zip\n");
+    let manifest_path = out.join("bucket/snomed.json");
+
+    let missing = write(&line(&archives[0]));
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("aarch64-pc-windows-msvc.zip"));
+    assert!(
+        !manifest_path.exists(),
+        "wrote Scoop manifest without a checksum"
+    );
+
+    let written = write(&archives.iter().map(line).collect::<String>());
+    assert!(written.status.success(), "{written:?}");
+    let manifest = fs::read_to_string(&manifest_path).unwrap();
+    assert!(manifest.contains(r#""version": "1.2.3""#));
+    assert!(manifest.contains(r#""bin": "snomed.exe""#));
+    assert!(manifest.contains("SNOMED®"));
+    for (target, sum) in &archives {
+        assert!(workflow.contains(&format!("target: {target},")), "{target}");
+        let url = format!("/releases/download/v1.2.3/snomed-1.2.3-{target}.zip");
+        let extract_dir = format!(r#""extract_dir": "snomed-1.2.3-{target}""#);
+        assert!(manifest.contains(&url), "{manifest}");
+        assert!(manifest.contains(sum), "{manifest}");
+        assert!(manifest.contains(&extract_dir), "{manifest}");
+    }
+    let json_check = Command::new("python3")
+        .args(["-m", "json.tool"])
+        .arg(&manifest_path)
+        .output()
+        .unwrap();
+    assert!(json_check.status.success(), "invalid JSON: {json_check:?}");
+    fs::remove_dir_all(&out).unwrap();
+}
+
 /// The standard output of a command that must succeed.
 #[cfg(unix)]
 #[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
