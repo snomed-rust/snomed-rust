@@ -322,10 +322,11 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       crate-count docs, skills, `llms.*`, CHANGELOG `[Unreleased]`.
 - [x] Use `snomed-fake` for the new [release benchmark](BENCHMARKS.md#loading-a-generated-release)
       (2026-12-28). Smoke-tested all 81 cases across eight binaries.
-- [ ] Migrate `benches/src/lib.rs` to `snomed-fake` (decided 2026-12-30,
-      accepting the baseline reset per `spec/rust-bench.md` rule 3). The
-      store and classifier examples keep their generators because
-      `snomed-fake` depends on both.
+- [x] Migrated `benches/src/lib.rs` to `snomed-fake` (2026-12-30,
+      accepting the baseline reset per `spec/rust-bench.md` rule 3); all
+      83 Criterion cases pass smoke checks and Clippy. The store and
+      classifier examples keep their generators because `snomed-fake`
+      depends on both.
 - [x] Reconstruct version four from the previous Snapshot and Delta.
       Check all six files with reversed and repeated loads, and derive
       both views from Full independently in `fake_generate` (spec/15 rule 9).

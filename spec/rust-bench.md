@@ -88,8 +88,11 @@ Criterion writes `benches/target/criterion/` and prints
 
    Before timing either FHIR expansion, verify that the requested page
    contains 100 entries. Check the totals before paging as well. The
-   generated hierarchy has 20,000 concepts and the substring `concept 1`
-   matches 11,111 of them (spec/11 rule 6).
+   per-operation store, RF2, ECL, FHIR, and hierarchy benchmarks now
+   generate their fixture via `snomed-fake` (`seed: 42`, 5,000
+   lower-level concepts, 8 top-level hierarchies, 4 attribute types, and
+   2 simple refsets), resetting the pre-migration baselines per rule 3
+   (spec/11 rule 6).
 
    The `release` benchmark uses `snomed-fake` with seed 71 and 1,500
    lower-level concepts. Use version four and its immediately preceding
@@ -99,7 +102,6 @@ Criterion writes `benches/target/criterion/` and prints
    and write files outside the measurements. For Delta, also load the
    prior Snapshot outside the measurement. Include directory traversal,
    reading, parsing, and index construction. The filesystem cache can be warm.
-   Keep the earlier per-operation fixtures and baselines independent.
 3. **Changing the fixture resets the baseline.** Criterion's
    `change: [-x% +y%]` compares against the previous run *on this
    machine*, and is only meaningful when the input is identical. After

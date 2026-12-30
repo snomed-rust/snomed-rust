@@ -12,7 +12,7 @@ use snomed_core::constants;
 use snomed_core::sctid::SctId;
 use snomed_store::SnapshotStoreBuilder;
 
-const CONCEPTS: u64 = 20_000;
+const CONCEPTS: u64 = 5_000;
 const SAMPLE: usize = 200;
 
 fn sample_ids(ids: &[SctId]) -> Vec<SctId> {
@@ -23,19 +23,19 @@ fn sample_ids(ids: &[SctId]) -> Vec<SctId> {
 }
 
 fn bench_store(c: &mut Criterion) {
+    let release = synthetic_release(CONCEPTS);
     let mut group = c.benchmark_group("store_build");
     group.sample_size(20);
-    group.throughput(Throughput::Elements(CONCEPTS));
+    group.throughput(Throughput::Elements(release.concepts.len() as u64));
     group.bench_function("build_indexes", |b| {
         b.iter_batched(
             || {
-                let release = synthetic_release(CONCEPTS);
                 let mut builder = SnapshotStoreBuilder::new();
-                builder.add_concepts(release.concepts);
-                builder.add_descriptions(release.descriptions);
-                builder.add_relationships(release.relationships);
-                builder.add_language_members(release.language_members);
-                builder.add_simple_members(release.simple_members);
+                builder.add_concepts(release.concepts.clone());
+                builder.add_descriptions(release.descriptions.clone());
+                builder.add_relationships(release.relationships.clone());
+                builder.add_language_members(release.language_members.clone());
+                builder.add_simple_members(release.simple_members.clone());
                 builder
             },
             |builder| black_box(builder.build()),
@@ -45,11 +45,11 @@ fn bench_store(c: &mut Criterion) {
     group.finish();
 
     let (store, ids) = synthetic_store(CONCEPTS);
-    // The historical fixture uses a generated root and six standalone
-    // metadata concepts. The release benchmark covers clean validation.
     let report = store.validate();
-    assert_eq!(report.rootless_concepts.len(), 7);
-    assert_eq!(report.issue_count(), 7);
+    assert!(
+        report.is_clean(),
+        "snomed-fake fixture must validate cleanly"
+    );
     c.bench_function("store_validate/acyclic_release", |b| {
         b.iter(|| black_box(black_box(&store).validate()))
     });

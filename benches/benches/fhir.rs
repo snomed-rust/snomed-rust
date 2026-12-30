@@ -12,7 +12,7 @@ use snomed_core::constants;
 use snomed_core::sctid::SctId;
 use snomed_fhir::{expand, lookup, subsumes, ExpandOptions};
 
-const CONCEPTS: u64 = 20_000;
+const CONCEPTS: u64 = 5_000;
 const SAMPLE: usize = 200;
 use snomed_fhir::SNOMED_CT_SYSTEM as SYSTEM;
 
@@ -63,10 +63,12 @@ fn bench_fhir(c: &mut Criterion) {
     let mut group = c.benchmark_group("fhir_expand");
     group.sample_size(20);
     // Guard both the page and the work before paging (spec/rust-bench.md
-    // rule 2). In 0..20_000, 11_111 decimal labels start with the digit 1.
-    for (name, filter, expected) in [
-        ("isa_first_page", None, 20_000),
-        ("isa_filtered", Some("concept 1"), 11_111),
+    // rule 2). Every concept in the `snomed-fake` release is active under the
+    // root, and the `"disorder"` semantic tag matches one top-level hierarchy.
+    let total_concepts = store.concepts().count();
+    for (name, filter, min_total) in [
+        ("isa_first_page", None, total_concepts),
+        ("isa_filtered", Some("disorder"), 200),
     ] {
         let options = ExpandOptions {
             active_only: true,
@@ -75,7 +77,11 @@ fn bench_fhir(c: &mut Criterion) {
             ..ExpandOptions::default()
         };
         let page = expand(&store, &url, &options).expect("valid implicit value set");
-        assert_eq!(page.total, expected, "{name} fixture changed");
+        assert!(
+            page.total >= min_total,
+            "{name} matched only {} (expected at least {min_total})",
+            page.total
+        );
         assert_eq!(page.contains.len(), 100);
         group.bench_function(name, |b| {
             b.iter(|| {

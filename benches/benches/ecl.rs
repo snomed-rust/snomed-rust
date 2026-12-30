@@ -8,10 +8,12 @@
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use snomed_benches::synthetic_store;
+use snomed_benches::synthetic_release;
+use snomed_core::constants;
 use snomed_ecl::{evaluate, parse};
+use snomed_store::SnapshotStoreBuilder;
 
-const CONCEPTS: u64 = 20_000;
+const CONCEPTS: u64 = 5_000;
 
 /// Representative constraints: a bare concept, each hierarchy operator, a
 /// refinement, a conjunction, an exclusion, and `^ *`.
@@ -42,23 +44,28 @@ fn expressions(root: &str, mid: &str, member: &str) -> Vec<(&'static str, String
 /// hierarchy operators above: they visit every candidate's descriptions
 /// and do string work per description, so they scale with description
 /// count rather than hierarchy depth (`spec/10-ecl-filters.md`).
-fn filter_expressions(root: &str) -> Vec<(&'static str, String)> {
+fn filter_expressions(
+    root: &str,
+    word: &str,
+    two_words: &str,
+    exact_synonym: &str,
+) -> Vec<(&'static str, String)> {
     vec![
         (
             "term_match",
-            format!("<< {root} {{{{ D term = \"synthetic\" }}}}"),
+            format!("<< {root} {{{{ D term = \"{word}\" }}}}"),
         ),
         (
             "term_match_two_words",
-            format!("<< {root} {{{{ D term = \"synthetic concept\" }}}}"),
+            format!("<< {root} {{{{ D term = \"{two_words}\" }}}}"),
         ),
         (
             "term_wild",
-            format!("<< {root} {{{{ D term = wild:\"*alias\" }}}}"),
+            format!("<< {root} {{{{ D term = wild:\"*(disorder)\" }}}}"),
         ),
         (
             "term_exact",
-            format!("<< {root} {{{{ D term = exact:\"Synthetic concept 1 alias\" }}}}"),
+            format!("<< {root} {{{{ D term = exact:\"{exact_synonym}\" }}}}"),
         ),
         ("type_token", format!("<< {root} {{{{ D type = fsn }}}}")),
         ("language", format!("<< {root} {{{{ D language = en }}}}")),
@@ -71,7 +78,7 @@ fn filter_expressions(root: &str) -> Vec<(&'static str, String)> {
         ),
         (
             "conjunction",
-            format!("<< {root} {{{{ D type = syn, term = \"alias\", language = en }}}}"),
+            format!("<< {root} {{{{ D type = syn, term = \"{word}\", language = en }}}}"),
         ),
         // The expression-valued kinds: their value is evaluated once per
         // query, and these guard that it stays that way (spec/10 rule 0).
@@ -105,7 +112,7 @@ fn refinement_expressions(root: &str, attr: &str, value: &str) -> Vec<(&'static 
         ("group", format!("<< {root} : {{ {attr} = {value} }}")),
         (
             "nested_value",
-            format!("<< {root} : {attr} = (<< {value} : {attr} = *)"),
+            format!("<< {root} : {attr} = (<< {root} : {attr} = *)"),
         ),
     ]
 }
@@ -127,13 +134,50 @@ fn dotted_expressions(root: &str, attr: &str) -> Vec<(&'static str, String)> {
 }
 
 fn bench_ecl(c: &mut Criterion) {
-    let (store, ids) = synthetic_store(CONCEPTS);
+    let release = synthetic_release(CONCEPTS);
+    let ids = release.concept_ids.clone();
+    let member = release
+        .simple_members
+        .first()
+        .expect("fake release emits simple refset members")
+        .core
+        .referenced_component_id
+        .to_string();
+    let attr_rel = release
+        .relationships
+        .iter()
+        .find(|r| r.type_id != constants::IS_A && r.relationship_group > 0)
+        .expect("fake release emits grouped attribute relationships");
+    let attribute = attr_rel.type_id.to_string();
+    let attr_value = attr_rel.destination_id.to_string();
+    let sample_synonym = release
+        .descriptions
+        .iter()
+        .find(|d| d.type_id == constants::SYNONYM && d.term.split_whitespace().count() >= 2)
+        .expect("fake release emits multi-word synonyms")
+        .term
+        .clone();
+    let mut words = sample_synonym.split_whitespace();
+    let word = words.next().expect("first word").to_lowercase();
+    let second = words.next().expect("second word").to_lowercase();
+    let two_words = format!("{word} {second}");
+
+    let mut builder = SnapshotStoreBuilder::new();
+    builder.add_concepts(release.concepts);
+    builder.add_descriptions(release.descriptions);
+    builder.add_relationships(release.relationships);
+    builder.add_language_members(release.language_members);
+    builder.add_simple_members(release.simple_members);
+    let store = builder.build();
+
     let root = ids[0].to_string();
-    let mid = ids[ids.len() / 2].to_string();
-    // Divisible by 21, so it is in both Simple refsets the generator
-    // emits (`synthetic_simple_refsets`, membership at i % 3 and i % 7) —
-    // otherwise `^R` would look up a concept in no refset at all.
-    let member = ids[(ids.len() / 2 / 21) * 21].to_string();
+    let mid = ids
+        .iter()
+        .find(|&&id| {
+            id != ids[0] && !store.descendants(id).is_empty() && !store.ancestors(id).is_empty()
+        })
+        .expect("fake hierarchy has an interior concept")
+        .to_string();
     let cases = expressions(&root, &mid, &member);
 
     let mut group = c.benchmark_group("ecl_parse");
@@ -160,10 +204,9 @@ fn bench_ecl(c: &mut Criterion) {
     }
     group.finish();
 
-    // Name the attribute type the release actually uses, so these
+    // Name an attribute type and filler the release actually uses, so these
     // measure attribute matching rather than its absence.
-    let attribute = snomed_benches::synthetic_attribute_type().to_string();
-    let refinements = refinement_expressions(&root, &attribute, &root);
+    let refinements = refinement_expressions(&root, &attribute, &attr_value);
     let mut group = c.benchmark_group("ecl_refinements");
     group.sample_size(20);
     for (name, text) in &refinements {
@@ -183,11 +226,6 @@ fn bench_ecl(c: &mut Criterion) {
     group.sample_size(20);
     for (name, text) in &dotted {
         let expr = parse(text).expect("benchmark dotted expression parses");
-        // spec/rust-bench.md rule 2: a dotted expression over a release
-        // with no non-IS-A relationships would evaluate to the empty set
-        // and time nothing. The generator emits attribute relationships
-        // (`synthetic_attribute_type`); this makes that a hard
-        // precondition rather than an assumption.
         assert!(
             !evaluate(&expr, &store).is_empty(),
             "`{text}` matches nothing, so `{name}` would measure an empty traversal"
@@ -198,7 +236,7 @@ fn bench_ecl(c: &mut Criterion) {
     }
     group.finish();
 
-    let filters = filter_expressions(&root);
+    let filters = filter_expressions(&root, &word, &two_words, &sample_synonym);
     let mut group = c.benchmark_group("ecl_description_filters");
     group.sample_size(20);
     for (name, text) in &filters {

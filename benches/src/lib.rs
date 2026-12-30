@@ -14,15 +14,14 @@
 
 use snomed_core::components::{Concept, Description, Relationship};
 use snomed_core::constants;
-use snomed_core::member_id::MemberId;
 use snomed_core::sctid::{ComponentType, SctId};
-use snomed_core::time::EffectiveTime;
+use snomed_fake::{generate, FakeOptions};
 use snomed_owl::Axiom;
-use snomed_rf2::refset::{LanguageRefsetMember, RefsetMemberCore, SimpleRefsetMember};
+use snomed_rf2::reader::read_all;
+use snomed_rf2::refset::{LanguageRefsetMember, SimpleRefsetMember};
 use snomed_store::{SnapshotStore, SnapshotStoreBuilder};
 
 const DATE: &str = "20250801";
-const TIME: EffectiveTime = EffectiveTime::new_unchecked(20250801);
 
 /// A minimal xorshift64* PRNG, matching the one in
 /// `snomed-store/examples/benchmark_synthetic_release.rs`.
@@ -49,36 +48,9 @@ impl Rng {
     }
 }
 
-/// A distinct member id per row. `MemberId` is a `u128`, so this is just
-/// the counter widened — no formatting, and no allocation per member.
-fn synthetic_member_id(n: u64) -> MemberId {
-    MemberId::from_u128(0x4000_8000u128 << 64 | u128::from(n))
-}
-
-/// One synthetic release's rows, plus the concept ids in creation order
-/// (index 0 is the hierarchy root) so benchmarks can sample query targets.
-/// The attribute type `synthetic_release` uses for its non-IS-A
-/// relationships, so a refinement benchmark can name something that
-/// actually matches.
-pub fn synthetic_attribute_type() -> SctId {
-    SctId::compose(99_999, ComponentType::Concept, None).expect("valid item")
-}
-
-/// The two concept-referencing Simple refsets `synthetic_release` emits,
-/// in ascending id order. Every third concept joins the first and every
-/// seventh the second, so the two overlap without being nested.
-///
-/// They exist because a release of nothing but Language refset members
-/// leaves `refsets_containing` empty (that index is concept-only, spec/09),
-/// and every `^R` benchmark would then time an empty lookup —
-/// `spec/rust-bench.md` rule 2.
-pub fn synthetic_simple_refsets() -> [SctId; 2] {
-    [
-        SctId::compose(99_997, ComponentType::Concept, None).expect("valid item"),
-        SctId::compose(99_998, ComponentType::Concept, None).expect("valid item"),
-    ]
-}
-
+/// One synthetic release's rows parsed from `snomed-fake`, plus the concept
+/// ids in deterministic order (`concept_ids[0]` is `138875005 |SNOMED CT
+/// Concept|`) so benchmarks can sample query targets.
 pub struct SyntheticRelease {
     pub concepts: Vec<Concept>,
     pub descriptions: Vec<Description>,
@@ -88,181 +60,61 @@ pub struct SyntheticRelease {
     pub concept_ids: Vec<SctId>,
 }
 
-/// Generates `concept_count` concepts, each with an FSN, a preferred synonym
-/// (with its language refset member), and an IS-A to an earlier concept — so
-/// the hierarchy is acyclic by construction, as a real release's is.
+/// Generates a seeded, deterministic fictional Snapshot release via
+/// [`snomed_fake::generate`] with `concept_count` concepts below the
+/// top-level hierarchies, then parses its RF2 files in memory.
 pub fn synthetic_release(concept_count: u64) -> SyntheticRelease {
-    let mut rng = Rng::new(0x5eed_5eed_5eed_5eed);
-    // The attribute type every generated attribute relationship uses, and
-    // the metadata concepts an expression-valued filter needs to resolve
-    // against. Without the latter, `{{ D moduleId = << 900000000000207008 }}`
-    // evaluates its value to the empty set (spec/10 rule 2) and the
-    // benchmark measures a filter that can never match — the mistake
-    // spec/rust-bench.md rule 2 names.
-    let attribute_type = SctId::compose(99_999, ComponentType::Concept, None).expect("valid item");
-    let [refset_a, refset_b] = synthetic_simple_refsets();
-    let metadata = [
-        attribute_type,
-        refset_a,
-        refset_b,
-        constants::CORE_MODULE,
-        constants::FULLY_SPECIFIED_NAME,
-        constants::SYNONYM,
-    ];
-    let mut concept_item = 100_000u64;
-    let mut description_item = 100_000u64;
-    let mut relationship_item = 100_000u64;
-
-    let mut out = SyntheticRelease {
-        concepts: Vec::with_capacity(concept_count as usize),
-        descriptions: Vec::with_capacity(concept_count as usize * 2),
-        relationships: Vec::with_capacity(concept_count as usize),
-        language_members: Vec::with_capacity(concept_count as usize),
-        simple_members: Vec::with_capacity(concept_count as usize / 2),
-        concept_ids: Vec::with_capacity(concept_count as usize),
+    let options = FakeOptions {
+        seed: 42,
+        concepts: concept_count,
+        top_level: 8,
+        attribute_types: 4,
+        refsets: 2,
+        attribute_percent: 50,
+        defined_percent: 10,
+        ..FakeOptions::default()
     };
-
-    for id in metadata {
-        out.concepts.push(Concept {
-            id,
-            effective_time: TIME,
-            active: true,
-            module_id: constants::CORE_MODULE,
-            definition_status_id: constants::PRIMITIVE,
-        });
-    }
-
-    for i in 0..concept_count {
-        concept_item += 1;
-        let concept_id =
-            SctId::compose(concept_item, ComponentType::Concept, None).expect("valid item");
-        out.concept_ids.push(concept_id);
-        out.concepts.push(Concept {
-            id: concept_id,
-            effective_time: TIME,
-            active: true,
-            module_id: constants::CORE_MODULE,
-            definition_status_id: constants::PRIMITIVE,
-        });
-
-        description_item += 1;
-        let fsn_id =
-            SctId::compose(description_item, ComponentType::Description, None).expect("valid item");
-        out.descriptions.push(Description {
-            id: fsn_id,
-            effective_time: TIME,
-            active: true,
-            module_id: constants::CORE_MODULE,
-            concept_id,
-            language_code: "en".to_string(),
-            type_id: constants::FULLY_SPECIFIED_NAME,
-            term: format!("Synthetic concept {i} (finding)"),
-            case_significance_id: constants::CASE_INSENSITIVE,
-        });
-
-        description_item += 1;
-        let synonym_id =
-            SctId::compose(description_item, ComponentType::Description, None).expect("valid item");
-        out.descriptions.push(Description {
-            id: synonym_id,
-            effective_time: TIME,
-            active: true,
-            module_id: constants::CORE_MODULE,
-            concept_id,
-            language_code: "en".to_string(),
-            type_id: constants::SYNONYM,
-            term: format!("Synthetic concept {i} alias"),
-            case_significance_id: constants::CASE_INSENSITIVE,
-        });
-
-        out.language_members.push(LanguageRefsetMember {
-            core: RefsetMemberCore {
-                id: synthetic_member_id(i + 1),
-                effective_time: TIME,
-                active: true,
-                module_id: constants::CORE_MODULE,
-                refset_id: constants::US_ENGLISH_LANGUAGE_REFSET,
-                referenced_component_id: synonym_id,
-            },
-            acceptability_id: constants::PREFERRED,
-        });
-
-        // Simple refset membership, the kind `^`/`^R` are defined over.
-        // Two overlapping refsets rather than one, so `^R` has more than a
-        // single-element answer to build.
-        if i % 3 == 0 {
-            out.simple_members.push(SimpleRefsetMember {
-                core: RefsetMemberCore {
-                    id: synthetic_member_id(2_000_000 + i),
-                    effective_time: TIME,
-                    active: true,
-                    module_id: constants::CORE_MODULE,
-                    refset_id: refset_a,
-                    referenced_component_id: concept_id,
-                },
-            });
-        }
-        if i % 7 == 0 {
-            out.simple_members.push(SimpleRefsetMember {
-                core: RefsetMemberCore {
-                    id: synthetic_member_id(3_000_000 + i),
-                    effective_time: TIME,
-                    active: true,
-                    module_id: constants::CORE_MODULE,
-                    refset_id: refset_b,
-                    referenced_component_id: concept_id,
-                },
-            });
-        }
-
-        if i > 0 {
-            let parent_id = out.concept_ids[rng.below(i) as usize];
-            relationship_item += 1;
-            let rel_id = SctId::compose(relationship_item, ComponentType::Relationship, None)
-                .expect("valid item");
-            out.relationships.push(Relationship {
-                id: rel_id,
-                effective_time: TIME,
-                active: true,
-                module_id: constants::CORE_MODULE,
-                source_id: concept_id,
-                destination_id: parent_id,
-                relationship_group: 0,
-                type_id: constants::IS_A,
-                characteristic_type_id: constants::INFERRED_RELATIONSHIP,
-                modifier_id: constants::EXISTENTIAL_MODIFIER,
-            });
-
-            // Every other concept also gets a *non*-IS-A relationship, in
-            // role group 1. Without these the release is pure taxonomy and
-            // every refinement benchmark measures the "this concept has no
-            // attributes" path — real work, but not the work it names.
-            if i % 2 == 0 {
-                let value_id = out.concept_ids[rng.below(i) as usize];
-                relationship_item += 1;
-                let attr_id = SctId::compose(relationship_item, ComponentType::Relationship, None)
-                    .expect("valid item");
-                out.relationships.push(Relationship {
-                    id: attr_id,
-                    effective_time: TIME,
-                    active: true,
-                    module_id: constants::CORE_MODULE,
-                    source_id: concept_id,
-                    destination_id: value_id,
-                    relationship_group: 1,
-                    type_id: attribute_type,
-                    characteristic_type_id: constants::INFERRED_RELATIONSHIP,
-                    modifier_id: constants::EXISTENTIAL_MODIFIER,
-                });
-            }
+    let fake = generate(&options).expect("valid benchmark FakeOptions");
+    let mut concepts: Vec<Concept> = Vec::new();
+    let mut descriptions = Vec::new();
+    let mut relationships = Vec::new();
+    let mut language_members = Vec::new();
+    let mut simple_members = Vec::new();
+    for file in fake.files() {
+        let name = file.path.as_str();
+        let bytes = file.contents.as_bytes();
+        if name.contains("sct2_Concept_Snapshot") {
+            concepts = read_all(bytes).expect("valid fake concepts");
+        } else if name.contains("sct2_Description_Snapshot") {
+            descriptions = read_all(bytes).expect("valid fake descriptions");
+        } else if name.contains("sct2_Relationship_Snapshot") {
+            relationships = read_all(bytes).expect("valid fake relationships");
+        } else if name.contains("LanguageSnapshot") {
+            language_members = read_all(bytes).expect("valid fake language members");
+        } else if name.contains("SimpleSnapshot") {
+            simple_members = read_all(bytes).expect("valid fake simple members");
         }
     }
-
-    out
+    let mut concept_ids: Vec<SctId> = concepts.iter().map(|c| c.id).collect();
+    // Place the root concept at index 0 so callers can rely on `ids[0]`.
+    if let Some(pos) = concept_ids
+        .iter()
+        .position(|&id| id == constants::ROOT_CONCEPT)
+    {
+        concept_ids.swap(0, pos);
+    }
+    SyntheticRelease {
+        concepts,
+        descriptions,
+        relationships,
+        language_members,
+        simple_members,
+        concept_ids,
+    }
 }
 
 /// Feeds a synthetic release through [`SnapshotStoreBuilder`], returning the
-/// built store together with the concept ids (in creation order).
+/// built store together with the concept ids (`ids[0]` is `ROOT_CONCEPT`).
 pub fn synthetic_store(concept_count: u64) -> (SnapshotStore, Vec<SctId>) {
     let release = synthetic_release(concept_count);
     let ids = release.concept_ids.clone();

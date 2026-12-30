@@ -16,6 +16,7 @@ license = "MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR 
 
 [dependencies]
 snomed-core = { path = "../snomed-core" }
+snomed-fake = { path = "../snomed-fake" }
 snomed-owl = { path = "../snomed-owl" }
 snomed-rf2 = { path = "../snomed-rf2" }
 snomed-store = { path = "../snomed-store" }
@@ -24,7 +25,6 @@ snomed-store = { path = "../snomed-store" }
 criterion = "0.8"
 snomed-classify = { path = "../snomed-classify" }
 snomed-ecl = { path = "../snomed-ecl" }
-snomed-fake = { path = "../snomed-fake" }
 snomed-fhir = { path = "../snomed-fhir" }
 
 [lib]

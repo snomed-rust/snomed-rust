@@ -14,7 +14,7 @@ use snomed_benches::{
 use snomed_core::components::{Concept, Description, Relationship};
 use snomed_rf2::{Rf2Reader, Rf2Record};
 
-const ROWS: u64 = 20_000;
+const ROWS: u64 = 5_000;
 
 fn count_rows<T: Rf2Record>(text: &str) -> usize {
     let reader = Rf2Reader::<_, T>::new(text.as_bytes()).expect("valid header");
