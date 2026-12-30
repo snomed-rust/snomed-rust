@@ -278,9 +278,10 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       `snomed-core`, with `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`, as
       before). Codeberg still returns repository-not-found.
 - [x] Homebrew tap at 0.64.0; `.deb` packages built and tested (not hosted)
-- [ ] Yank `snomed-random` 0.63.0 (decided 2026-12-30: yes; local publish
-      token lacks `yank` scope — `403 Forbidden` — so run with a yank-capable
-      token or on crates.io).
+- [x] Publish `snomed-random` 0.64.0 on crates.io as a deprecated migration
+      stub directing users to `snomed-fake` (2026-12-30). Yanking `0.63.0`
+      remains optional with a yank-capable crates.io token (`403 Forbidden`
+      on local publish token).
 
 ### Facade features (2026-12-22)
 

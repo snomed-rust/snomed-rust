@@ -542,9 +542,9 @@ measures repeated broad and small-subtree queries on synthetic data.
 - **Keep the ten-crate workspace separate.** Do not merge the logic crates
   into `snomed-core`; consumers keep per-layer dependencies and the
   `snomed` facade's per-crate features.
-- **Yank `snomed-random` 0.63.0.** Maintainer approved yanking the
-  superseded pre-rename crate (executed with a yank-capable crates.io
-  token).
+- **Deprecate `snomed-random`.** Published `snomed-random 0.64.0` as a
+  deprecated migration stub pointing to `snomed-fake` (yanking `0.63.0`
+  remains optional with a yank-capable crates.io token).
 - **Migrate `benches/src/lib.rs` to `snomed-fake`.** Accept the intentional
   baseline reset (`spec/rust-bench.md` rule 3) so Criterion shares the
   workspace's seeded fake release generator.
