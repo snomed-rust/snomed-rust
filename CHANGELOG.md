@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.70.0] — 2026-12-30
+
 ### Added
 
 - `snomed-ecl` / `snomed`: `^ [A, B]` and `^ [*]` member-of field selection

@@ -11,13 +11,18 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.69.0**, released 2026-12-29 |
+| Version | **0.70.0**, released 2026-12-30 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.70.0 adds inline `ValueSet.compose` expansion in `snomed-fhir`, opt-in
+`regex:` search terms (`regex` Cargo feature, off by default), ECL alternate
+identifiers (`A#B`) via `parse_with_aliases` and `SchemeAliasMap`, and typed
+member-of field selection (`^ [A, B]` / `^ [*]`) via `evaluate_fields`.
 
 0.69.0 reports active concepts whose IS-A parents are all inactive.
 It also restores overflow checks for standalone Cargo installs. A signed
@@ -135,6 +140,7 @@ project is young and says so.
 | 2026-12-26 | 0.67.1 — rootless Podman FROM scratch OCI container archives, SBOMs, and provenance |
 | 2026-12-27 | 0.68.0 — generated metadata, export diagnostics, and signed OCI bundles |
 | 2026-12-29 | 0.69.0 — inactive parent validation, CLI overflow checks, and APT packages |
+| 2026-12-30 | 0.70.0 — FHIR inline ValueSet.compose, ECL opt-in regex:, A#B alternate identifiers, and ^ [A, B] field selection |
 
 ## Following updates
 
@@ -220,7 +226,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.69.0, first published in August 2026, one
+- **Maturity.** Version 0.70.0, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.
