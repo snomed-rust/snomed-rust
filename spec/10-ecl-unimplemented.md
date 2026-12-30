@@ -11,15 +11,6 @@ field still falls through to generic lexer/parser errors (rule 9).
 
 Rejected with a named `EclError::NotYetImplemented`:
 
-- `A#B` alternate identifiers — detected at the lexer by an alpha run
-  (extended through trailing digits/dashes, per
-  `altIdentifierSchemeAlias`) followed by `#`, before the keyword table, so
-  `R#...` is named too. RF2 Identifier-file
-  parsing, snapshot/history retention, and lookup by
-  `(identifierSchemeId, alternateIdentifier)` are implemented; what remains
-  is the ECL-only policy mapping textual `altIdentifierSchemeAlias` values
-  to scheme SCTIDs. Neither RF2 nor ECL standardizes that mapping, so it must
-  be an explicit caller-supplied configuration rather than an FSN/URI guess.
 - `^ [A, B]` (member of, with field selection) — named at the `^`, which
   is where `memberOf = "^" [ ws "[" ... "]" ]` puts it, not after the
   focus. This one is more than a parsing gap: field selection returns

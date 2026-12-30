@@ -122,6 +122,11 @@ pub enum TokenKind {
     /// positions accept one (a `languageFilter`'s code); everywhere else
     /// the parser rejects it as an unknown keyword.
     Word(String),
+    /// An alternate identifier `schemeAlias#code` (spec/10).
+    AltIdentifier {
+        scheme_alias: String,
+        code: String,
+    },
     /// `fsn` — a `typeToken` (fully specified name).
     FsnToken,
     /// `syn` — a `typeToken` (synonym).
@@ -198,6 +203,7 @@ pub fn describe(kind: &TokenKind) -> String {
         TokenKind::PreferredToken => "`preferred`".to_string(),
         TokenKind::AcceptableToken => "`acceptable`".to_string(),
         TokenKind::Word(w) => format!("`{w}`"),
+        TokenKind::AltIdentifier { scheme_alias, code } => format!("`{scheme_alias}#{code}`"),
         TokenKind::FsnToken => "`fsn`".to_string(),
         TokenKind::SynToken => "`syn`".to_string(),
         TokenKind::DefToken => "`def`".to_string(),
@@ -560,9 +566,52 @@ impl Lexer {
                     self.pos += 1;
                 }
                 if self.chars.get(self.pos) == Some(&'#') {
-                    return Err(EclError::NotYetImplemented {
+                    let hash_pos = self.pos;
+                    self.pos += 1;
+                    let mut code = String::new();
+                    while let Some(&ch) = self.chars.get(self.pos) {
+                        let is_delimiter = matches!(
+                            ch,
+                            ' ' | '\t'
+                                | '\r'
+                                | '\n'
+                                | '|'
+                                | '('
+                                | ')'
+                                | '{'
+                                | '}'
+                                | '['
+                                | ']'
+                                | ','
+                                | ':'
+                                | '='
+                                | '!'
+                                | '<'
+                                | '>'
+                                | '*'
+                                | '"'
+                                | '#'
+                        );
+                        let is_comment = ch == '/' && self.chars.get(self.pos + 1) == Some(&'*');
+                        let is_dot_dot = ch == '.' && self.chars.get(self.pos + 1) == Some(&'.');
+                        if is_delimiter || is_comment || is_dot_dot {
+                            break;
+                        }
+                        code.push(ch);
+                        self.pos += 1;
+                    }
+                    if code.is_empty() {
+                        return Err(EclError::UnexpectedChar {
+                            pos: hash_pos,
+                            ch: '#',
+                        });
+                    }
+                    return Ok(Token {
+                        kind: TokenKind::AltIdentifier {
+                            scheme_alias: s,
+                            code,
+                        },
                         pos: start,
-                        feature: "alternate identifiers (`A#B`)",
                     });
                 }
                 match s.to_ascii_uppercase().as_str() {
@@ -1061,25 +1110,44 @@ mod tests {
     }
 
     #[test]
-    fn alternate_identifier_shape_is_a_named_not_yet_implemented_error() {
-        // `A#B`: an alpha run followed by `#` is recognized specifically,
-        // not folded into the generic UnexpectedKeyword a genuine typo
-        // (e.g. "XOR") gets.
+    fn alternate_identifier_shape_lexes_as_alt_identifier_token() {
+        // `A#B`: an alpha run followed by `#` and a code lexes as a single
+        // AltIdentifier token; missing code after `#` is an error.
         assert_eq!(
-            lex("ICD10#E10.9"),
-            Err(EclError::NotYetImplemented {
-                pos: 0,
-                feature: "alternate identifiers (`A#B`)",
-            })
+            kinds("ICD10#E10.9"),
+            vec![
+                TokenKind::AltIdentifier {
+                    scheme_alias: "ICD10".to_string(),
+                    code: "E10.9".to_string(),
+                },
+                TokenKind::Eof,
+            ]
         );
         // Keyword prefixes inside hyphenated/alphanumeric aliases must not
         // split the identifier (e.g. `C1#123`, `or-in`, `OR404684003`).
         assert_eq!(
-            lex("C1#123"),
-            Err(EclError::NotYetImplemented {
-                pos: 0,
-                feature: "alternate identifiers (`A#B`)",
-            })
+            kinds("C1#123"),
+            vec![
+                TokenKind::AltIdentifier {
+                    scheme_alias: "C1".to_string(),
+                    code: "123".to_string(),
+                },
+                TokenKind::Eof,
+            ]
+        );
+        assert_eq!(
+            lex("C1#"),
+            Err(EclError::UnexpectedChar { pos: 2, ch: '#' })
+        );
+        assert_eq!(
+            kinds("C1#123/*comment*/"),
+            vec![
+                TokenKind::AltIdentifier {
+                    scheme_alias: "C1".to_string(),
+                    code: "123".to_string(),
+                },
+                TokenKind::Eof,
+            ]
         );
         assert_eq!(
             kinds("or-in"),

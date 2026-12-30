@@ -16,6 +16,10 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Added
 
+- `snomed-ecl` / `snomed`: `parse_with_aliases` and `SchemeAliasMap`
+  resolve ECL alternate identifiers (`A#B`, including in `^`/`^R` operands)
+  via `SnapshotStore::resolve_alternate_identifier`; unknown scheme aliases
+  return `EclError::UnknownAlternateIdentifierScheme` (`spec/10-ecl.md`).
 - `snomed-ecl` / `snomed`: opt-in `regex` Cargo feature (off by default,
   preserving zero-dependency default library builds) enables `regex:` search
   terms in description and string-typed member filters (`SearchType::Regex`,

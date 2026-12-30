@@ -92,6 +92,11 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
 fn evaluate_member_of(refsets: &RefsetOperand, store: &SnapshotStore) -> HashSet<SctId> {
     match refsets {
         RefsetOperand::Id { id, .. } => store.refset_members(*id).collect(),
+        RefsetOperand::AlternateIdentifier {
+            scheme_id, code, ..
+        } => store
+            .resolve_alternate_identifier(*scheme_id, code)
+            .map_or_else(HashSet::new, |id| store.refset_members(id).collect()),
         // `refset_ids()` is every refset with active content, which is what
         // "any reference set in the substrate" means — and avoids a
         // membership lookup per concept in the store.
@@ -112,6 +117,11 @@ fn evaluate_member_of(refsets: &RefsetOperand, store: &SnapshotStore) -> HashSet
 fn evaluate_refset_containing(concepts: &RefsetOperand, store: &SnapshotStore) -> HashSet<SctId> {
     match concepts {
         RefsetOperand::Id { id, .. } => store.refsets_containing(*id).collect(),
+        RefsetOperand::AlternateIdentifier {
+            scheme_id, code, ..
+        } => store
+            .resolve_alternate_identifier(*scheme_id, code)
+            .map_or_else(HashSet::new, |id| store.refsets_containing(id).collect()),
         // "at least one of the given concepts" with `*` for the concepts:
         // every refset that has any concept member. Read off the forward
         // index rather than unioning the reverse one over every concept in
@@ -331,6 +341,11 @@ fn resolve_refset_operand_ids(
 ) -> HashSet<SctId> {
     match operand {
         RefsetOperand::Id { id, .. } => HashSet::from([*id]),
+        RefsetOperand::AlternateIdentifier {
+            scheme_id, code, ..
+        } => store
+            .resolve_alternate_identifier(*scheme_id, code)
+            .map_or_else(HashSet::new, |id| HashSet::from([id])),
         RefsetOperand::Wildcard => {
             if include_inactive {
                 store.member_refset_ids().collect()
@@ -905,6 +920,20 @@ fn evaluate_refset_containing_filter(
                 store,
                 &mut out,
             );
+        }
+        RefsetOperand::AlternateIdentifier {
+            scheme_id, code, ..
+        } => {
+            if let Some(id) = store.resolve_alternate_identifier(*scheme_id, code) {
+                refset_containing_filter_for_concept(
+                    id,
+                    filters,
+                    &prepared,
+                    states_active,
+                    store,
+                    &mut out,
+                );
+            }
         }
         RefsetOperand::Wildcard => {
             if states_active {
@@ -2139,6 +2168,17 @@ fn evaluate_simple(s: &SimpleExpressionConstraint, store: &SnapshotStore) -> Has
         // relationship rows name it, as `(id)` would.
         FocusConcept::Concept { id, .. } if store.concept(*id).is_none() => HashSet::new(),
         FocusConcept::Concept { id, .. } => evaluate_concept(s.op, *id, store),
+        FocusConcept::AlternateIdentifier {
+            scheme_id, code, ..
+        } => {
+            let Some(id) = store.resolve_alternate_identifier(*scheme_id, code) else {
+                return HashSet::new();
+            };
+            if store.concept(id).is_none() {
+                return HashSet::new();
+            }
+            evaluate_concept(s.op, id, store)
+        }
     }
 }
 
@@ -10959,6 +10999,123 @@ mod tests {
                 &store
             ),
             expected
+        );
+    }
+
+    #[test]
+    fn alternate_identifiers_resolve_via_scheme_alias_map() {
+        use crate::{parse_with_aliases, SchemeAliasMap};
+        use snomed_core::components::AlternateIdentifier;
+
+        const SCHEME: SctId = SctId::new_unchecked(900000000000002006);
+        const REFSET: SctId = SctId::new_unchecked(447562003);
+        const MISSING_CONCEPT: SctId = SctId::new_unchecked(73211009);
+
+        let mut b = SnapshotStore::builder();
+        for c in [ROOT, FINDING, DISEASE, MI] {
+            b.add_concept(concept(c));
+        }
+        b.add_relationship(is_a(1, FINDING, ROOT));
+        b.add_relationship(is_a(2, DISEASE, FINDING));
+        b.add_relationship(is_a(3, MI, DISEASE));
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000093").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: REFSET,
+                referenced_component_id: MI,
+            },
+        });
+        b.add_alternate_identifiers([
+            AlternateIdentifier {
+                alternate_identifier: "DIS-1".to_string(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                identifier_scheme_id: SCHEME,
+                referenced_component_id: DISEASE,
+            },
+            AlternateIdentifier {
+                alternate_identifier: "MI.1".to_string(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                identifier_scheme_id: SCHEME,
+                referenced_component_id: MI,
+            },
+            AlternateIdentifier {
+                alternate_identifier: "REF-1".to_string(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                identifier_scheme_id: SCHEME,
+                referenced_component_id: REFSET,
+            },
+            AlternateIdentifier {
+                alternate_identifier: "INACTIVE".to_string(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: false,
+                module_id: constants::CORE_MODULE,
+                identifier_scheme_id: SCHEME,
+                referenced_component_id: FINDING,
+            },
+            AlternateIdentifier {
+                alternate_identifier: "GHOST".to_string(),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                identifier_scheme_id: SCHEME,
+                referenced_component_id: MISSING_CONCEPT,
+            },
+        ]);
+        let store = b.build();
+
+        // Plain `parse` rejects unknown scheme aliases with a typed error.
+        assert_eq!(
+            parse("EXT#DIS-1"),
+            Err(crate::EclError::UnknownAlternateIdentifierScheme {
+                pos: 0,
+                alias: "EXT".to_string(),
+            })
+        );
+
+        let mut aliases = SchemeAliasMap::new();
+        assert_eq!(aliases.insert("EXT", SCHEME), None);
+        assert_eq!(aliases.insert("ext", SCHEME), Some(SCHEME));
+
+        // Case-insensitive alias lookup, hierarchy operators, and |term|.
+        let expr = parse_with_aliases("<< ext#DIS-1 |Disease|", &aliases).unwrap();
+        assert_eq!(evaluate(&expr, &store), HashSet::from([DISEASE, MI]));
+
+        // Absent or inactive alternate identifiers and concepts missing from
+        // the store evaluate to the empty set (spec/10 rule 2).
+        for query in ["EXT#MISSING", "EXT#INACTIVE", "EXT#GHOST"] {
+            let expr = parse_with_aliases(query, &aliases).unwrap();
+            assert!(evaluate(&expr, &store).is_empty(), "{query}");
+        }
+
+        // Works in `^`, `^R`, `^ {{ M }}`, and `^R {{ M }}` operands too.
+        let expr = parse_with_aliases("^ EXT#REF-1", &aliases).unwrap();
+        assert_eq!(evaluate(&expr, &store), HashSet::from([MI]));
+        let expr = parse_with_aliases("^R EXT#MI.1", &aliases).unwrap();
+        assert_eq!(evaluate(&expr, &store), HashSet::from([REFSET]));
+        let expr = parse_with_aliases("^ EXT#REF-1 {{ M active = true }}", &aliases).unwrap();
+        assert_eq!(evaluate(&expr, &store), HashSet::from([MI]));
+        let expr = parse_with_aliases("^R EXT#MI.1 {{ M active = true }}", &aliases).unwrap();
+        assert_eq!(evaluate(&expr, &store), HashSet::from([REFSET]));
+        let expr = parse_with_aliases("^R EXT#MISSING {{ M active = true }}", &aliases).unwrap();
+        assert!(evaluate(&expr, &store).is_empty());
+
+        // Unexpected token in `parse_alt_identifier` is never reached from
+        // normal parse, while unknown alias in a refset operand errors cleanly.
+        assert_eq!(
+            parse_with_aliases("^ OTHER#REF-1", &aliases),
+            Err(crate::EclError::UnknownAlternateIdentifierScheme {
+                pos: 2,
+                alias: "OTHER".to_string(),
+            })
         );
     }
 }

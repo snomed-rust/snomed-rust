@@ -9,8 +9,8 @@ use crate::ast::{
     DefinitionStatusValue, DescriptionFilterKind, DescriptionTypeValue, DialectEntry,
     DialectFilter, EffectiveTimeFilter, ExpressionConstraint, FocusConcept, HierarchyOp,
     HistorySupplement, LanguageFilter, MemberFilterKind, ModuleFilter, NumericComparisonOp,
-    NumericFieldFilter, RefinementConstraint, RefsetOperand, SearchTerm, SearchType,
-    SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
+    NumericFieldFilter, RefinementConstraint, RefsetOperand, SchemeAliasMap, SearchTerm,
+    SearchType, SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
 };
 use crate::error::EclError;
 use crate::lexer::{describe, Lexer, Token, TokenKind};
@@ -72,12 +72,28 @@ const LONG_FORM_OPERATORS: [&str; 11] = [
 ];
 
 /// Parses a complete ECL expression constraint.
+///
+/// Alternate identifiers (`A#B`) require a caller-supplied [`SchemeAliasMap`];
+/// calling `parse` on a query containing one returns
+/// [`EclError::UnknownAlternateIdentifierScheme`]. Use
+/// [`parse_with_aliases`] to resolve scheme aliases.
 pub fn parse(input: &str) -> Result<ExpressionConstraint, EclError> {
+    parse_with_aliases(input, &SchemeAliasMap::new())
+}
+
+/// Parses a complete ECL expression constraint, resolving alternate-identifier
+/// scheme aliases (`A` in `A#B`) through `aliases` (spec/10). An alias absent
+/// from `aliases` returns [`EclError::UnknownAlternateIdentifierScheme`].
+pub fn parse_with_aliases(
+    input: &str,
+    aliases: &SchemeAliasMap,
+) -> Result<ExpressionConstraint, EclError> {
     let mut lexer = Lexer::new(input);
     let current = lexer.next_token()?;
     let mut parser = Parser {
         lexer,
         current,
+        aliases,
         depth: 0,
         deepest: 0,
     };
@@ -88,9 +104,10 @@ pub fn parse(input: &str) -> Result<ExpressionConstraint, EclError> {
 
 /// Pulls tokens from `lexer` lazily — see the lexer module docs for why
 /// that matters for error quality.
-struct Parser {
+struct Parser<'a> {
     lexer: Lexer,
     current: Token,
+    aliases: &'a SchemeAliasMap,
     /// Shared recursive-descent nesting counter — see [`Parser::enter_nesting`].
     depth: u32,
     /// The deepest level the tree built so far reaches, on the same scale as
@@ -124,7 +141,7 @@ enum ConstraintOperator {
 /// by a loop but still nests its focus one level deeper per link.
 const MAX_NESTING_DEPTH: u32 = 100;
 
-impl Parser {
+impl Parser<'_> {
     fn peek(&self) -> &Token {
         &self.current
     }
@@ -488,6 +505,16 @@ impl Parser {
         if matches!(self.peek().kind, TokenKind::Star) {
             self.advance()?;
             return Ok(RefsetOperand::Wildcard);
+        }
+        if let TokenKind::AltIdentifier { scheme_alias, code } = self.peek().kind.clone() {
+            let pos = self.peek().pos;
+            self.advance()?;
+            let (scheme_id, code, term) = self.finish_alt_identifier(pos, scheme_alias, code)?;
+            return Ok(RefsetOperand::AlternateIdentifier {
+                scheme_id,
+                code,
+                term,
+            });
         }
         let (id, term) = self.parse_concept_reference()?;
         Ok(RefsetOperand::Id { id, term })
@@ -2264,11 +2291,48 @@ impl Parser {
             });
         }
 
+        if let TokenKind::AltIdentifier { scheme_alias, code } = self.peek().kind.clone() {
+            let pos = self.peek().pos;
+            self.advance()?;
+            let (scheme_id, code, term) = self.finish_alt_identifier(pos, scheme_alias, code)?;
+            return Ok(SimpleExpressionConstraint {
+                op,
+                focus: FocusConcept::AlternateIdentifier {
+                    scheme_id,
+                    code,
+                    term,
+                },
+            });
+        }
+
         let (id, term) = self.parse_concept_reference()?;
         Ok(SimpleExpressionConstraint {
             op,
             focus: FocusConcept::Concept { id, term },
         })
+    }
+
+    fn finish_alt_identifier(
+        &mut self,
+        pos: usize,
+        scheme_alias: String,
+        code: String,
+    ) -> Result<(SctId, String, Option<String>), EclError> {
+        let scheme_id =
+            self.aliases
+                .get(&scheme_alias)
+                .ok_or(EclError::UnknownAlternateIdentifierScheme {
+                    pos,
+                    alias: scheme_alias,
+                })?;
+        let term = if let TokenKind::Term(t) = &self.peek().kind {
+            let t = t.clone();
+            self.advance()?;
+            Some(t)
+        } else {
+            None
+        };
+        Ok((scheme_id, code, term))
     }
 
     fn parse_sctid(&mut self) -> Result<SctId, EclError> {
@@ -5282,16 +5346,18 @@ mod tests {
 
     #[test]
     fn internal_refinement_and_member_filter_errors_propagate() {
-        fn parser(input: &str) -> Parser {
+        let empty = SchemeAliasMap::new();
+        let parser = |input: &str| {
             let mut lexer = Lexer::new(input);
             let current = lexer.next_token().unwrap();
             Parser {
                 lexer,
                 current,
+                aliases: &empty,
                 depth: 0,
                 deepest: 0,
             }
-        }
+        };
 
         let operated_plain_focus = parse("< 404684003").unwrap();
         assert!(Parser::apply_member_filter(operated_plain_focus, Vec::new(), 0, true).is_err());

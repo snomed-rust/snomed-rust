@@ -51,9 +51,10 @@ every refset member type shares, plus a growing set of
 shape, rather than re-enumerating it here), and **history supplements**
 (`{{ + HISTORY... }}`, adding inactive concepts linked to the result by
 selected historical associations).
-Boolean concrete values (not representable in RF2), unknown future
-`memberFieldFilter` columns, and alternate identifiers remain out of scope;
-see `spec/10-ecl-unimplemented.md`.
+Boolean concrete values (not representable in RF2) and unknown future
+`memberFieldFilter` columns remain out of scope; see
+`spec/10-ecl-unimplemented.md`. Alternate identifiers (`A#B`) are parsed
+via `parse_with_aliases` with a caller-supplied `SchemeAliasMap`.
 
 ## Grammar (this subset only, derived from `syntax/abnf-brief.txt`)
 
@@ -115,7 +116,8 @@ simpleExpressionConstraint
                       := [hierarchyPrefix] focusConcept
 hierarchyPrefix       := "<<!" | "<<" | "<!" | "<"
                        | ">>!" | ">>" | ">!" | ">"
-focusConcept          := conceptReference | "*"
+focusConcept          := conceptReference | "*" | altIdentifier
+altIdentifier         := schemeAlias "#" altCode [term]
 conceptReference      := sctid [term]
 term                  := "|" <any text except "|"> "|"
 sctid                 := digit+                         -- validated as an SctId (spec/04)

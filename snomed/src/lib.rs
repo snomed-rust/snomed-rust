@@ -104,9 +104,10 @@ pub mod prelude {
 
     #[cfg(feature = "ecl")]
     pub use snomed_ecl::{
-        evaluate as evaluate_ecl, parse as parse_ecl, AttributeConstraint, EclError,
-        ExpressionConstraint, FocusConcept, HierarchyOp, HistorySupplement, RefinementConstraint,
-        RefsetOperand, SimpleExpressionConstraint,
+        evaluate as evaluate_ecl, parse as parse_ecl, parse_with_aliases as parse_ecl_with_aliases,
+        AttributeConstraint, EclError, ExpressionConstraint, FocusConcept, HierarchyOp,
+        HistorySupplement, RefinementConstraint, RefsetOperand, SchemeAliasMap,
+        SimpleExpressionConstraint,
     };
 
     #[cfg(feature = "fhir")]

@@ -44,6 +44,12 @@ pub enum EclError {
         pos: usize,
         alias: String,
     },
+    /// An alternate-identifier scheme alias (`A` in `A#B`) that is absent
+    /// from the caller-supplied [`crate::SchemeAliasMap`] (spec/10).
+    UnknownAlternateIdentifierScheme {
+        pos: usize,
+        alias: String,
+    },
     UnexpectedToken {
         pos: usize,
         found: String,
@@ -133,6 +139,12 @@ impl fmt::Display for EclError {
             EclError::UnknownDialectAlias { pos, alias } => {
                 write!(f, "unknown dialect alias `{alias}` at position {pos}")
             }
+            EclError::UnknownAlternateIdentifierScheme { pos, alias } => {
+                write!(
+                    f,
+                    "unknown alternate identifier scheme alias `{alias}` at position {pos}"
+                )
+            }
             EclError::UnexpectedToken {
                 pos,
                 found,
@@ -217,6 +229,10 @@ mod tests {
             EclError::UnknownDialectAlias {
                 pos: 8,
                 alias: "en-unknown".to_owned(),
+            },
+            EclError::UnknownAlternateIdentifierScheme {
+                pos: 8,
+                alias: "ICD10".to_owned(),
             },
             EclError::UnexpectedToken {
                 pos: 9,

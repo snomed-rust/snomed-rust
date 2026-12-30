@@ -607,16 +607,20 @@ Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.m
         off by default so default library builds stay zero-dependency),
         `SearchType::Regex`, and `EclError::InvalidRegex`
         (`spec/10-ecl-filters.md`).
+      - [x] **ECL `A#B` alternate identifiers** (`snomed-ecl`): added
+        `parse_with_aliases`, `SchemeAliasMap`, `FocusConcept::AlternateIdentifier`,
+        `RefsetOperand::AlternateIdentifier`, and
+        `EclError::UnknownAlternateIdentifierScheme` (separate entry point;
+        unknown aliases return a typed error; `spec/10-ecl.md`).
+      - [ ] **ECL `^ [A, B]` field selection** (`snomed-ecl`): implement
+        typed field-value extraction (Option B, separate entry point).
       - ~~**A `snomed-fhir` HTTP server crate**~~ — decided 2026-11-26:
         no crate here. The owner chose fhir-rust's `fhir-loco` server,
         which now serves `$lookup`/`$subsumes`/`$expand` by depending on
         the published `snomed` crates (its `SV2.20`). The dependency runs
         one way, so this workspace stays dependency-free.
 - [ ] Remaining documented gaps, each awaiting external input or a surface
-      decision: ECL alternate identifiers (the RF2/store substrate is
-      complete, but alias→scheme-SCTID policy belongs to the caller);
-      `^ [A, B]` field selection (blocked on what a non-id result type
-      looks like, since `evaluate` returns `HashSet<SctId>`); the reverse
+      decision: the reverse
       flag inside `{ }` comparing unrelated group numbers (decided
       2026-12-30 to keep documented as a known limitation in
       `spec/10-ecl-refinements.md` awaiting official clarification);

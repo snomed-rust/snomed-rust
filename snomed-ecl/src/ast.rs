@@ -1,7 +1,39 @@
 //! The ECL abstract syntax tree, per `spec/10-ecl.md`.
 
+use std::collections::BTreeMap;
+
 use snomed_core::sctid::SctId;
 use snomed_core::time::EffectiveTime;
+
+/// Caller-supplied mapping from ECL alternate-identifier scheme aliases
+/// (`A` in `A#B`) to RF2 `identifierSchemeId` concept SCTIDs (spec/10).
+///
+/// Lookup is ASCII case-insensitive, matching ECL keywords and dialect
+/// aliases. Pass this to [`crate::parse_with_aliases`] when parsing queries
+/// that use alternate identifiers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SchemeAliasMap {
+    aliases: BTreeMap<String, SctId>,
+}
+
+impl SchemeAliasMap {
+    /// Creates an empty alias map.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers `alias` (normalized to ASCII lowercase) for `scheme_id`.
+    /// Returns the previous scheme SCTID if `alias` was already mapped.
+    pub fn insert(&mut self, alias: impl Into<String>, scheme_id: SctId) -> Option<SctId> {
+        self.aliases
+            .insert(alias.into().to_ascii_lowercase(), scheme_id)
+    }
+
+    /// Looks up `alias` case-insensitively.
+    pub fn get(&self, alias: &str) -> Option<SctId> {
+        self.aliases.get(&alias.to_ascii_lowercase()).copied()
+    }
+}
 
 /// A hierarchy prefix, per `spec/10-ecl.md`'s operator table. `SelfOnly`
 /// means no prefix was written.
@@ -37,6 +69,15 @@ pub enum FocusConcept {
     /// A concept reference, with its optional non-semantic `|term|` label
     /// retained for display/tooling.
     Concept { id: SctId, term: Option<String> },
+    /// `schemeAlias#code [|term|]` — an alternate identifier whose scheme
+    /// alias was resolved through a caller-supplied [`SchemeAliasMap`]
+    /// (spec/10). Evaluated via
+    /// `SnapshotStore::resolve_alternate_identifier`.
+    AlternateIdentifier {
+        scheme_id: SctId,
+        code: String,
+        term: Option<String>,
+    },
 }
 
 /// `[hierarchyPrefix] focusConcept`.
@@ -220,6 +261,13 @@ pub enum RefsetOperand {
     /// One id — a refset for `^`, a referenced component for `^R`. The
     /// term is non-semantic, kept for round-tripping.
     Id { id: SctId, term: Option<String> },
+    /// `schemeAlias#code [|term|]` — an alternate identifier resolved
+    /// through a caller-supplied [`SchemeAliasMap`] (spec/10).
+    AlternateIdentifier {
+        scheme_id: SctId,
+        code: String,
+        term: Option<String>,
+    },
     /// `*` — every refset with active content (`^`), or every concept
     /// with a membership (`^R`).
     Wildcard,

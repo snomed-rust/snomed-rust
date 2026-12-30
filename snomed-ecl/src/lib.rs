@@ -8,8 +8,8 @@
 //!
 //! What remains unimplemented (boolean concrete comparisons, unknown
 //! future `memberFieldFilter` columns without a typed RF2 row, `^ [A, B]`
-//! field selection, alternate identifiers, and `regex:` search terms unless
-//! the opt-in `regex` Cargo feature is enabled) is
+//! field selection, and `regex:` search terms unless the opt-in `regex`
+//! Cargo feature is enabled) is
 //! listed in `spec/10-ecl-unimplemented.md`. Recognized omissions return
 //! [`EclError::NotYetImplemented`]; encountering any omission is a parse
 //! error, never a silently incomplete result (spec/10 rule 9).
@@ -63,8 +63,8 @@ pub mod parser;
 
 pub use ast::{
     AttributeConstraint, ExpressionConstraint, FocusConcept, HierarchyOp, HistorySupplement,
-    RefinementConstraint, RefsetOperand, SimpleExpressionConstraint,
+    RefinementConstraint, RefsetOperand, SchemeAliasMap, SimpleExpressionConstraint,
 };
 pub use error::EclError;
 pub use eval::evaluate;
-pub use parser::parse;
+pub use parser::{parse, parse_with_aliases};

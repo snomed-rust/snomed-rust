@@ -73,10 +73,7 @@ fn official_ecl_examples() -> Result<(), Box<dyn std::error::Error>> {
             ),
             "examples/1_simple/1.10_AlternateIdentifier.txt" => matches!(
                 &result,
-                Err(EclError::NotYetImplemented {
-                    feature: "alternate identifiers (`A#B`)",
-                    ..
-                })
+                Err(EclError::UnknownAlternateIdentifierScheme { .. })
             ),
             "examples/2_refinement/2.11_ConcreteValues.txt" => matches!(
                 &result,

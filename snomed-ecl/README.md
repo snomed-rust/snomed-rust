@@ -129,10 +129,13 @@ Entries are OR'd; acceptability may be constrained per entry and/or by a
 shared set after the closing parenthesis.
 
 Not yet implemented, never silently mishandled: `^ [A, B]`
-(member of with field selection), alternate identifiers (`A#B`), and
+(member of with field selection) and
 `regex:` search terms when the opt-in `regex` Cargo feature is disabled
-are all rejected with a specific `EclError::NotYetImplemented { feature,
-.. }` naming what's missing.
+are rejected with a specific `EclError::NotYetImplemented { feature,
+.. }` naming what's missing. Alternate identifiers (`A#B`) are supported
+via `parse_with_aliases` with a caller-supplied `SchemeAliasMap` (plain
+`parse` rejects unknown scheme aliases with
+`EclError::UnknownAlternateIdentifierScheme`).
 
 Boolean concrete value comparisons (not representable in RF2's `value`
 column at all — spec/10) are rejected with a specific
