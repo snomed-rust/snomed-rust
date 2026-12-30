@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.70.1] — 2026-12-30
+
 ### Added
 
 - Windows Scoop (`scoop`) packaging (`packaging/scoop/write-manifest`,
