@@ -7,10 +7,10 @@ import sys
 from pathlib import Path
 
 
-def check(root):
+def check_graph(root, extra_args, allowed_by_crate):
     graph = json.loads(subprocess.check_output([
         os.environ.get("CARGO", "cargo"), "metadata", "--format-version=1",
-        "--all-features", "--locked", "--offline",
+        *extra_args, "--locked", "--offline",
     ], cwd=root))
     members = set(graph["workspace_members"])
     packages = {p["id"]: p for p in graph["packages"]}
@@ -18,9 +18,19 @@ def check(root):
     for member in sorted(members):
         name = packages[member]["name"]
         external = sorted(packages[d]["name"] for d in nodes[member]["dependencies"] if d not in members)
-        allowed = ["clap"] if name == "snomed-cli" else []
+        allowed = allowed_by_crate.get(name, [])
         if external != allowed:
-            raise SystemExit(f"{name}: external dependencies {external}, expected {allowed}")
+            raise SystemExit(
+                f"{name} ({' '.join(extra_args) or 'default features'}): "
+                f"external dependencies {external}, expected {allowed}"
+            )
+
+
+def check(root):
+    # Default features: library crates stay zero-dependency; only snomed-cli uses clap.
+    check_graph(root, [], {"snomed-cli": ["clap"]})
+    # All features: snomed-ecl may additionally opt into regex.
+    check_graph(root, ["--all-features"], {"snomed-cli": ["clap"], "snomed-ecl": ["regex"]})
 
 
 if __name__ == "__main__":

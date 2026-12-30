@@ -18,10 +18,12 @@ workspace = true
 # crate's API exposes.
 [features]
 default = ["rf2", "store", "ecl", "fhir", "owl", "classify", "fake"]
-full = ["default", "cli"]
+full = ["default", "cli", "regex"]
 rf2 = ["dep:snomed-rf2"]
 store = ["rf2", "dep:snomed-store"]
 ecl = ["store", "dep:snomed-ecl"]
+# Off by default: `snomed-ecl/regex` brings in the `regex` crate.
+regex = ["ecl", "snomed-ecl/regex"]
 owl = ["dep:snomed-owl"]
 classify = ["owl", "dep:snomed-classify"]
 fhir = ["ecl", "classify", "dep:snomed-fhir"]

@@ -50,6 +50,7 @@ row is an immutable *version* stamped with an `effectiveTime`.
 | `rf2` | `snomed::rf2` | |
 | `store` | `snomed::store` | `rf2` |
 | `ecl` | `snomed::ecl` | `store` |
+| `regex` | `snomed-ecl/regex` (`regex:` search terms) | `ecl` |
 | `owl` | `snomed::owl` | |
 | `classify` | `snomed::classify` | `owl` |
 | `fhir` | `snomed::fhir` | `ecl`, `classify` |
@@ -57,8 +58,8 @@ row is an immutable *version* stamped with an `effectiveTime`.
 | `cli` | `snomed::cli` | |
 
 The `default` feature MUST enable every library crate and MUST NOT enable
-`cli`, so that a default build has no external dependency. `full` enables
-everything. Every feature MUST compile on its own.
+`cli` or `regex`, so that a default build has no external dependency. `full`
+enables everything. Every feature MUST compile on its own.
 
 ## Scope of this workspace
 

@@ -13,7 +13,13 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Opt-in regular expression support for ECL `regex:` search terms (spec/10).
+# Off by default so default library builds have zero external dependencies.
+regex = ["dep:regex"]
+
 [dependencies]
+regex = { version = "1", optional = true }
 snomed-core.workspace = true
 snomed-rf2.workspace = true
 snomed-store.workspace = true

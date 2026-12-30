@@ -26,7 +26,9 @@ member filters across shared and 38 typed columns). See
 the full grammar, what's out of scope, and where the official grammar
 lives if you need to extend this crate.
 
-Depends on `snomed-core` and `snomed-store`.
+Depends on `snomed-core`, `snomed-rf2`, and `snomed-store` (zero external
+dependencies by default; enabling the opt-in `regex` Cargo feature adds
+`regex` for `regex:` search terms).
 
 ## Quick example
 
@@ -127,10 +129,10 @@ Entries are OR'd; acceptability may be constrained per entry and/or by a
 shared set after the closing parenthesis.
 
 Not yet implemented, never silently mishandled: `^ [A, B]`
-(member of with field selection), `regex:`
-search terms, and alternate identifiers (`A#B`) are all rejected with a
-specific `EclError::NotYetImplemented { feature, .. }` naming what's
-missing.
+(member of with field selection), alternate identifiers (`A#B`), and
+`regex:` search terms when the opt-in `regex` Cargo feature is disabled
+are all rejected with a specific `EclError::NotYetImplemented { feature,
+.. }` naming what's missing.
 
 Boolean concrete value comparisons (not representable in RF2's `value`
 column at all — spec/10) are rejected with a specific

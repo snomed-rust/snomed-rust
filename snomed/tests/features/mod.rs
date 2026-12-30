@@ -14,5 +14,6 @@ fn default_is_every_library_crate_and_leaves_clap_out() {
         assert!(default.contains(&format!("\"{feature}\"")), "{feature}");
     }
     assert!(!default.contains("cli"));
-    assert_eq!(line("full = "), r#"full = ["default", "cli"]"#);
+    assert!(!default.contains("regex"));
+    assert_eq!(line("full = "), r#"full = ["default", "cli", "regex"]"#);
 }

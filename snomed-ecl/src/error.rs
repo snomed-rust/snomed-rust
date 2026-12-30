@@ -62,12 +62,18 @@ pub enum EclError {
     ExclusionTakesTwoOperands {
         pos: usize,
     },
-    /// A grammar construct spec/10 documents but this version doesn't
-    /// evaluate (`^ [A, B]`, regex search, …). Surfaced as a parse error
-    /// rather than a silently incomplete result.
+    /// A grammar construct spec/10 documents but this build doesn't
+    /// evaluate (`^ [A, B]`, `regex:` without the `regex` feature, …).
+    /// Surfaced as a parse error rather than a silently incomplete result.
     NotYetImplemented {
         pos: usize,
         feature: &'static str,
+    },
+    /// A `regex:` search term whose pattern is not a valid regular
+    /// expression (spec/10, when the opt-in `regex` feature is enabled).
+    InvalidRegex {
+        pos: usize,
+        message: String,
     },
     /// Parenthesized/refinement/attribute-set nesting exceeded the
     /// parser's recursion limit (spec/10 rule 19) — rejected before the
@@ -152,6 +158,9 @@ impl fmt::Display for EclError {
             EclError::NotYetImplemented { pos, feature } => {
                 write!(f, "{feature} is not yet implemented (position {pos})")
             }
+            EclError::InvalidRegex { pos, message } => {
+                write!(f, "invalid regular expression at position {pos}: {message}")
+            }
             EclError::MaxNestingDepthExceeded { pos } => {
                 write!(
                     f,
@@ -223,6 +232,10 @@ mod tests {
             EclError::NotYetImplemented {
                 pos: 12,
                 feature: "history supplement",
+            },
+            EclError::InvalidRegex {
+                pos: 14,
+                message: "unclosed group".to_owned(),
             },
             EclError::MaxNestingDepthExceeded { pos: 13 },
         ];

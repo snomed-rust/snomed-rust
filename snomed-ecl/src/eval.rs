@@ -1062,18 +1062,9 @@ fn prepare_member_filter(filter: &MemberFilterKind, store: &SnapshotStore) -> Pr
         | MemberFilterKind::AttributeRule(TermFilter { values, .. })
         | MemberFilterKind::LanguageDialectCode(TermFilter { values, .. })
         | MemberFilterKind::ReferencedMemberId(TermFilter { values, .. })
-        | MemberFilterKind::Value(TermFilter { values, .. }) => PreparedMemberFilter::Term(
-            values
-                .iter()
-                .map(|search| match search.search_type {
-                    SearchType::Match => PreparedSearch::Match(words(&search.text)),
-                    SearchType::Wild => {
-                        PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase()))
-                    }
-                    SearchType::Exact => PreparedSearch::Exact,
-                })
-                .collect(),
-        ),
+        | MemberFilterKind::Value(TermFilter { values, .. }) => {
+            PreparedMemberFilter::Term(values.iter().map(prepare_search).collect())
+        }
         _ => PreparedMemberFilter::Literal,
     }
 }
@@ -1451,6 +1442,26 @@ enum PreparedSearch {
     Wild(Vec<Option<char>>),
     /// `exact:` — compared verbatim, so nothing to prepare.
     Exact,
+    /// `regex:` — compiled once per query (spec/10 rule 0). `None` if a
+    /// caller hand-built an invalid regex AST, so evaluation never panics.
+    #[cfg(feature = "regex")]
+    Regex(Option<regex::Regex>),
+    /// `regex:` when the opt-in `regex` feature is disabled (reachable only
+    /// via a hand-built AST).
+    #[cfg(not(feature = "regex"))]
+    UnsupportedRegex,
+}
+
+fn prepare_search(search: &SearchTerm) -> PreparedSearch {
+    match search.search_type {
+        SearchType::Match => PreparedSearch::Match(words(&search.text)),
+        SearchType::Wild => PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase())),
+        SearchType::Exact => PreparedSearch::Exact,
+        #[cfg(feature = "regex")]
+        SearchType::Regex => PreparedSearch::Regex(regex::Regex::new(&search.text).ok()),
+        #[cfg(not(feature = "regex"))]
+        SearchType::Regex => PreparedSearch::UnsupportedRegex,
+    }
 }
 
 fn prepare_filter(
@@ -1461,18 +1472,9 @@ fn prepare_filter(
         DescriptionFilterKind::Id { values, .. } => {
             PreparedDescriptionFilter::Ids(values.iter().copied().collect())
         }
-        DescriptionFilterKind::Term(TermFilter { values, .. }) => PreparedDescriptionFilter::Term(
-            values
-                .iter()
-                .map(|search| match search.search_type {
-                    SearchType::Match => PreparedSearch::Match(words(&search.text)),
-                    SearchType::Wild => {
-                        PreparedSearch::Wild(wild_pattern(&search.text.to_lowercase()))
-                    }
-                    SearchType::Exact => PreparedSearch::Exact,
-                })
-                .collect(),
-        ),
+        DescriptionFilterKind::Term(TermFilter { values, .. }) => {
+            PreparedDescriptionFilter::Term(values.iter().map(prepare_search).collect())
+        }
         DescriptionFilterKind::TypeId(ModuleFilter { value, .. })
         | DescriptionFilterKind::Module(ModuleFilter { value, .. }) => {
             PreparedDescriptionFilter::Ids(evaluate(value, store))
@@ -1567,6 +1569,10 @@ fn term_matches(term: &str, search: &SearchTerm, prepared: &PreparedSearch) -> b
         // from `match:` on a single full word (spec/10 records the
         // judgment call).
         PreparedSearch::Exact => term == search.text,
+        #[cfg(feature = "regex")]
+        PreparedSearch::Regex(re) => re.as_ref().is_some_and(|re| re.is_match(term)),
+        #[cfg(not(feature = "regex"))]
+        PreparedSearch::UnsupportedRegex => false,
     }
 }
 
@@ -9894,11 +9900,87 @@ mod tests {
             ),
             HashSet::from([MI, FINDING])
         );
-        // `regex:` is named, not mis-read as an unknown keyword.
-        assert!(matches!(
-            parse("<< 138875005 {{ D term = regex:\"he.*\" }}"),
-            Err(crate::error::EclError::NotYetImplemented { .. })
-        ));
+        // `regex:` is named when the opt-in `regex` feature is off, and
+        // evaluates regular expressions when it is on.
+        #[cfg(not(feature = "regex"))]
+        {
+            assert!(matches!(
+                parse("<< 138875005 {{ D term = regex:\"he.*\" }}"),
+                Err(crate::error::EclError::NotYetImplemented { .. })
+            ));
+            // A hand-built AST with SearchType::Regex never panics even
+            // when the `regex` feature is disabled.
+            let hand_built = ExpressionConstraint::DescriptionFilter {
+                inner: Box::new(parse("*").unwrap()),
+                filters: vec![DescriptionFilterKind::Term(TermFilter {
+                    negated: false,
+                    values: vec![SearchTerm {
+                        search_type: SearchType::Regex,
+                        text: "Heart".to_owned(),
+                    }],
+                })],
+            };
+            assert!(evaluate(&hand_built, &store).is_empty());
+        }
+        #[cfg(feature = "regex")]
+        {
+            assert_eq!(
+                eval(
+                    r#"<< 138875005 {{ D term = regex:"^Heart\\s+attack$" }}"#,
+                    &store
+                ),
+                HashSet::from([MI])
+            );
+            assert!(eval(
+                r#"<< 138875005 {{ D term = regex:"^heart\\s+attack$" }}"#,
+                &store
+            )
+            .is_empty());
+            assert_eq!(
+                eval(
+                    r#"<< 138875005 {{ D term = regex:"(?i)^heart\\s+attack$" }}"#,
+                    &store
+                ),
+                HashSet::from([MI])
+            );
+            assert_eq!(
+                eval(
+                    r#"<< 138875005 {{ D term = regex:"\\(disorder\\)$" }}"#,
+                    &store
+                ),
+                HashSet::from([MI])
+            );
+            assert_eq!(
+                eval(
+                    r#"<< 138875005 {{ D term = (exact:"Heart attack" regex:"finding\\)$") }}"#,
+                    &store
+                ),
+                HashSet::from([MI, FINDING])
+            );
+            assert_eq!(
+                eval(
+                    r#"<< 138875005 {{ D term != regex:"Heart|Myocardial" }}"#,
+                    &store
+                ),
+                HashSet::from([FINDING])
+            );
+            assert!(matches!(
+                parse(r#"<< 138875005 {{ D term = regex:"[unclosed" }}"#),
+                Err(crate::error::EclError::InvalidRegex { .. })
+            ));
+            // A hand-built invalid regex AST never panics during evaluation.
+            let hand_built = ExpressionConstraint::DescriptionFilter {
+                inner: Box::new(parse("*").unwrap()),
+                filters: vec![DescriptionFilterKind::Term(TermFilter {
+                    negated: false,
+                    values: vec![SearchTerm {
+                        search_type: SearchType::Regex,
+                        text: "[unclosed".to_owned(),
+                    }],
+                })],
+            };
+            assert!(evaluate(&hand_built, &store).is_empty());
+        }
     }
 
     #[test]

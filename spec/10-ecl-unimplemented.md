@@ -26,9 +26,11 @@ Rejected with a named `EclError::NotYetImplemented`:
   *field values* (`mapTarget` is a string, `targetComponentId` an id), and
   `evaluate` returns `HashSet<SctId>`. Implementing it means deciding what
   a non-id result type looks like, which is a `plan.md` question.
-- `regex:` search terms. A regular expression engine would be an external
-  dependency (CLAUDE.md rule 2), so this is a `plan.md` decision rather
-  than an omission. `match:`, `wild:`, and `exact:` are implemented.
+- `regex:` search terms when the opt-in `regex` Cargo feature is disabled
+  (the default, so default library builds remain zero-dependency). Enable
+  `snomed-ecl`'s `regex` feature (or `snomed/regex`) for regular expression
+  matching (`spec/10-ecl-filters.md`). `match:`, `wild:`, and `exact:` are
+  always enabled.
 - Boolean concrete value comparisons. **Not applicable to RF2 as
   specified** rather than merely unimplemented: spec/07's `value` column
   has exactly two wire forms, `#<decimal>` and `"<string>"`, so a boolean

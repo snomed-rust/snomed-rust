@@ -150,9 +150,8 @@ termFilter            := "term" ws booleanComparisonOp ws
                          (typedSearchTerm
                           | "(" ws typedSearchTerm *(mws typedSearchTerm) ws ")")
 typedSearchTerm       := [searchType ":"] '"' <text> '"'
-searchType            := "match" | "wild" | "exact"
-                        -- "regex" is rejected by name: an engine for it
-                        -- would be an external dependency
+searchType            := "match" | "wild" | "exact" | "regex"
+                        -- "regex" requires the opt-in `regex` Cargo feature
 typeTokenFilter       := "type" ws booleanComparisonOp ws
                          (typeToken | "(" ws typeToken *(mws typeToken) ws ")")
 typeToken             := "fsn" | "syn" | "def"

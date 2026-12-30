@@ -243,8 +243,8 @@ pub enum DescriptionFilterKind {
     },
     /// `term (=|!=) (typedSearchTerm | typedSearchTermSet)` — spec/10.
     /// The search type defaults to the grammar's `match:`; `wild:` and
-    /// `exact:` are implemented too (see [`SearchType`]). `regex:` is
-    /// not — an engine would be an external dependency.
+    /// `exact:` are always implemented, and `regex:` is enabled by the
+    /// opt-in `regex` Cargo feature (see [`SearchType`]).
     Term(TermFilter),
     /// `type (=|!=) (typeToken | typeTokenSet)` — spec/10, the
     /// `fsn`/`syn`/`def` keyword form. The id form is
@@ -318,6 +318,10 @@ pub enum SearchType {
     /// documented judgment call, since it is what makes `exact:` differ
     /// from `match:` on a single full word.
     Exact,
+    /// `regex:` — regular expression match (spec/10), evaluated when the
+    /// opt-in `regex` Cargo feature is enabled. Without that feature,
+    /// `parse` rejects `regex:` with [`crate::EclError::NotYetImplemented`].
+    Regex,
 }
 
 /// A `dialectId` or Appendix C `dialect` alias filter (spec/10 rule 14).

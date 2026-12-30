@@ -602,9 +602,11 @@ Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.m
       - [x] **`$expand` inline `valueSet`** (`snomed-fhir`): implemented
         `expand_value_set`, `ValueSetCompose`, `ComposeCriterion`, and
         `ComposeFilter` (`spec/11-fhir.md`). `context` stays out of scope.
-      - [ ] **ECL `regex:` search terms** (`snomed-ecl`): add `regex` as an
-        opt-in Cargo feature (off by default so default library builds stay
-        zero-dependency).
+      - [x] **ECL `regex:` search terms** (`snomed-ecl`): added `regex` as an
+        opt-in Cargo feature (`snomed-ecl/regex`, forwarded as `snomed/regex`,
+        off by default so default library builds stay zero-dependency),
+        `SearchType::Regex`, and `EclError::InvalidRegex`
+        (`spec/10-ecl-filters.md`).
       - ~~**A `snomed-fhir` HTTP server crate**~~ — decided 2026-11-26:
         no crate here. The owner chose fhir-rust's `fhir-loco` server,
         which now serves `$lookup`/`$subsumes`/`$expand` by depending on

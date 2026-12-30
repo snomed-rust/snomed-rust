@@ -16,6 +16,10 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Added
 
+- `snomed-ecl` / `snomed`: opt-in `regex` Cargo feature (off by default,
+  preserving zero-dependency default library builds) enables `regex:` search
+  terms in description and string-typed member filters (`SearchType::Regex`,
+  `EclError::InvalidRegex`, `spec/10-ecl-filters.md`).
 - `snomed-fhir`: `expand_value_set` expands an inline `ValueSetCompose`
   model (`ComposeCriterion`, `ComposeFilter`) with `include`, `exclude`,
   `inactive`, concept lists, hierarchy/refset/ECL filters, and standard

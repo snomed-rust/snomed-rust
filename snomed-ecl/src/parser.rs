@@ -1173,14 +1173,14 @@ impl Parser {
                     "match" => SearchType::Match,
                     "wild" => SearchType::Wild,
                     "exact" => SearchType::Exact,
-                    // `regex:` would need a regular expression engine,
-                    // which means a dependency (CLAUDE.md rule 2) — named
-                    // rather than mis-parsed as an unknown keyword.
+                    #[cfg(feature = "regex")]
+                    "regex" => SearchType::Regex,
+                    #[cfg(not(feature = "regex"))]
                     "regex" => {
                         return Err(EclError::NotYetImplemented {
                             pos: self.peek().pos,
-                            feature: "`regex:` search terms (a regular expression engine \
-                                      would be an external dependency)",
+                            feature: "`regex:` search terms (enable the opt-in `regex` Cargo \
+                                      feature on `snomed-ecl`)",
                         })
                     }
                     _ => {
@@ -1198,14 +1198,25 @@ impl Parser {
         let tok = self.advance()?;
         match tok.kind {
             // A wildcard pattern keeps its escapes: `\*` is not `*`.
-            TokenKind::QuotedString(text) => Ok(SearchTerm {
-                search_type,
-                text: if search_type == SearchType::Wild {
-                    self.lexer.raw_string_body(tok.pos)
-                } else {
-                    text
-                },
-            }),
+            TokenKind::QuotedString(text) => {
+                #[cfg(feature = "regex")]
+                if search_type == SearchType::Regex {
+                    if let Err(err) = regex::Regex::new(&text) {
+                        return Err(EclError::InvalidRegex {
+                            pos: tok.pos,
+                            message: err.to_string(),
+                        });
+                    }
+                }
+                Ok(SearchTerm {
+                    search_type,
+                    text: if search_type == SearchType::Wild {
+                        self.lexer.raw_string_body(tok.pos)
+                    } else {
+                        text
+                    },
+                })
+            }
             _ => Err(Self::unexpected(&tok, "a quoted search term")),
         }
     }

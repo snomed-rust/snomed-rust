@@ -260,10 +260,14 @@ grammar).
 | `match:` (default) | every word of the search term prefixes some word of the description term, in any order; case-insensitive. Words split at every non-alphanumeric character on both sides |
 | `wild:` | the **whole** description term matches the search term read as a pattern, `*` standing for any run of characters; case-insensitive |
 | `exact:` | the description term equals the search term exactly, **case-sensitively** |
+| `regex:` | regular expression match (Rust `regex` crate, linear-time), enabled by the opt-in `regex` Cargo feature on `snomed-ecl` (forwarded as `snomed/regex`) |
 
 In a string, `\"`, `\\`, and `\*` mean the character itself. In a `wild:`
 pattern only a bare `*` is a wildcard; `\*` matches an asterisk. The parsed
-`SearchTerm` of a `wild:` term therefore keeps its escapes.
+`SearchTerm` of a `wild:` term therefore keeps its escapes. In a `regex:`
+pattern, backslashes inside the ECL string literal follow the same string
+escaping (`regex:"^Heart\\s+\\(disorder\\)$"` passes `^Heart\s+\(disorder\)$`
+to the regex engine).
 
 Two things worth pinning, because both could reasonably go the other way:
 
@@ -287,13 +291,16 @@ Two things worth pinning, because both could reasonably go the other way:
   Matching is iterative with a backtrack mark, not recursive: a pattern of
   alternating `*`s would otherwise be exponential, and patterns are
   caller input.
+- **`regex:` is opt-in, unanchored, and case-sensitive by default.** When
+  the `regex` Cargo feature is enabled, `parse` validates the pattern and
+  returns `EclError::InvalidRegex` on syntax errors; evaluation compiles
+  the regex once per query (`spec/10` rule 0) and uses `Regex::is_match`
+  (linear-time, no catastrophic backtracking; callers write `^`/`$` to
+  anchor and `(?i)` for case-insensitive matching). When the feature is
+  disabled (the default, keeping default library builds zero-dependency),
+  `parse` rejects `regex:` with `EclError::NotYetImplemented` naming the
+  feature.
 
-`regex:` is rejected with a named error: a regular expression engine is an
-external dependency, which CLAUDE.md rule 2 makes a `plan.md` decision
-rather than a convenience. This is the only ECL construct this workspace
-declines for dependency reasons rather than semantic ones.
-
-**Not implemented here:** the `regex:` search type (above). A filter
-keyword this grammar doesn't have lexes as a word, and the parser rejects
-it as an unknown keyword — the generic bucket rule 9 describes.
+A filter keyword this grammar doesn't have lexes as a word, and the parser
+rejects it as an unknown keyword — the generic bucket rule 9 describes.
 

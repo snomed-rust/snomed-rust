@@ -69,6 +69,11 @@ jobs:
       - name: Test
         run: cargo test --all
 
+      - name: Test opt-in ECL regex feature
+        run: |
+          cargo clippy -p snomed-ecl --all-targets --features regex -- -D warnings
+          cargo test -p snomed-ecl --features regex
+
       # Broken links in the API documentation, as docs.rs would build it.
       - name: Rustdoc (warnings are errors)
         run: cargo doc --workspace --no-deps
@@ -78,7 +83,7 @@ jobs:
       # Each facade feature builds on its own (spec/01, "Facade features").
       - name: Facade features
         run: |
-          for f in "" rf2 store ecl owl classify fhir fake cli full; do
+          for f in "" rf2 store ecl regex owl classify fhir fake cli full; do
             cargo test -p snomed --no-default-features --features "$f"
           done
 
