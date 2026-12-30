@@ -1,0 +1,113 @@
+name: Chocolatey package
+
+# Writes the Chocolatey package sources of a published release, packs the
+# .nupkg, installs and smoke-tests it on Windows (x64 and ARM64), and
+# optionally pushes it to the Chocolatey Community Repository
+# (spec/release-binaries rule 11, packaging/chocolatey/README.md).
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag, such as v0.70.0
+        required: true
+      publish:
+        description: Push the validated .nupkg to push.chocolatey.org (requires CHOCOLATEY_API_KEY secret)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    if: github.server_url == 'https://github.com'
+    name: pack + install (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-2022, windows-11-arm]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Write the Chocolatey package sources
+        shell: bash
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS --dir target/choco
+          dir="$(packaging/chocolatey/write-package "${TAG#v}" target/choco/SHA256SUMS target/choco)"
+          echo "CHOCO_DIR=$dir" >> "$GITHUB_ENV"
+
+      - name: Ensure Chocolatey is installed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+            Set-ExecutionPolicy Bypass -Scope Process -Force
+            [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor 3072
+            Invoke-Expression ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+            $env:PATH = "$env:ProgramData\chocolatey\bin;$env:PATH"
+            Add-Content -Path $env:GITHUB_PATH -Value "$env:ProgramData\chocolatey\bin"
+          }
+          choco --version
+
+      - name: Pack, install, verify, and uninstall
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $ver = $env:TAG.TrimStart('v')
+          $outDir = Join-Path (Resolve-Path 'target/choco') 'nupkg'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          choco pack "$env:CHOCO_DIR/snomed.nuspec" --outputdirectory "$outDir"
+          choco install snomed -y --source "$outDir" --version "$ver" --no-progress
+
+          $env:PATH = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')
+          (Get-Command snomed).Source
+          $version = snomed --version
+          if ($version -ne "snomed $ver") { throw "installed $version, expected snomed $ver" }
+          snomed sctid 138875005
+          snomed fake "$env:RUNNER_TEMP/release" --concepts 200
+          snomed validate "$env:RUNNER_TEMP/release"
+
+          choco uninstall snomed -y --no-progress
+          if (Get-Command snomed -ErrorAction SilentlyContinue) {
+            throw "snomed still present on PATH after choco uninstall"
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: choco-${{ matrix.runner }}
+          path: target/choco/nupkg/*.nupkg
+          if-no-files-found: error
+
+  publish:
+    if: inputs.publish && github.server_url == 'https://github.com'
+    needs: install
+    name: push to Chocolatey Community Repository
+    runs-on: windows-2022
+    env:
+      CHOCOLATEY_API_KEY: ${{ secrets.CHOCOLATEY_API_KEY }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: choco-windows-2022
+          path: dist/choco
+
+      - name: Push .nupkg to push.chocolatey.org
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          if ([string]::IsNullOrWhiteSpace($env:CHOCOLATEY_API_KEY)) {
+            throw "CHOCOLATEY_API_KEY repository secret is not configured"
+          }
+          $nupkg = (Get-ChildItem -Path dist/choco -Filter '*.nupkg' | Select-Object -First 1).FullName
+          if (-not $nupkg) { throw "no .nupkg artifact found" }
+          choco push "$nupkg" --source https://push.chocolatey.org/ --api-key "$env:CHOCOLATEY_API_KEY"

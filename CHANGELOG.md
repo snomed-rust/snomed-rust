@@ -14,6 +14,13 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Added
+
+- Windows Chocolatey (`choco`) packaging (`packaging/chocolatey/write-package`,
+  `.github/workflows/chocolatey.yml`, `spec/release-binaries/index.md` rule 11) with
+  x86-64/ARM64 SHA-256 verification, install/uninstall validation, and opt-in
+  `choco push` publishing.
+
 ## [0.70.0] — 2026-12-30
 
 ### Added

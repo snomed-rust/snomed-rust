@@ -1,0 +1,133 @@
+#!/bin/sh
+# Write the Chocolatey package sources of a release from its checksums
+# (spec/release-binaries rule 11). See README.md.
+#
+# Usage: packaging/chocolatey/write-package VERSION SHA256SUMS OUTPUT_DIR
+#
+# SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+# Health Terminology Standards Development Organisation (IHTSDO). Use of the
+# trademarks does not constitute endorsement of this product by IHTSDO.
+set -eu
+
+usage='usage: packaging/chocolatey/write-package VERSION SHA256SUMS OUTPUT_DIR'
+version=${1:?$usage}
+sums=${2:?$usage}
+out=${3:?$usage}
+
+id=snomed
+repo=https://github.com/snomed-rust/snomed-rust
+
+# The checksum of one archive, in lower-case hex.
+sha256() {
+    sum=$(awk -v name="$1" '$2 == name || $2 == "*" name { print tolower($1) }' "$sums")
+    if [ "${#sum}" -ne 64 ]; then
+        echo "error: no single SHA-256 checksum for $1 in $sums" >&2
+        exit 1
+    fi
+    echo "$sum"
+}
+
+# Both checksums are read before anything is written.
+x64="snomed-$version-x86_64-pc-windows-msvc"
+arm64="snomed-$version-aarch64-pc-windows-msvc"
+x64_sum=$(sha256 "$x64.zip")
+arm64_sum=$(sha256 "$arm64.zip")
+x64_url="$repo/releases/download/v$version/$x64.zip"
+arm64_url="$repo/releases/download/v$version/$arm64.zip"
+
+dir="$out/$id"
+mkdir -p "$dir/tools"
+
+cat >"$dir/$id.nuspec" <<EOF
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>$id</id>
+    <version>$version</version>
+    <title>snomed</title>
+    <authors>Joel Parker Henderson</authors>
+    <owners>snomed-rust</owners>
+    <projectUrl>$repo</projectUrl>
+    <projectSourceUrl>$repo</projectSourceUrl>
+    <packageSourceUrl>$repo/tree/v$version/packaging/chocolatey</packageSourceUrl>
+    <docsUrl>https://snomed-rust.github.io/</docsUrl>
+    <bugTrackerUrl>$repo/issues</bugTrackerUrl>
+    <licenseUrl>$repo/blob/v$version/LICENSE.md</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <releaseNotes>$repo/releases/tag/v$version</releaseNotes>
+    <tags>snomed snomed-ct healthcare terminology rf2 ecl owl rust cli</tags>
+    <summary>Command-line toolkit for SNOMED CT release files</summary>
+    <description>Validates identifiers, loads RF2 releases, evaluates the Expression Constraint Language, classifies OWL axioms, and writes fictional releases. Ships no SNOMED CT content.
+
+SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International Health Terminology Standards Development Organisation (IHTSDO). Use of the trademarks does not constitute endorsement of this product by IHTSDO. This project is an independent work.</description>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
+EOF
+
+cat >"$dir/tools/chocolateyinstall.ps1" <<EOF
+\$ErrorActionPreference = 'Stop'
+
+\$toolsDir = "\$(Split-Path -Parent \$MyInvocation.MyCommand.Definition)"
+\$isArm64 = \$env:PROCESSOR_ARCHITECTURE -eq 'ARM64' -or (
+    [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq
+    [System.Runtime.InteropServices.Architecture]::Arm64
+)
+
+if (\$isArm64) {
+    \$url = '$arm64_url'
+    \$checksum = '$arm64_sum'
+} else {
+    \$url = '$x64_url'
+    \$checksum = '$x64_sum'
+}
+
+\$packageArgs = @{
+    packageName    = \$env:ChocolateyPackageName
+    unzipLocation  = \$toolsDir
+    url            = \$url
+    checksum       = \$checksum
+    checksumType   = 'sha256'
+    url64bit       = \$url
+    checksum64     = \$checksum
+    checksumType64 = 'sha256'
+}
+
+Install-ChocolateyZipPackage @packageArgs
+EOF
+
+cat >"$dir/tools/chocolateyuninstall.ps1" <<EOF
+\$ErrorActionPreference = 'Stop'
+
+\$toolsDir = "\$(Split-Path -Parent \$MyInvocation.MyCommand.Definition)"
+Get-ChildItem -Path \$toolsDir -Directory -Filter 'snomed-*' | Remove-Item -Recurse -Force
+EOF
+
+cat >"$dir/tools/VERIFICATION.txt" <<EOF
+VERIFICATION
+Verification is intended to assist the Chocolatey moderators and community
+in verifying that this package's contents are trustworthy.
+
+1. Official release archives on GitHub:
+   - x86_64:  $x64_url
+   - aarch64: $arm64_url
+   - SHA256SUMS: $repo/releases/download/v$version/SHA256SUMS
+
+2. Expected SHA-256 checksums:
+   - $x64.zip:  $x64_sum
+   - $arm64.zip: $arm64_sum
+
+3. Each archive carries a signed GitHub build provenance attestation:
+   gh attestation verify $x64.zip --repo snomed-rust/snomed-rust
+   gh attestation verify $arm64.zip --repo snomed-rust/snomed-rust
+
+4. Trademarks:
+   SNOMED®, SNOMED CT®, and IHTSDO® are registered trademarks of International
+   Health Terminology Standards Development Organisation (IHTSDO). Use of the
+   trademarks does not constitute endorsement of this product by IHTSDO. This
+   project is an independent work.
+EOF
+
+echo "$dir"

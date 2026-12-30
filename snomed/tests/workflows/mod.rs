@@ -136,6 +136,60 @@ fn winget_manifests_name_the_release_archives() {
     fs::remove_dir_all(&out).unwrap();
 }
 
+#[cfg(unix)]
+#[test]
+fn chocolatey_package_names_the_release_archives() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let out = std::env::temp_dir().join(format!("snomed-choco-{}", std::process::id()));
+    fs::create_dir_all(&out).unwrap();
+    let sums = out.join("SHA256SUMS");
+    let write = |lines: &str| {
+        fs::write(&sums, lines).unwrap();
+        Command::new(root.join("packaging/chocolatey/write-package"))
+            .arg("1.2.3")
+            .args([&sums, &out])
+            .output()
+            .unwrap()
+    };
+    let archives = [
+        ("x86_64-pc-windows-msvc", "a".repeat(64)),
+        ("aarch64-pc-windows-msvc", "b".repeat(64)),
+    ];
+    let line = |(target, sum): &(&str, String)| format!("{sum}  snomed-1.2.3-{target}.zip\n");
+    let pkg_dir = out.join("snomed");
+
+    let missing = write(&line(&archives[0]));
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("aarch64-pc-windows-msvc.zip"));
+    assert!(
+        !pkg_dir.exists(),
+        "wrote Chocolatey package without a checksum"
+    );
+
+    let written = write(&archives.iter().map(line).collect::<String>());
+    assert!(written.status.success(), "{written:?}");
+    let nuspec = fs::read_to_string(pkg_dir.join("snomed.nuspec")).unwrap();
+    assert!(nuspec.contains("<id>snomed</id>"));
+    assert!(nuspec.contains("<version>1.2.3</version>"));
+    assert!(nuspec.contains("SNOMED®"));
+    let install_ps1 = fs::read_to_string(pkg_dir.join("tools/chocolateyinstall.ps1")).unwrap();
+    let uninstall_ps1 = fs::read_to_string(pkg_dir.join("tools/chocolateyuninstall.ps1")).unwrap();
+    let verification = fs::read_to_string(pkg_dir.join("tools/VERIFICATION.txt")).unwrap();
+    assert!(uninstall_ps1.contains("snomed-*"));
+    for (target, sum) in &archives {
+        assert!(workflow.contains(&format!("target: {target},")), "{target}");
+        let url = format!("/releases/download/v1.2.3/snomed-1.2.3-{target}.zip");
+        assert!(install_ps1.contains(&url), "{install_ps1}");
+        assert!(install_ps1.contains(sum), "{install_ps1}");
+        assert!(verification.contains(&url), "{verification}");
+        assert!(verification.contains(sum), "{verification}");
+    }
+    fs::remove_dir_all(&out).unwrap();
+}
+
 /// The standard output of a command that must succeed.
 #[cfg(unix)]
 #[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]

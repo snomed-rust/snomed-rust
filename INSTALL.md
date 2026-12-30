@@ -70,7 +70,7 @@ API documentation for every crate is on [docs.rs](https://docs.rs/snomed).
 |---|---|---|
 | macOS, Linux | `brew install snomed-rust/tap/snomed` | no |
 | Debian, Ubuntu | `sudo apt install snomed` (after adding the APT repository below) | no |
-| Windows | `winget install snomed` | no |
+| Windows | `winget install snomed` or `choco install snomed` | no |
 | any | `cargo install snomed-cli` | yes |
 
 ### macOS and Linux: Homebrew
@@ -119,6 +119,21 @@ afterwards, so that it finds `snomed`. The package's full identifier is
 **Not available yet:** the package is waiting for acceptance into
 [Microsoft's repository](https://github.com/microsoft/winget-pkgs). Until then
 winget does not find it; use the Windows archive below or `cargo`.
+
+### Windows: Chocolatey
+
+```powershell
+choco install snomed
+```
+
+This installs a prebuilt binary, for x86-64 or ARM64, from the GitHub release
+and verifies its SHA-256 checksum. See
+[`packaging/chocolatey/`](packaging/chocolatey/README.md) for local packing,
+validation, and publishing via `.github/workflows/chocolatey.yml`.
+
+**Not available yet:** the package is waiting for first publication to the
+[Chocolatey Community Repository](https://community.chocolatey.org/). Until
+then `choco` does not find it; use the Windows archive below or `cargo`.
 
 ### Archives and containers
 
