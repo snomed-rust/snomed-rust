@@ -82,13 +82,6 @@ fn official_ecl_examples() -> Result<(), Box<dyn std::error::Error>> {
                     ..
                 })
             ),
-            "examples/10_member_filters/10.1.4_MemberFilter.txt" => matches!(
-                &result,
-                Err(EclError::NotYetImplemented {
-                    feature: "`^ [A, B]` (member of, with field selection)",
-                    ..
-                })
-            ),
             _ => result.is_ok(),
         };
         if result.is_ok() {
@@ -103,6 +96,6 @@ fn official_ecl_examples() -> Result<(), Box<dyn std::error::Error>> {
         "unexpected results (None means accepted):\n{}",
         mismatches.join("\n")
     );
-    assert_eq!(accepted, 113_i32);
+    assert_eq!(accepted, 114_i32);
     Ok(())
 }

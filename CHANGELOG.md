@@ -16,6 +16,10 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ### Added
 
+- `snomed-ecl` / `snomed`: `^ [A, B]` and `^ [*]` member-of field selection
+  (including trailing `{{ M ... }}` filters) with typed `evaluate_fields`
+  returning sorted `MemberFieldRow` / `FieldValue` values, while `evaluate`
+  yields any selected SCTID-valued fields (`spec/10-ecl.md`).
 - `snomed-ecl` / `snomed`: `parse_with_aliases` and `SchemeAliasMap`
   resolve ECL alternate identifiers (`A#B`, including in `^`/`^R` operands)
   via `SnapshotStore::resolve_alternate_identifier`; unknown scheme aliases

@@ -1,7 +1,7 @@
 //! Evaluates a parsed [`ExpressionConstraint`] against a [`SnapshotStore`],
 //! per `spec/10-ecl.md`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use snomed_core::sctid::{ComponentType, SctId};
 use snomed_store::SnapshotStore;
@@ -16,10 +16,10 @@ use crate::ast::{
     AcceptabilityValue, ActiveFilter, ActiveValue, AttributeComparison, AttributeConstraint,
     BooleanFieldFilter, Cardinality, ConceptFilterKind, DefinitionStatusFilter,
     DefinitionStatusValue, DescriptionFilterKind, DescriptionTypeValue, DialectFilter,
-    EffectiveTimeFilter, ExpressionConstraint, FocusConcept, HierarchyOp, HistorySupplement,
-    LanguageFilter, MemberFilterKind, ModuleFilter, NumericComparisonOp, NumericFieldFilter,
-    RefinementConstraint, RefsetOperand, SearchTerm, SearchType, SimpleExpressionConstraint,
-    TermFilter, TimeComparisonOp, TypeFilter,
+    EffectiveTimeFilter, ExpressionConstraint, FieldSelection, FieldValue, FocusConcept,
+    HierarchyOp, HistorySupplement, LanguageFilter, MemberFieldRow, MemberFilterKind, ModuleFilter,
+    NumericComparisonOp, NumericFieldFilter, RefinementConstraint, RefsetOperand, SearchTerm,
+    SearchType, SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
 };
 
 /// Evaluates `expr` against `store`, returning the matching concept ids.
@@ -77,6 +77,17 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
         ExpressionConstraint::MemberFilter { refsets, filters } => {
             evaluate_member_filter(refsets, filters, store)
         }
+        // `^ [A, B] refsets [{{ M ... }}]` (spec/10): return any SCTID-valued
+        // fields so concept-valued field selections compose with hierarchy
+        // and boolean operators. Use `evaluate_fields` for typed values.
+        ExpressionConstraint::MemberFieldSelection { .. } => evaluate_fields(expr, store)
+            .into_iter()
+            .flat_map(|row| row.fields.into_values())
+            .filter_map(|v| match v {
+                FieldValue::Component(id) => Some(id),
+                _ => None,
+            })
+            .collect(),
         // `^R concepts {{ M ... }}` (spec/10 rule 18) — the `^R`
         // counterpart to `MemberFilter`.
         ExpressionConstraint::RefsetContainingFilter { concepts, filters } => {
@@ -671,47 +682,34 @@ struct TypedFields<'a> {
 /// wrongly match. The only cost of the wider test is a handful of wasted
 /// lookups against a row set that turns out empty for this `(refset_id,
 /// component_id)`.
-fn any_typed_row_matches<T>(
+fn visit_typed_slice<T>(
     rows: &[T],
-    filters: &[MemberFilterKind],
-    prepared: &[PreparedMemberFilter],
-    states_active: bool,
     core_of: impl Fn(&T) -> &RefsetMemberCore,
     fields_of: impl Fn(&T) -> TypedFields<'_>,
-) -> bool {
-    rows.iter().any(|row| {
-        let core = core_of(row);
-        (states_active || core.active)
-            && filters
-                .iter()
-                .zip(prepared)
-                .all(|(f, p)| member_filter_matches(f, p, core, &fields_of(row)))
-    })
+    visit: &mut impl FnMut(&RefsetMemberCore, TypedFields<'_>),
+) {
+    for row in rows {
+        visit(core_of(row), fields_of(row));
+    }
 }
 
-fn typed_field_row_matches(
+fn visit_typed_rows(
     store: &SnapshotStore,
     refset_id: SctId,
     component_id: SctId,
-    filters: &[MemberFilterKind],
-    prepared: &[PreparedMemberFilter],
-    states_active: bool,
-) -> bool {
-    any_typed_row_matches(
+    visit: &mut impl FnMut(&RefsetMemberCore, TypedFields<'_>),
+) {
+    visit_typed_slice(
         store.simple_map_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             map_target: Some(&row.map_target),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.extended_map_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             map_target: Some(&row.map_target),
@@ -723,72 +721,65 @@ fn typed_field_row_matches(
             map_category_id: Some(row.map_category_id),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.association_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             target_component_id: Some(row.target_component_id),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.attribute_value_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             value_id: Some(row.value_id),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.owl_expression_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             owl_expression: Some(&row.owl_expression),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.ordered_component_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             order: Some(row.order),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.ordered_association_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             target_component_id: Some(row.target_component_id),
             order: Some(row.order),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.mrcm_module_scope_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             mrcm_rule_refset_id: Some(row.mrcm_rule_refset_id),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.refset_descriptor_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             attribute_description: Some(row.attribute_description_id),
@@ -796,22 +787,20 @@ fn typed_field_row_matches(
             attribute_order: Some(row.attribute_order),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.description_type_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             description_format: Some(row.description_format_id),
             description_length: Some(row.description_length),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.mrcm_domain_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             domain_constraint: Some(&row.domain_constraint),
@@ -823,11 +812,10 @@ fn typed_field_row_matches(
             guide_url: Some(&row.guide_url),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.mrcm_attribute_domain_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             domain_id: Some(row.domain_id),
@@ -838,22 +826,20 @@ fn typed_field_row_matches(
             attribute_in_group_cardinality: Some(&row.attribute_in_group_cardinality),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.module_dependency_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             source_effective_time: Some(row.source_effective_time),
             target_effective_time: Some(row.target_effective_time),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.mrcm_attribute_range_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             rule_strength_id: Some(row.rule_strength_id),
@@ -862,11 +848,10 @@ fn typed_field_row_matches(
             attribute_rule: Some(&row.attribute_rule),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.component_annotation_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             language_dialect_code: Some(&row.language_dialect_code),
@@ -874,11 +859,10 @@ fn typed_field_row_matches(
             value: Some(&row.value),
             ..TypedFields::default()
         },
-    ) || any_typed_row_matches(
+        visit,
+    );
+    visit_typed_slice(
         store.member_annotation_member_rows(refset_id, component_id),
-        filters,
-        prepared,
-        states_active,
         |row| &row.core,
         |row| TypedFields {
             referenced_member_id: Some(row.referenced_member_id),
@@ -887,7 +871,305 @@ fn typed_field_row_matches(
             value: Some(&row.value),
             ..TypedFields::default()
         },
-    )
+        visit,
+    );
+}
+
+fn typed_field_row_matches(
+    store: &SnapshotStore,
+    refset_id: SctId,
+    component_id: SctId,
+    filters: &[MemberFilterKind],
+    prepared: &[PreparedMemberFilter],
+    states_active: bool,
+) -> bool {
+    let mut matched = false;
+    visit_typed_rows(store, refset_id, component_id, &mut |core, fields| {
+        matched |= (states_active || core.active)
+            && filters
+                .iter()
+                .zip(prepared)
+                .all(|(f, p)| member_filter_matches(f, p, core, &fields));
+    });
+    matched
+}
+
+fn insert_opt<T>(
+    out: &mut BTreeMap<String, FieldValue>,
+    name: &str,
+    value: Option<T>,
+    wrap: fn(T) -> FieldValue,
+) {
+    if let Some(v) = value {
+        out.insert(name.to_owned(), wrap(v));
+    }
+}
+
+fn insert_opt_str(out: &mut BTreeMap<String, FieldValue>, name: &str, value: Option<&str>) {
+    if let Some(v) = value {
+        out.insert(name.to_owned(), FieldValue::String(v.to_owned()));
+    }
+}
+
+fn select_fields(
+    core: &RefsetMemberCore,
+    fields: &TypedFields<'_>,
+    acceptability: Option<SctId>,
+    selection: &FieldSelection,
+) -> BTreeMap<String, FieldValue> {
+    let mut all = BTreeMap::new();
+    all.insert("id".to_owned(), FieldValue::Member(core.id));
+    all.insert(
+        "effectiveTime".to_owned(),
+        FieldValue::Time(core.effective_time),
+    );
+    all.insert("active".to_owned(), FieldValue::Boolean(core.active));
+    all.insert("moduleId".to_owned(), FieldValue::Component(core.module_id));
+    all.insert("refsetId".to_owned(), FieldValue::Component(core.refset_id));
+    all.insert(
+        "referencedComponentId".to_owned(),
+        FieldValue::Component(core.referenced_component_id),
+    );
+    insert_opt(
+        &mut all,
+        "acceptabilityId",
+        acceptability,
+        FieldValue::Component,
+    );
+    insert_opt_str(&mut all, "mapTarget", fields.map_target);
+    insert_opt(
+        &mut all,
+        "correlationId",
+        fields.correlation_id,
+        FieldValue::Component,
+    );
+    insert_opt(&mut all, "mapGroup", fields.map_group, FieldValue::Integer);
+    insert_opt(
+        &mut all,
+        "mapPriority",
+        fields.map_priority,
+        FieldValue::Integer,
+    );
+    insert_opt_str(&mut all, "mapRule", fields.map_rule);
+    insert_opt_str(&mut all, "mapAdvice", fields.map_advice);
+    insert_opt(
+        &mut all,
+        "mapCategoryId",
+        fields.map_category_id,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "targetComponentId",
+        fields.target_component_id,
+        FieldValue::Component,
+    );
+    insert_opt(&mut all, "valueId", fields.value_id, FieldValue::Component);
+    insert_opt_str(&mut all, "owlExpression", fields.owl_expression);
+    insert_opt(&mut all, "order", fields.order, FieldValue::Integer);
+    insert_opt(
+        &mut all,
+        "mrcmRuleRefsetId",
+        fields.mrcm_rule_refset_id,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "attributeDescription",
+        fields.attribute_description,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "attributeType",
+        fields.attribute_type,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "attributeOrder",
+        fields.attribute_order,
+        FieldValue::Integer,
+    );
+    insert_opt(
+        &mut all,
+        "descriptionFormat",
+        fields.description_format,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "descriptionLength",
+        fields.description_length,
+        FieldValue::Integer,
+    );
+    insert_opt_str(&mut all, "domainConstraint", fields.domain_constraint);
+    insert_opt_str(&mut all, "parentDomain", fields.parent_domain);
+    insert_opt_str(
+        &mut all,
+        "proximalPrimitiveConstraint",
+        fields.proximal_primitive_constraint,
+    );
+    insert_opt_str(
+        &mut all,
+        "proximalPrimitiveRefinement",
+        fields.proximal_primitive_refinement,
+    );
+    insert_opt_str(
+        &mut all,
+        "domainTemplateForPrecoordination",
+        fields.domain_template_for_precoordination,
+    );
+    insert_opt_str(
+        &mut all,
+        "domainTemplateForPostcoordination",
+        fields.domain_template_for_postcoordination,
+    );
+    insert_opt_str(&mut all, "guideURL", fields.guide_url);
+    insert_opt(
+        &mut all,
+        "domainId",
+        fields.domain_id,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "ruleStrengthId",
+        fields.rule_strength_id,
+        FieldValue::Component,
+    );
+    insert_opt(
+        &mut all,
+        "contentTypeId",
+        fields.content_type_id,
+        FieldValue::Component,
+    );
+    insert_opt(&mut all, "grouped", fields.grouped, FieldValue::Boolean);
+    insert_opt_str(
+        &mut all,
+        "attributeCardinality",
+        fields.attribute_cardinality,
+    );
+    insert_opt_str(
+        &mut all,
+        "attributeInGroupCardinality",
+        fields.attribute_in_group_cardinality,
+    );
+    insert_opt(
+        &mut all,
+        "sourceEffectiveTime",
+        fields.source_effective_time,
+        FieldValue::Time,
+    );
+    insert_opt(
+        &mut all,
+        "targetEffectiveTime",
+        fields.target_effective_time,
+        FieldValue::Time,
+    );
+    insert_opt_str(&mut all, "rangeConstraint", fields.range_constraint);
+    insert_opt_str(&mut all, "attributeRule", fields.attribute_rule);
+    insert_opt_str(
+        &mut all,
+        "languageDialectCode",
+        fields.language_dialect_code,
+    );
+    insert_opt(
+        &mut all,
+        "referencedMemberId",
+        fields.referenced_member_id,
+        FieldValue::Member,
+    );
+    insert_opt(&mut all, "typeId", fields.type_id, FieldValue::Component);
+    insert_opt_str(&mut all, "value", fields.value);
+
+    match selection {
+        FieldSelection::Wildcard => all,
+        FieldSelection::Fields(names) => {
+            all.retain(|k, _| names.iter().any(|n| n.eq_ignore_ascii_case(k)));
+            all
+        }
+    }
+}
+
+/// Evaluates a `^ [A, B]` or `^ [*]` member-of field-selection constraint
+/// against `store`, returning one typed [`MemberFieldRow`] per matching
+/// reference set member row in deterministic sorted order (spec/10, spec/09
+/// rules 5–6).
+///
+/// Returns an empty `Vec` if `expr` is not an
+/// [`ExpressionConstraint::MemberFieldSelection`].
+pub fn evaluate_fields(expr: &ExpressionConstraint, store: &SnapshotStore) -> Vec<MemberFieldRow> {
+    let ExpressionConstraint::MemberFieldSelection {
+        fields,
+        refsets,
+        filters,
+    } = expr
+    else {
+        return Vec::new();
+    };
+    let states_active = filters
+        .iter()
+        .any(|f| matches!(f, MemberFilterKind::Active(_)));
+    let prepared: Vec<PreparedMemberFilter> = filters
+        .iter()
+        .map(|f| prepare_member_filter(f, store))
+        .collect();
+    let mut out = Vec::new();
+    for refset_id in resolve_refset_operand_ids(refsets, store, states_active) {
+        let candidates: Box<dyn Iterator<Item = SctId>> = if states_active {
+            Box::new(store.member_components(refset_id))
+        } else {
+            Box::new(store.refset_members(refset_id))
+        };
+        for component_id in candidates {
+            let mut seen_ids = HashSet::new();
+            visit_typed_rows(store, refset_id, component_id, &mut |core, typed| {
+                seen_ids.insert(core.id);
+                if (states_active || core.active)
+                    && filters
+                        .iter()
+                        .zip(&prepared)
+                        .all(|(f, p)| member_filter_matches(f, p, core, &typed))
+                {
+                    let selected = select_fields(core, &typed, None, fields);
+                    if !selected.is_empty() {
+                        out.push(MemberFieldRow {
+                            refset_id: core.refset_id,
+                            referenced_component_id: core.referenced_component_id,
+                            fields: selected,
+                        });
+                    }
+                }
+            });
+            for core in store.member_rows(refset_id, component_id) {
+                if !seen_ids.contains(&core.id)
+                    && (states_active || core.active)
+                    && filters
+                        .iter()
+                        .zip(&prepared)
+                        .all(|(f, p)| member_filter_matches(f, p, core, &TypedFields::default()))
+                {
+                    let acceptability = core
+                        .active
+                        .then(|| store.acceptability(core.refset_id, core.referenced_component_id))
+                        .flatten();
+                    let selected =
+                        select_fields(core, &TypedFields::default(), acceptability, fields);
+                    if !selected.is_empty() {
+                        out.push(MemberFieldRow {
+                            refset_id: core.refset_id,
+                            referenced_component_id: core.referenced_component_id,
+                            fields: selected,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// `^R concepts {{ M filter (AND filter)* }}` (spec/10 rule 18): the `^R`
@@ -11116,6 +11398,230 @@ mod tests {
                 pos: 2,
                 alias: "OTHER".to_string(),
             })
+        );
+    }
+
+    #[test]
+    fn member_of_field_selection_returns_typed_values_and_projects_concepts() {
+        const EXT_MAP_REFSET: SctId = SctId::new_unchecked(447562003);
+        const ASSOC_REFSET: SctId = SctId::new_unchecked(900000000000527005);
+        const SIMPLE_REFSET: SctId = SctId::new_unchecked(447563008);
+        const LANG_REFSET: SctId = SctId::new_unchecked(900000000000509007);
+        const MRCM_ATTR_DOMAIN_REFSET: SctId = SctId::new_unchecked(723561005);
+        const MOD_DEP_REFSET: SctId = SctId::new_unchecked(900000000000534007);
+        const MEMBER_ANN_REFSET: SctId = SctId::new_unchecked(1292992004);
+        let desc_id = SctId::compose(3001, ComponentType::Description, None).unwrap();
+        let ref_member_id = MemberId::parse("80000000-0000-4000-8000-000000000199").unwrap();
+
+        let mut b = SnapshotStore::builder();
+        for c in [ROOT, FINDING, DISEASE, MI] {
+            b.add_concept(concept(c));
+        }
+        b.add_relationship(is_a(1, FINDING, ROOT));
+        b.add_relationship(is_a(2, DISEASE, FINDING));
+        b.add_relationship(is_a(3, MI, DISEASE));
+
+        // Active + inactive ExtendedMap rows (String, Integer, Component).
+        b.add_extended_map_member(ExtendedMapRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000101").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: EXT_MAP_REFSET,
+                referenced_component_id: MI,
+            },
+            map_group: 1,
+            map_priority: 2,
+            map_rule: "TRUE".to_owned(),
+            map_advice: "ALWAYS I21.9".to_owned(),
+            map_target: "I21.9".to_owned(),
+            correlation_id: FINDING,
+            map_category_id: ROOT,
+        });
+        b.add_extended_map_member(ExtendedMapRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000102").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20230131),
+                active: false,
+                module_id: constants::CORE_MODULE,
+                refset_id: EXT_MAP_REFSET,
+                referenced_component_id: MI,
+            },
+            map_group: 1,
+            map_priority: 1,
+            map_rule: "OLD".to_owned(),
+            map_advice: "OLD".to_owned(),
+            map_target: "I20.0".to_owned(),
+            correlation_id: FINDING,
+            map_category_id: ROOT,
+        });
+        // Association row (Component targetComponentId).
+        b.add_association_member(AssociationRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000103").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: ASSOC_REFSET,
+                referenced_component_id: DISEASE,
+            },
+            target_component_id: MI,
+        });
+        // Simple & Language rows (non-typed member_rows path + acceptabilityId).
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000104").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: SIMPLE_REFSET,
+                referenced_component_id: MI,
+            },
+        });
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000105").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20230131),
+                active: false,
+                module_id: constants::CORE_MODULE,
+                refset_id: SIMPLE_REFSET,
+                referenced_component_id: MI,
+            },
+        });
+        b.add_language_member(LanguageRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000106").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: LANG_REFSET,
+                referenced_component_id: desc_id,
+            },
+            acceptability_id: constants::PREFERRED,
+        });
+        // Typed rows supplying Boolean (grouped), Time (sourceEffectiveTime),
+        // and Member (referencedMemberId).
+        b.add_mrcm_attribute_domain_member(MrcmAttributeDomainRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000107").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: MRCM_ATTR_DOMAIN_REFSET,
+                referenced_component_id: FINDING,
+            },
+            domain_id: ROOT,
+            grouped: true,
+            attribute_cardinality: "0..*".to_owned(),
+            attribute_in_group_cardinality: "0..1".to_owned(),
+            rule_strength_id: ROOT,
+            content_type_id: ROOT,
+        });
+        b.add_module_dependency_member(ModuleDependencyRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000108").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: MOD_DEP_REFSET,
+                referenced_component_id: constants::CORE_MODULE,
+            },
+            source_effective_time: EffectiveTime::new_unchecked(20240131),
+            target_effective_time: EffectiveTime::new_unchecked(20230731),
+        });
+        b.add_member_annotation_member(MemberAnnotationRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::parse("80000000-0000-4000-8000-000000000109").unwrap(),
+                effective_time: EffectiveTime::new_unchecked(20240131),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: MEMBER_ANN_REFSET,
+                referenced_component_id: MI,
+            },
+            referenced_member_id: ref_member_id,
+            language_dialect_code: "en".to_owned(),
+            type_id: FINDING,
+            value: "note".to_owned(),
+        });
+        let store = b.build();
+
+        // Non-field-selection expression returns empty Vec from evaluate_fields.
+        assert!(evaluate_fields(&parse("*").unwrap(), &store).is_empty());
+
+        // Named fields on ExtendedMap (case-insensitive column name).
+        let expr = parse("^ [maptarget, mapGroup] 447562003").unwrap();
+        let rows = evaluate_fields(&expr, &store);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0].fields.get("mapTarget"),
+            Some(&FieldValue::String("I21.9".to_owned()))
+        );
+        assert_eq!(
+            rows[0].fields.get("mapGroup"),
+            Some(&FieldValue::Integer(1))
+        );
+        // `evaluate` returns empty for string/integer-only selections.
+        assert!(evaluate(&expr, &store).is_empty());
+
+        // Trailing `{{ M active = false }}` reaches inactive typed rows.
+        let inactive_expr =
+            parse("^ [mapTarget] 447562003 {{ M active = false }} {{ M mapPriority = #1 }}")
+                .unwrap();
+        let inactive_rows = evaluate_fields(&inactive_expr, &store);
+        assert_eq!(inactive_rows.len(), 1);
+        assert_eq!(
+            inactive_rows[0].fields.get("mapTarget"),
+            Some(&FieldValue::String("I20.0".to_owned()))
+        );
+
+        // Requesting a column absent from a row yields no row.
+        assert!(evaluate_fields(&parse("^ [owlExpression] 447562003").unwrap(), &store).is_empty());
+        assert!(evaluate_fields(&parse("^ [owlExpression] 447563008").unwrap(), &store).is_empty());
+
+        // Concept-valued field selection composes with `evaluate` and `>>`.
+        let assoc = parse("^ [targetComponentId] 900000000000527005").unwrap();
+        assert_eq!(evaluate(&assoc, &store), HashSet::from([MI]));
+        assert_eq!(
+            eval(">> ^ [targetComponentId] 900000000000527005", &store),
+            HashSet::from([MI, DISEASE, FINDING, ROOT])
+        );
+
+        // Simple and Language rows (including `active = false` and `acceptabilityId`).
+        let simple_rows = evaluate_fields(
+            &parse("^ [active] 447563008 {{ M active = false }}").unwrap(),
+            &store,
+        );
+        assert_eq!(simple_rows.len(), 1);
+        assert_eq!(
+            simple_rows[0].fields.get("active"),
+            Some(&FieldValue::Boolean(false))
+        );
+        let lang_rows = evaluate_fields(
+            &parse("^ [acceptabilityId] 900000000000509007").unwrap(),
+            &store,
+        );
+        assert_eq!(lang_rows.len(), 1);
+        assert_eq!(
+            lang_rows[0].fields.get("acceptabilityId"),
+            Some(&FieldValue::Component(constants::PREFERRED))
+        );
+
+        // Wildcard `[*]` extracts Boolean, Time, and Member typed columns too.
+        let mrcm_rows = evaluate_fields(&parse("^ [*] 723561005").unwrap(), &store);
+        assert_eq!(
+            mrcm_rows[0].fields.get("grouped"),
+            Some(&FieldValue::Boolean(true))
+        );
+        let dep_rows = evaluate_fields(&parse("^ [*] 900000000000534007").unwrap(), &store);
+        assert_eq!(
+            dep_rows[0].fields.get("sourceEffectiveTime"),
+            Some(&FieldValue::Time(EffectiveTime::new_unchecked(20240131)))
+        );
+        let ann_rows = evaluate_fields(&parse("^ [*] 1292992004").unwrap(), &store);
+        assert_eq!(
+            ann_rows[0].fields.get("referencedMemberId"),
+            Some(&FieldValue::Member(ref_member_id))
         );
     }
 }

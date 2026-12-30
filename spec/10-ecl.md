@@ -51,10 +51,8 @@ every refset member type shares, plus a growing set of
 shape, rather than re-enumerating it here), and **history supplements**
 (`{{ + HISTORY... }}`, adding inactive concepts linked to the result by
 selected historical associations).
-Boolean concrete values (not representable in RF2) and unknown future
-`memberFieldFilter` columns remain out of scope; see
-`spec/10-ecl-unimplemented.md`. Alternate identifiers (`A#B`) are parsed
-via `parse_with_aliases` with a caller-supplied `SchemeAliasMap`.
+Boolean concrete values and unknown `memberFieldFilter` columns remain
+out of scope (`spec/10-ecl-unimplemented.md`). `A#B` uses `parse_with_aliases`.
 
 ## Grammar (this subset only, derived from `syntax/abnf-brief.txt`)
 
@@ -105,9 +103,10 @@ subExpressionConstraint
                         -- refinement is accepted in nested positions the
                         -- official grammar reserves for the top level; a
                         -- deliberate leniency, never a misparse
-memberOf              := "^" (conceptReference | "*" | "(" expressionConstraint ")")
-                        -- also "^R"; any constraint operator, "!!>" and
-                        -- "!!<" included, may precede either (rules 16, 20)
+memberOf              := "^" [ "[" ( "*" | fieldName *("," fieldName) ) "]" ]
+                         (conceptReference | "*" | "(" expressionConstraint ")")
+                        -- also "^R"; operators incl. "!!>"/"!!<" (rules 16, 20)
+                        -- `evaluate_fields` returns typed `MemberFieldRow`s
 historySupplement     := "{{" "+" ("HISTORY-MIN" | "HISTORY-MOD"
                            | "HISTORY-MAX" | "HISTORY"
                              ["(" ("*" | expressionConstraint) ")"])

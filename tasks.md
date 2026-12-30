@@ -612,8 +612,10 @@ Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.m
         `RefsetOperand::AlternateIdentifier`, and
         `EclError::UnknownAlternateIdentifierScheme` (separate entry point;
         unknown aliases return a typed error; `spec/10-ecl.md`).
-      - [ ] **ECL `^ [A, B]` field selection** (`snomed-ecl`): implement
-        typed field-value extraction (Option B, separate entry point).
+      - [x] **ECL `^ [A, B]` field selection** (`snomed-ecl`): implemented
+        typed field-value extraction (`FieldSelection`, `FieldValue`,
+        `MemberFieldRow`, `ExpressionConstraint::MemberFieldSelection`,
+        `evaluate_fields`, plus SCTID projection in `evaluate`; `spec/10-ecl.md`).
       - ~~**A `snomed-fhir` HTTP server crate**~~ — decided 2026-11-26:
         no crate here. The owner chose fhir-rust's `fhir-loco` server,
         which now serves `$lookup`/`$subsumes`/`$expand` by depending on

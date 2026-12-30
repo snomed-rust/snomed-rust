@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use snomed_core::member_id::MemberId;
 use snomed_core::sctid::SctId;
 use snomed_core::time::EffectiveTime;
 
@@ -224,6 +225,17 @@ pub enum ExpressionConstraint {
         refsets: RefsetOperand,
         filters: Vec<MemberFilterKind>,
     },
+    /// `^ [A, B] refsets [{{ M ... }}]` or `^ [*] refsets [{{ M ... }}]` —
+    /// `memberOf` with field selection (spec/10). Use
+    /// [`crate::evaluate_fields`] to extract typed [`FieldValue`] rows;
+    /// [`crate::evaluate`] returns any [`FieldValue::Component`] SCTIDs
+    /// selected so concept-valued field selections compose with hierarchy and
+    /// boolean operators.
+    MemberFieldSelection {
+        fields: FieldSelection,
+        refsets: RefsetOperand,
+        filters: Vec<MemberFilterKind>,
+    },
     /// `^R concepts {{ M filter (AND filter)* }}` — the `^R`
     /// (`refsetContainingAny`) counterpart to [`Self::MemberFilter`].
     /// `^R concepts` (spec/10 rule 17) evaluates to the refsets with an
@@ -243,6 +255,61 @@ pub enum ExpressionConstraint {
         concepts: RefsetOperand,
         filters: Vec<MemberFilterKind>,
     },
+}
+
+/// The field selection of `^ [field1, field2] refsets` or `^ [*] refsets`
+/// (spec/10).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldSelection {
+    /// `[*]` — every column carried by each matching member row.
+    Wildcard,
+    /// `[field1, field2, ...]` — named RF2 reference set columns in source
+    /// order.
+    Fields(Vec<String>),
+}
+
+/// A typed value extracted from an RF2 reference set member column by
+/// `^ [A, B]` field selection (spec/10).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FieldValue {
+    /// An SCTID column (`refsetId`, `moduleId`, `referencedComponentId`,
+    /// `targetComponentId`, `valueId`, `correlationId`, `mapCategoryId`,
+    /// `acceptabilityId`, `mrcmRuleRefsetId`, `attributeDescription`,
+    /// `attributeType`, `descriptionFormat`, `domainId`, `ruleStrengthId`,
+    /// `contentTypeId`, `typeId`).
+    Component(SctId),
+    /// A string column (`mapTarget`, `mapRule`, `mapAdvice`, `owlExpression`,
+    /// `domainConstraint`, `parentDomain`, `proximalPrimitiveConstraint`,
+    /// `proximalPrimitiveRefinement`, `domainTemplateForPrecoordination`,
+    /// `domainTemplateForPostcoordination`, `guideURL`,
+    /// `attributeCardinality`, `attributeInGroupCardinality`,
+    /// `rangeConstraint`, `attributeRule`, `languageDialectCode`, `value`).
+    String(String),
+    /// An unsigned integer column (`mapGroup`, `mapPriority`, `order`,
+    /// `attributeOrder`, `descriptionLength`).
+    Integer(u32),
+    /// A boolean column (`active`, `grouped`).
+    Boolean(bool),
+    /// An RF2 date column (`effectiveTime`, `sourceEffectiveTime`,
+    /// `targetEffectiveTime`).
+    Time(EffectiveTime),
+    /// A UUID member-identifier column (`id`, `referencedMemberId`).
+    Member(MemberId),
+}
+
+/// One matching reference set member row's selected fields, returned by
+/// [`crate::evaluate_fields`] (spec/10).
+///
+/// Fields are keyed by canonical RF2 camelCase column name in deterministic
+/// sorted order (`BTreeMap`, spec/09 rules 5–6).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MemberFieldRow {
+    /// The member row's own `refsetId`.
+    pub refset_id: SctId,
+    /// The member row's own `referencedComponentId`.
+    pub referenced_component_id: SctId,
+    /// Selected column name → typed [`FieldValue`].
+    pub fields: BTreeMap<String, FieldValue>,
 }
 
 /// The operand of a `refsetOperator` — `^` (memberOf) or `^R`

@@ -1150,6 +1150,18 @@ mod tests {
             ]
         );
         assert_eq!(
+            kinds("C1#A..B"),
+            vec![
+                TokenKind::AltIdentifier {
+                    scheme_alias: "C1".to_string(),
+                    code: "A".to_string(),
+                },
+                TokenKind::DotDot,
+                TokenKind::Word("B".to_string()),
+                TokenKind::Eof,
+            ]
+        );
+        assert_eq!(
             kinds("or-in"),
             vec![TokenKind::Word("or-in".to_string()), TokenKind::Eof]
         );

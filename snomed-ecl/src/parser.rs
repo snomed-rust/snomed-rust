@@ -7,10 +7,10 @@ use crate::ast::{
     AcceptabilityValue, ActiveFilter, ActiveValue, AttributeComparison, AttributeConstraint,
     AttributeGroup, BooleanFieldFilter, Cardinality, ConceptFilterKind, DefinitionStatusFilter,
     DefinitionStatusValue, DescriptionFilterKind, DescriptionTypeValue, DialectEntry,
-    DialectFilter, EffectiveTimeFilter, ExpressionConstraint, FocusConcept, HierarchyOp,
-    HistorySupplement, LanguageFilter, MemberFilterKind, ModuleFilter, NumericComparisonOp,
-    NumericFieldFilter, RefinementConstraint, RefsetOperand, SchemeAliasMap, SearchTerm,
-    SearchType, SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
+    DialectFilter, EffectiveTimeFilter, ExpressionConstraint, FieldSelection, FocusConcept,
+    HierarchyOp, HistorySupplement, LanguageFilter, MemberFilterKind, ModuleFilter,
+    NumericComparisonOp, NumericFieldFilter, RefinementConstraint, RefsetOperand, SchemeAliasMap,
+    SearchTerm, SearchType, SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
 };
 use crate::error::EclError;
 use crate::lexer::{describe, Lexer, Token, TokenKind};
@@ -436,12 +436,23 @@ impl Parser<'_> {
             if containing {
                 let flag = self.advance()?;
                 self.reject_separator_before(flag.pos, "an unbroken `^R`")?;
+                let operand = self.parse_refset_operand()?;
+                let expr = ExpressionConstraint::RefsetContaining { concepts: operand };
+                return Ok((Self::apply_operator(op, expr), true));
             }
-            let operand = self.parse_refset_operand()?;
-            let expr = if containing {
-                ExpressionConstraint::RefsetContaining { concepts: operand }
+            let fields = if matches!(self.peek().kind, TokenKind::LBracket) {
+                Some(self.parse_field_selection()?)
             } else {
-                ExpressionConstraint::MemberOf { refsets: operand }
+                None
+            };
+            let operand = self.parse_refset_operand()?;
+            let expr = match fields {
+                Some(fields) => ExpressionConstraint::MemberFieldSelection {
+                    fields,
+                    refsets: operand,
+                    filters: Vec::new(),
+                },
+                None => ExpressionConstraint::MemberOf { refsets: operand },
             };
             return Ok((Self::apply_operator(op, expr), true));
         }
@@ -485,18 +496,39 @@ impl Parser<'_> {
         }
     }
 
+    /// `"[" ws (wildCard / refsetFieldName *(ws "," ws refsetFieldName)) ws "]"`
+    /// — the field selection of `memberOf` (`^ [A, B]`, `^ [*]`, spec/10).
+    fn parse_field_selection(&mut self) -> Result<FieldSelection, EclError> {
+        self.advance()?; // consume `[`
+        if matches!(self.peek().kind, TokenKind::Star) {
+            self.advance()?;
+            self.expect(TokenKind::RBracket, "`]` after `*` in field selection")?;
+            return Ok(FieldSelection::Wildcard);
+        }
+        let mut names = vec![self.parse_refset_field_name()?];
+        while matches!(self.peek().kind, TokenKind::And) {
+            self.advance()?;
+            names.push(self.parse_refset_field_name()?);
+        }
+        self.expect(TokenKind::RBracket, "`]` after field selection")?;
+        Ok(FieldSelection::Fields(names))
+    }
+
+    fn parse_refset_field_name(&mut self) -> Result<String, EclError> {
+        let tok = self.advance()?;
+        match tok.kind {
+            TokenKind::Word(name) => Ok(name),
+            TokenKind::ActiveKeyword => Ok("active".to_owned()),
+            TokenKind::ModuleIdKeyword => Ok("moduleId".to_owned()),
+            TokenKind::EffectiveTimeKeyword => Ok("effectiveTime".to_owned()),
+            TokenKind::TypeIdKeyword => Ok("typeId".to_owned()),
+            _ => Err(Self::unexpected(&tok, "a reference set field name")),
+        }
+    }
+
     /// The operand of `^`/`^R`: `eclFocusConcept / "("
     /// expressionConstraint ")"`, the same choice a plain focus takes.
     fn parse_refset_operand(&mut self) -> Result<RefsetOperand, EclError> {
-        // `memberOf = "^" [ ws "[" ws (refsetFieldNameSet / wildCard) ws "]" ]`
-        // — the field selection sits between the `^` and the focus, so
-        // this is the position to name it in.
-        if matches!(self.peek().kind, TokenKind::LBracket) {
-            return Err(EclError::NotYetImplemented {
-                pos: self.peek().pos,
-                feature: "`^ [A, B]` (member of, with field selection)",
-            });
-        }
         if matches!(self.peek().kind, TokenKind::LParen) {
             self.advance()?;
             let inner = self.parse_parenthesized_expression_constraint_tail()?;
@@ -683,6 +715,18 @@ impl Parser<'_> {
                 } => {
                     existing.extend(filters);
                     Some(ExpressionConstraint::MemberFilter {
+                        refsets,
+                        filters: existing,
+                    })
+                }
+                ExpressionConstraint::MemberFieldSelection {
+                    fields,
+                    refsets,
+                    filters: mut existing,
+                } => {
+                    existing.extend(filters);
+                    Some(ExpressionConstraint::MemberFieldSelection {
+                        fields,
                         refsets,
                         filters: existing,
                     })
@@ -4399,17 +4443,42 @@ mod tests {
         assert!(matches!(*inner, EC::RefsetContainingFilter { .. }));
     }
 
-    /// `memberOf = "^" [ ws "[" ... "]" ]` — the field selection sits
-    /// between the `^` and the focus, so that is where it's named.
+    /// `memberOf = "^" [ ws "[" ... "]" ]` parses named and wildcard field
+    /// selections, with optional trailing `{{ M ... }}` filters (spec/10).
     #[test]
-    fn rejects_member_of_field_selection_with_a_named_error() {
+    fn parses_member_of_field_selection() {
+        assert_eq!(
+            parse("^ [targetComponentId, mapTarget] 734138000").unwrap(),
+            ExpressionConstraint::MemberFieldSelection {
+                fields: FieldSelection::Fields(vec![
+                    "targetComponentId".to_owned(),
+                    "mapTarget".to_owned(),
+                ]),
+                refsets: RefsetOperand::Id {
+                    id: SctId::parse("734138000").unwrap(),
+                    term: None,
+                },
+                filters: Vec::new(),
+            }
+        );
+        assert_eq!(
+            parse("^ [*] 734138000").unwrap(),
+            ExpressionConstraint::MemberFieldSelection {
+                fields: FieldSelection::Wildcard,
+                refsets: RefsetOperand::Id {
+                    id: SctId::parse("734138000").unwrap(),
+                    term: None,
+                },
+                filters: Vec::new(),
+            }
+        );
         assert!(matches!(
-            parse("^ [targetComponentId] 734138000"),
-            Err(EclError::NotYetImplemented {
-                feature: "`^ [A, B]` (member of, with field selection)",
-                ..
-            })
+            parse("^ [active, moduleId, effectiveTime, typeId] 734138000 {{ M active = true }}")
+                .unwrap(),
+            ExpressionConstraint::MemberFieldSelection { filters, .. } if filters.len() == 1
         ));
+        assert!(parse("^ [] 734138000").is_err());
+        assert!(parse("^R [targetComponentId] 734138000").is_err());
     }
 
     #[test]
@@ -5284,6 +5353,8 @@ mod tests {
             r#"(!!> (404684003 OR 64572001) AND !!< (^ 447562003 {{ M active = true }})) MINUS ((< 19829001 . << 116676008) OR ^R (< 73211009) {{ M moduleId != 900000000000207008 }})"#,
             r#"404684003 {{+HISTORY-MAX}}"#,
             r#"404684003 {{+HISTORY (900000000000527005 OR 900000000000526001)}}"#,
+            r#"^ [mapTarget, active] 447562003 {{ M active = true }}"#,
+            r#"^ [*] 447562003"#,
         ];
 
         for input in valid {
@@ -5297,6 +5368,18 @@ mod tests {
             }
             assert!(parse(&format!("{input}@")).is_err());
         }
+
+        let mut aliases = SchemeAliasMap::new();
+        aliases.insert("EXT", SctId::new_unchecked(900000000000002006));
+        for malformed in [
+            "^ EXT#REF @",
+            "^ EXT#REF |Ref| @",
+            "EXT#DIS @",
+            "EXT#DIS |Dis| @",
+        ] {
+            assert!(parse_with_aliases(malformed, &aliases).is_err());
+        }
+        assert!(parse("404684003 EXT#1").is_err());
     }
 
     #[test]

@@ -128,14 +128,15 @@ Dialect filters also accept sets such as
 Entries are OR'd; acceptability may be constrained per entry and/or by a
 shared set after the closing parenthesis.
 
-Not yet implemented, never silently mishandled: `^ [A, B]`
-(member of with field selection) and
-`regex:` search terms when the opt-in `regex` Cargo feature is disabled
-are rejected with a specific `EclError::NotYetImplemented { feature,
-.. }` naming what's missing. Alternate identifiers (`A#B`) are supported
-via `parse_with_aliases` with a caller-supplied `SchemeAliasMap` (plain
-`parse` rejects unknown scheme aliases with
-`EclError::UnknownAlternateIdentifierScheme`).
+Not yet implemented, never silently mishandled: `regex:` search terms when
+the opt-in `regex` Cargo feature is disabled are rejected with a specific
+`EclError::NotYetImplemented { feature, .. }` naming what's missing.
+Alternate identifiers (`A#B`) are supported via `parse_with_aliases` with
+a caller-supplied `SchemeAliasMap` (plain `parse` rejects unknown scheme
+aliases with `EclError::UnknownAlternateIdentifierScheme`). Member-of field
+selection (`^ [A, B]` / `^ [*]`, with optional `{{ M ... }}`) is evaluated
+into typed `MemberFieldRow` values via `evaluate_fields` (while `evaluate`
+returns any selected SCTID-valued fields).
 
 Boolean concrete value comparisons (not representable in RF2's `value`
 column at all — spec/10) are rejected with a specific

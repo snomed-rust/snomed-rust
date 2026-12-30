@@ -11,12 +11,6 @@ field still falls through to generic lexer/parser errors (rule 9).
 
 Rejected with a named `EclError::NotYetImplemented`:
 
-- `^ [A, B]` (member of, with field selection) — named at the `^`, which
-  is where `memberOf = "^" [ ws "[" ... "]" ]` puts it, not after the
-  focus. This one is more than a parsing gap: field selection returns
-  *field values* (`mapTarget` is a string, `targetComponentId` an id), and
-  `evaluate` returns `HashSet<SctId>`. Implementing it means deciding what
-  a non-id result type looks like, which is a `plan.md` question.
 - `regex:` search terms when the opt-in `regex` Cargo feature is disabled
   (the default, so default library builds remain zero-dependency). Enable
   `snomed-ecl`'s `regex` feature (or `snomed/regex`) for regular expression
