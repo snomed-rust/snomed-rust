@@ -599,9 +599,10 @@ Completed items archived in [`docs/tasks-archive-68.md`](docs/tasks-archive-68.m
 ### Open decisions and remaining gaps
 
 - [ ] Implementation tasks decided 2026-12-30 (`plan.md`):
-      - **`$expand` inline `valueSet`** (`snomed-fhir`): implement the typed
-        compose model (`spec/11-fhir.md`). `context` stays out of scope.
-      - **ECL `regex:` search terms** (`snomed-ecl`): add `regex` as an
+      - [x] **`$expand` inline `valueSet`** (`snomed-fhir`): implemented
+        `expand_value_set`, `ValueSetCompose`, `ComposeCriterion`, and
+        `ComposeFilter` (`spec/11-fhir.md`). `context` stays out of scope.
+      - [ ] **ECL `regex:` search terms** (`snomed-ecl`): add `regex` as an
         opt-in Cargo feature (off by default so default library builds stay
         zero-dependency).
       - ~~**A `snomed-fhir` HTTP server crate**~~ — decided 2026-11-26:

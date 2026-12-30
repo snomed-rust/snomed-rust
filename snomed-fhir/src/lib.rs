@@ -13,9 +13,9 @@
 //!
 //! All three operations spec/11-fhir.md scopes are implemented:
 //! [`subsumes`], [`lookup`], [`expand`] (all five implicit value set
-//! forms, including the bare `?fhir_vs=refset`). `$expand`'s `context`
-//! parameter is out of scope for a single-system library (`spec/11`), while
-//! inline `valueSet` expansion remains not yet implemented (`tasks.md`).
+//! forms, including the bare `?fhir_vs=refset`), and [`expand_value_set`]
+//! (inline `ValueSet.compose`). `$expand`'s `context` parameter is out of
+//! scope for a single-system library (`spec/11`).
 //!
 //! # Trademarks
 //!
@@ -40,7 +40,8 @@ mod subsumes;
 
 pub use error::FhirError;
 pub use expand::{
-    expand, parse_implicit_value_set, ExpandOptions, Expansion, ExpansionContains, ImplicitValueSet,
+    expand, expand_value_set, parse_implicit_value_set, ComposeCriterion, ComposeFilter,
+    ExpandOptions, Expansion, ExpansionContains, ImplicitValueSet, ValueSetCompose,
 };
 pub use lookup::{lookup, Designation, DesignationUse, LookupProperty, LookupResult};
 pub use subsumes::{subsumes, SubsumeOutcome};

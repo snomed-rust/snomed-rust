@@ -1,5 +1,7 @@
 //! `ValueSet/$expand` (Value Set Expansion), per `spec/11-fhir.md`.
 
+use std::collections::HashSet;
+
 use snomed_core::sctid::SctId;
 use snomed_store::SnapshotStore;
 
@@ -29,8 +31,51 @@ pub enum ImplicitValueSet {
     AllRefsets,
 }
 
-/// Options for [`expand`], mirroring `$expand`'s optional input
-/// parameters this crate supports (spec/11).
+/// A FHIR `ValueSet.compose.include` or `exclude` filter over SNOMED CT
+/// ([spec/11-fhir.md](../../spec/11-fhir.md)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ComposeFilter {
+    /// `property = "concept"`, `op = "is-a"` — the concept and its descendants.
+    IsA(SctId),
+    /// `property = "concept"`, `op = "descendent-of"` — strict descendants.
+    DescendentOf(SctId),
+    /// `property = "concept"`, `op = "is-not-a"` — all loaded concepts outside `is-a`.
+    IsNotA(SctId),
+    /// `property = "concept"`, `op = "in"` — active members of the named refset.
+    InRefset(SctId),
+    /// `property = "concept"`, `op = "not-in"` — all loaded concepts not in the named refset.
+    NotInRefset(SctId),
+    /// `property = "constraint"`, `op = "="` — an ECL expression.
+    Ecl(String),
+}
+
+/// One `ValueSet.compose.include` or `ValueSet.compose.exclude` criterion
+/// ([spec/11-fhir.md](../../spec/11-fhir.md)).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComposeCriterion {
+    /// Code system URI; MUST equal [`SNOMED_CT_SYSTEM`] (spec/11 rule 1).
+    pub system: String,
+    /// Explicit enumerated concept codes (`concept`).
+    pub concepts: Vec<SctId>,
+    /// Property filters (`filter`), intersected (AND'd) together.
+    pub filters: Vec<ComposeFilter>,
+}
+
+/// A typed FHIR `ValueSet.compose` model for inline `$expand`
+/// ([spec/11-fhir.md](../../spec/11-fhir.md)).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct ValueSetCompose {
+    /// `compose.inactive`: `Some(false)` excludes inactive concepts even when
+    /// `ExpandOptions::active_only` is `false`.
+    pub inactive: Option<bool>,
+    /// Criteria whose matched sets are unioned (OR'd).
+    pub include: Vec<ComposeCriterion>,
+    /// Criteria subtracted from the included union.
+    pub exclude: Vec<ComposeCriterion>,
+}
+
+/// Options for [`expand`] and [`expand_value_set`], mirroring `$expand`'s
+/// optional input parameters this crate supports (spec/11).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExpandOptions<'a> {
     /// `activeOnly` — exclude inactive concepts when `true`.
@@ -178,7 +223,104 @@ pub fn expand(
     options: &ExpandOptions,
 ) -> Result<Expansion, FhirError> {
     let value_set = parse_implicit_value_set(url)?;
-    let mut filtered = candidate_ids(store, &value_set)?;
+    let candidates = candidate_ids(store, &value_set)?;
+    finalize_expansion(store, candidates, options)
+}
+
+/// Expands an inline FHIR `ValueSet.compose` model, per spec/11's `$expand`
+/// section. Separate `include` criteria are unioned, multiple `filters`
+/// within one criterion are intersected, and `exclude` criteria are
+/// subtracted from the union before applying `activeOnly`, `filter`, and
+/// paging (spec/11 rules 1, 5, 6, and 7).
+///
+/// # Errors
+///
+/// Returns [`FhirError::UnsupportedSystem`] if any `include` or `exclude`
+/// criterion names a system other than [`SNOMED_CT_SYSTEM`],
+/// [`FhirError::InvalidEcl`] if an [`ComposeFilter::Ecl`] fails to parse, or
+/// [`FhirError::InvalidPaging`] if paging parameters are invalid.
+pub fn expand_value_set(
+    store: &SnapshotStore,
+    compose: &ValueSetCompose,
+    options: &ExpandOptions,
+) -> Result<Expansion, FhirError> {
+    let mut candidates = HashSet::new();
+    for criterion in &compose.include {
+        candidates.extend(evaluate_criterion(store, criterion)?);
+    }
+    for criterion in &compose.exclude {
+        let excluded = evaluate_criterion(store, criterion)?;
+        candidates.retain(|id| !excluded.contains(id));
+    }
+    let mut effective = *options;
+    if compose.inactive == Some(false) {
+        effective.active_only = true;
+    }
+    finalize_expansion(store, candidates.into_iter().collect(), &effective)
+}
+
+fn evaluate_criterion(
+    store: &SnapshotStore,
+    criterion: &ComposeCriterion,
+) -> Result<HashSet<SctId>, FhirError> {
+    if criterion.system != SNOMED_CT_SYSTEM {
+        return Err(FhirError::UnsupportedSystem(criterion.system.clone()));
+    }
+    let mut result: Option<HashSet<SctId>> = if criterion.concepts.is_empty() {
+        None
+    } else {
+        Some(criterion.concepts.iter().copied().collect())
+    };
+    for filter in &criterion.filters {
+        let matched = evaluate_compose_filter(store, filter)?;
+        result = Some(match result {
+            Some(mut current) => {
+                current.retain(|id| matched.contains(id));
+                current
+            }
+            None => matched,
+        });
+    }
+    Ok(result.unwrap_or_else(|| store.concepts().map(|c| c.id).collect()))
+}
+
+fn evaluate_compose_filter(
+    store: &SnapshotStore,
+    filter: &ComposeFilter,
+) -> Result<HashSet<SctId>, FhirError> {
+    Ok(match filter {
+        ComposeFilter::IsA(id) => store.descendants(*id).into_iter().chain([*id]).collect(),
+        ComposeFilter::DescendentOf(id) => store.descendants(*id),
+        ComposeFilter::IsNotA(id) => {
+            let mut excluded = store.descendants(*id);
+            excluded.insert(*id);
+            store
+                .concepts()
+                .map(|c| c.id)
+                .filter(|cid| !excluded.contains(cid))
+                .collect()
+        }
+        ComposeFilter::InRefset(id) => store.refset_members(*id).collect(),
+        ComposeFilter::NotInRefset(id) => {
+            let members: HashSet<SctId> = store.refset_members(*id).collect();
+            store
+                .concepts()
+                .map(|c| c.id)
+                .filter(|cid| !members.contains(cid))
+                .collect()
+        }
+        ComposeFilter::Ecl(text) => {
+            let expr = snomed_ecl::parse(text).map_err(|e| FhirError::InvalidEcl(e.to_string()))?;
+            snomed_ecl::evaluate(&expr, store)
+        }
+    })
+}
+
+fn finalize_expansion(
+    store: &SnapshotStore,
+    mut filtered: Vec<SctId>,
+    options: &ExpandOptions,
+) -> Result<Expansion, FhirError> {
     filtered.sort_unstable();
     // A populated refset can also have an explicit descriptor (spec/11 rule 8).
     filtered.dedup();
@@ -1048,6 +1190,130 @@ mod tests {
         assert!(matches!(
             parse_implicit_value_set(SNOMED_CT_SYSTEM),
             Err(FhirError::UnsupportedValueSet(_))
+        ));
+    }
+
+    #[test]
+    fn expand_value_set_handles_concepts_filters_exclude_and_inactive() {
+        use snomed_rf2::refset::{RefsetMemberCore, SimpleRefsetMember};
+
+        let refset = SctId::compose(8201, ComponentType::Concept, None).unwrap();
+        let unknown = SctId::compose(8202, ComponentType::Concept, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT, true));
+        b.add_concept(concept(FINDING, true));
+        b.add_concept(concept(DISEASE, false));
+        b.add_concept(concept(refset, true));
+        b.add_description(fsn(2001, ROOT, "SNOMED CT Concept (SNOMED RT+CTV3)"));
+        b.add_description(fsn(2002, FINDING, "Clinical finding (finding)"));
+        b.add_description(fsn(2003, DISEASE, "Disease (disorder)"));
+        b.add_relationship(is_a(1, FINDING, ROOT));
+        b.add_relationship(is_a(2, DISEASE, FINDING));
+        b.add_simple_member(SimpleRefsetMember {
+            core: RefsetMemberCore {
+                id: MemberId::from_u128(42),
+                effective_time: EffectiveTime::new_unchecked(20190731),
+                active: true,
+                module_id: constants::CORE_MODULE,
+                refset_id: refset,
+                referenced_component_id: DISEASE,
+            },
+        });
+        let store = b.build();
+
+        let sct = |concepts: Vec<SctId>, filters: Vec<ComposeFilter>| ComposeCriterion {
+            system: SNOMED_CT_SYSTEM.to_string(),
+            concepts,
+            filters,
+        };
+        let codes = |compose: &ValueSetCompose, options: &ExpandOptions| {
+            expand_value_set(&store, compose, options)
+                .unwrap()
+                .contains
+                .into_iter()
+                .map(|c| c.code)
+                .collect::<Vec<_>>()
+        };
+
+        // Empty criterion matches every loaded concept; compose.inactive=Some(false) excludes DISEASE.
+        let all_active = ValueSetCompose {
+            inactive: Some(false),
+            include: vec![sct(vec![], vec![])],
+            exclude: vec![],
+        };
+        assert_eq!(
+            codes(&all_active, &ExpandOptions::default()),
+            vec![refset, ROOT, FINDING]
+        );
+
+        // Enumerated concepts intersected with a filter, unioned with another include, minus exclude.
+        // Unknown concepts are omitted per spec/11 rule 6.
+        let composed = ValueSetCompose {
+            inactive: None,
+            include: vec![
+                sct(
+                    vec![FINDING, DISEASE, unknown],
+                    vec![ComposeFilter::IsA(FINDING)],
+                ),
+                sct(vec![], vec![ComposeFilter::DescendentOf(ROOT)]),
+            ],
+            exclude: vec![sct(vec![], vec![ComposeFilter::InRefset(refset)])],
+        };
+        assert_eq!(codes(&composed, &ExpandOptions::default()), vec![FINDING]);
+
+        // Multiple filters within one criterion are AND'd: IsNotA + NotInRefset + Ecl.
+        let multi = ValueSetCompose {
+            inactive: None,
+            include: vec![sct(
+                vec![],
+                vec![
+                    ComposeFilter::IsNotA(DISEASE),
+                    ComposeFilter::NotInRefset(refset),
+                    ComposeFilter::Ecl(format!("<< {ROOT}")),
+                ],
+            )],
+            exclude: vec![],
+        };
+        assert_eq!(
+            codes(&multi, &ExpandOptions::default()),
+            vec![ROOT, FINDING]
+        );
+
+        // Foreign system in include or exclude returns UnsupportedSystem (spec/11 rule 1).
+        let foreign_inc = ValueSetCompose {
+            include: vec![ComposeCriterion {
+                system: "http://loinc.org".to_string(),
+                concepts: vec![],
+                filters: vec![],
+            }],
+            ..Default::default()
+        };
+        assert!(matches!(
+            expand_value_set(&store, &foreign_inc, &ExpandOptions::default()),
+            Err(FhirError::UnsupportedSystem(s)) if s == "http://loinc.org"
+        ));
+        let foreign_exc = ValueSetCompose {
+            include: vec![sct(vec![ROOT], vec![])],
+            exclude: vec![ComposeCriterion {
+                system: "http://loinc.org".to_string(),
+                concepts: vec![],
+                filters: vec![],
+            }],
+            ..Default::default()
+        };
+        assert!(matches!(
+            expand_value_set(&store, &foreign_exc, &ExpandOptions::default()),
+            Err(FhirError::UnsupportedSystem(s)) if s == "http://loinc.org"
+        ));
+
+        // Invalid ECL in a ComposeFilter::Ecl returns InvalidEcl (spec/11 rule 5).
+        let bad_ecl = ValueSetCompose {
+            include: vec![sct(vec![], vec![ComposeFilter::Ecl("<<<".to_string())])],
+            ..Default::default()
+        };
+        assert!(matches!(
+            expand_value_set(&store, &bad_ecl, &ExpandOptions::default()),
+            Err(FhirError::InvalidEcl(_))
         ));
     }
 }

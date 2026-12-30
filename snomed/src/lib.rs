@@ -111,9 +111,10 @@ pub mod prelude {
 
     #[cfg(feature = "fhir")]
     pub use snomed_fhir::{
-        expand, lookup, parse_implicit_value_set, subsumes, Designation, DesignationUse,
-        ExpandOptions, Expansion, ExpansionContains, FhirError, ImplicitValueSet, LookupProperty,
-        LookupResult, SubsumeOutcome, SNOMED_CT_SYSTEM,
+        expand, expand_value_set, lookup, parse_implicit_value_set, subsumes, ComposeCriterion,
+        ComposeFilter, Designation, DesignationUse, ExpandOptions, Expansion, ExpansionContains,
+        FhirError, ImplicitValueSet, LookupProperty, LookupResult, SubsumeOutcome, ValueSetCompose,
+        SNOMED_CT_SYSTEM,
     };
 
     #[cfg(feature = "owl")]

@@ -249,20 +249,24 @@ active description terms — a deliberate simplification versus FHIR's
 such, not claimed to be feature-complete text search. An empty `filter` is no
 filter: concepts without an active description stay in the result.
 
-**Not implemented**, for two different reasons:
+**Inline `valueSet` expansion (`expand_value_set`)** ✅ accepts a typed
+`ValueSetCompose` model (`include`/`exclude` criteria, each with `system`,
+enumerated `concepts`, and `ComposeFilter` variants `IsA`, `DescendentOf`,
+`IsNotA`, `InRefset`, `NotInRefset`, and `Ecl`, plus optional `inactive`).
+Separate `include` criteria are unioned, multiple `filters` within one
+criterion are intersected, and `exclude` criteria are subtracted before
+applying `activeOnly`, `filter`, and paging. A criterion with empty
+`concepts` and `filters` matches every concept in the snapshot. Any
+criterion whose `system` is not `http://snomed.info/sct` is rejected with
+`FhirError::UnsupportedSystem` (rule 1).
+
+**Not implemented:**
 
 - **`context`-based expansion** (resolving which value set applies at a
   point of use — a questionnaire item, a profile element) is **out of
   scope permanently**, not pending. It needs a resource repository to
   resolve the context against, which is a hosting server's job; this
   crate never sees FHIR resources.
-- **Inline `valueSet` expansion** (a `ValueSet` resource in the request
-  rather than a `url`) is pending, and the shape it would take is already
-  determined by this crate's own precedent: not a JSON parser, but a
-  typed `compose` model (include/exclude, each with a system, concept
-  list, and filters) that the hosting server maps its JSON onto — the
-  same "caller supplies the context only it has" pattern `version`,
-  `language_refset`, and `nnf_report` follow. No dependency required.
 
 ## Rules (normative for `snomed-fhir`)
 

@@ -196,12 +196,12 @@ deliberate simplification, not full-text search. `total` always reflects
 the *pre-paging* match count, so a caller can tell "3 total, showing 1"
 apart from "1 total".
 
-## What's not implemented yet
+## Inline `ValueSet.compose` expansion
 
-Scoped in `spec/11-fhir.md`, not yet built (see the root `tasks.md`):
-
-- `$expand`'s inline `valueSet` expansion (a `ValueSet` resource body given
-  directly in the request rather than referenced by `url`).
+`expand_value_set` expands a typed `ValueSetCompose` model (`include` and
+`exclude` `ComposeCriterion` lists with `ComposeFilter` variants `IsA`,
+`DescendentOf`, `IsNotA`, `InRefset`, `NotInRefset`, and `Ecl`) without a
+JSON parser or external dependencies.
 
 `$expand`'s `context` parameter is permanently out of scope for a
 single-system terminology library (`spec/11`).

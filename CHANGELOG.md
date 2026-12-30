@@ -14,6 +14,13 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+### Added
+
+- `snomed-fhir`: `expand_value_set` expands an inline `ValueSetCompose`
+  model (`ComposeCriterion`, `ComposeFilter`) with `include`, `exclude`,
+  `inactive`, concept lists, hierarchy/refset/ECL filters, and standard
+  `$expand` filtering and paging (`spec/11-fhir.md`).
+
 ## [0.69.0] — 2026-12-29
 
 ### Changed
