@@ -7,30 +7,55 @@ import sys
 from pathlib import Path
 
 
-def check_graph(root, extra_args, allowed_by_crate):
+def check(root):
+    cargo = os.environ.get("CARGO", "cargo")
+
+    # 1. Resolved default-feature graph (offline): library crates have zero
+    #    external dependencies; only snomed-cli depends on clap.
     graph = json.loads(subprocess.check_output([
-        os.environ.get("CARGO", "cargo"), "metadata", "--format-version=1",
-        *extra_args, "--locked", "--offline",
+        cargo, "metadata", "--format-version=1", "--locked", "--offline",
     ], cwd=root))
     members = set(graph["workspace_members"])
     packages = {p["id"]: p for p in graph["packages"]}
     nodes = {n["id"]: n for n in graph["resolve"]["nodes"]}
     for member in sorted(members):
         name = packages[member]["name"]
-        external = sorted(packages[d]["name"] for d in nodes[member]["dependencies"] if d not in members)
-        allowed = allowed_by_crate.get(name, [])
+        external = sorted(
+            packages[d]["name"] for d in nodes[member]["dependencies"] if d not in members
+        )
+        allowed = ["clap"] if name == "snomed-cli" else []
         if external != allowed:
             raise SystemExit(
-                f"{name} ({' '.join(extra_args) or 'default features'}): "
-                f"external dependencies {external}, expected {allowed}"
+                f"{name} (default features): external dependencies {external}, expected {allowed}"
             )
 
-
-def check(root):
-    # Default features: library crates stay zero-dependency; only snomed-cli uses clap.
-    check_graph(root, [], {"snomed-cli": ["clap"]})
-    # All features: snomed-ecl may additionally opt into regex.
-    check_graph(root, ["--all-features"], {"snomed-cli": ["clap"], "snomed-ecl": ["regex"]})
+    # 2. Declared dependencies across all tables (normal, dev, build, target,
+    #    renamed, and optional) without requiring optional crates to be
+    #    downloaded in an offline default-feature build.
+    no_deps = json.loads(subprocess.check_output([
+        cargo, "metadata", "--format-version=1", "--no-deps", "--offline",
+    ], cwd=root))
+    workspace_names = {p["name"] for p in no_deps["packages"]}
+    for pkg in sorted(no_deps["packages"], key=lambda p: p["name"]):
+        name = pkg["name"]
+        required = sorted({
+            d["name"] for d in pkg["dependencies"]
+            if d["name"] not in workspace_names and not d["optional"]
+        })
+        optional = sorted({
+            d["name"] for d in pkg["dependencies"]
+            if d["name"] not in workspace_names and d["optional"]
+        })
+        allowed_required = ["clap"] if name == "snomed-cli" else []
+        allowed_optional = ["regex"] if name == "snomed-ecl" else []
+        if required != allowed_required:
+            raise SystemExit(
+                f"{name} (required): external dependencies {required}, expected {allowed_required}"
+            )
+        if optional != allowed_optional:
+            raise SystemExit(
+                f"{name} (optional): external dependencies {optional}, expected {allowed_optional}"
+            )
 
 
 if __name__ == "__main__":
