@@ -80,10 +80,9 @@ workspace dependency-free. The maintainer then chose clap (plan.md,
 - `validate` (backed by `SnapshotStore::validate()` /
   `validate_with_module_versions()`) checks dangling description and
   relationship references, IS-A cycles (`spec/07` rule 3), active
-  concepts with no parents or only inactive parents (`spec/07` rule 2), and Module Dependency
+  concepts with no parents or only inactive parents (`spec/07` rule 2), Module Dependency
   refset rows (`spec/08` rule 5, via `--module-version <id>=<YYYYMMDD>`),
-  but not refset `referencedComponentId` references — documented gap, see
-  `agents/store-engineer.md`.
+  and what reference set members point at (`spec/08` rule 6).
 - ECL expressions must be passed as a single (shell-quoted) argument; no
   multi-arg reassembly.
 

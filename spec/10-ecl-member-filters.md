@@ -2,8 +2,8 @@
 
 Split out of [10-ecl-filters.md](10-ecl-filters.md), which had outgrown
 one file as `memberFieldFilter` columns accumulated. This covers what
-each `{{ M ... }}` filter kind matches; the grammar productions and the
-normative rules (spec/10 rule 18 and the rest) stay in
+each `{{ M ... }}` filter kind matches, and the field selection
+`^ [..]`; the normative rules (spec/10 rule 18 and the rest) stay in
 [10-ecl.md](10-ecl.md), and this file is normative in exactly the same
 way. `{{ C ... }}` concept filters and `{{ D ... }}` description filters
 are documented in [10-ecl-filters.md](10-ecl-filters.md).
@@ -16,11 +16,8 @@ unless the block filters on `active`: rule 2) satisfying every filter in the blo
 memberFilter (, memberFilter)* }}` restricts `^R concepts`'s result
 refsets the same way, against the row that connects each candidate
 refset to `concepts`. Unlike `{{ C }}`/`{{ D }}`, it attaches only
-directly to `^`'s or `^R`'s operand (see 10-ecl.md's grammar excerpt and
-rule 18), and a `constraintOperator` before `^`/`^R` applies *after* the
-member filter, not before it. 10-ecl.md's "`{{ M ... }}` after `^R`"
-section has the mechanics specific to that direction — a different row
-per candidate, not one shared lookup.
+directly to `^`'s or `^R`'s operand (see "Grammar position" below and
+spec/10 rule 18).
 
 `moduleFilter`, `effectiveTimeFilter`, and `activeFilter` are
 implemented — the three `memberFilter` kinds that ask about a column
@@ -66,8 +63,8 @@ for `^`'s form and identical for `^R`'s:
    what makes a retired membership reachable when a query actually wants
    one.
 
-The fourth grammar alternative, `memberFieldFilter` (a refset-type-specific
-column), is not one shape but five in the official grammar, chosen by the
+The fourth grammar alternative, `memberFieldFilter` (a named column),
+is not one shape but five in the official grammar, chosen by the
 named column's own semantic type (confirmed against the official ABNF,
 `syntax/abnf-brief.txt`): `expressionComparisonOperator ws
 subExpressionConstraint` (a concept reference), `numericComparisonOperator
@@ -77,7 +74,16 @@ typedSearchTermSet)`, `booleanComparisonOperator ws booleanValue`, or
 kinds are
 implemented, spanning all five shapes (string has eighteen,
 concept reference has twelve, numeric has five, boolean has one, time
-has two):
+has two), each a refset-type-specific column. One more is a column every
+row shares:
+
+- `referencedComponentId (=|!=) subExpressionConstraint` — matches rows
+  whose `referencedComponentId` is (or is not) in the evaluated set, as
+  in official example 10.1.4. It is tested on every candidate row of any
+  type. The value is a set of concepts, so it cannot name a description
+  or relationship.
+
+The type-specific kinds:
 
 - `mapTarget (=|!=) (typedSearchTerm | typedSearchTermSet)` — the same
   `match:`/`wild:`/`exact:` search-term grammar `{{ D term }}` uses,
@@ -523,3 +529,115 @@ Other field names remain extensible under the official `1*alpha`
 `refsetFieldName` grammar, but a field without a typed row in this
 workspace is rejected rather than guessed (see
 `spec/10-ecl-unimplemented.md`).
+
+## Grammar position
+
+Grammatically, `memberFilterConstraint` sits *inside* the
+`refsetOperator` branch, not in the trailing `*(conceptFilterConstraint |
+descriptionFilterConstraint)` loop every `subExpressionConstraint`
+shares:
+
+```
+subExpressionConstraint = [constraintOperator ws] ( ( [refsetOperator ws]
+    (eclFocusConcept / "(" ws expressionConstraint ws ")")
+    *(ws memberFilterConstraint)) / ... ) *(ws (descriptionFilterConstraint
+    / conceptFilterConstraint)) ...
+memberFilterConstraint = "{{" ws ("m" / "M") ws memberFilter
+    *(ws "," ws memberFilter) ws "}}"
+memberFilter = moduleFilter / effectiveTimeFilter / activeFilter
+    / memberFieldFilter
+```
+
+Two consequences follow directly from that position, both load-bearing
+(rule 18):
+
+- **A `constraintOperator` before `^`/`^R` applies *after* `{{ M }}`.**
+  `< ^ X {{ M f }}` parses as `constraintOperator` wrapping
+  `(refsetOperator X) *(memberFilterConstraint f)` as a whole — filter the
+  raw members first, *then* union the hierarchy operator over the
+  filtered result — the same order rule 16 already establishes for `<`
+  and plain `^`, one layer further in; `^R` follows the same order. This
+  crate's parser reflects that order structurally: `parse_operated_focus`
+  builds `Operated { op, inner: MemberOf { X } }` (or `RefsetContaining`)
+  for `< ^ X` (or `< ^R X`), and attaching `{{ M f }}` afterward reaches
+  through the `Operated` wrapper to filter `inner` and rebuilds the same
+  wrapper around the result, rather than wrapping outside it.
+- **`{{ M }}` can only follow `^`/`^R` itself, or a previous `{{ M }}`
+  block** (the grammar's `*(ws memberFilterConstraint)` lets several
+  chain, conjoined). Anywhere else `{{ M ... }}` might appear — after a
+  plain focus, after `{{ C }}`/`{{ D }}`, after a parenthesized
+  expression — is not a `memberFilterConstraint` position at all, so it
+  is a parse error (`EclError::UnexpectedToken`): the grammar itself
+  doesn't allow it there, independent of what this crate has built.
+
+A candidate matches when **one** of the member rows the filter tests
+satisfies every filter in the block together — mirroring `{{ D }}`'s
+"same description" rule (rule 14) one level down, since a component (or,
+for `^R`, a refset) can have more than one qualifying member row (a map
+with several targets, say). Absent an explicit `active` filter of its
+own, the candidate rows are **active only** — the same implicit default
+`{{ D }}` already has, applied here so a query that never mentions
+`active` cannot be surprised by a retired membership; writing
+`active = false` (or `= *`) is what makes the wider, inactive-inclusive
+candidate set the right one to scan.
+
+## `{{ M ... }}` after `^R`: a different row per candidate
+
+After `^`, the row a filter tests is unambiguous: the one that makes a
+component a member of the (fixed) resolved refset. After `^R`, each
+*result* is itself a different refset, so the row a filter tests is "the
+row, in this candidate refset, that references the operand concept" —
+different per candidate, not one shared lookup. `^R X {{ M ... }}` is
+therefore evaluated concept-by-concept: for every concept in `X` (the
+literal id for `RefsetOperand::Id`, the evaluated set for `Expression`,
+every concept with any refset membership at all for `Wildcard`), the
+candidate refsets come from `refsets_containing` (active-only, the
+default) or `member_refsets` (once the block states its own `active`
+filter — the inactive-inclusive reverse `refsets_containing` doesn't
+provide, spec/09 rule 4), and each candidate's own row referencing that
+concept is tested against the filters exactly as `^`'s `{{ M }}` tests a
+component's own row. `^R * {{ M active = false }}` — no single operand
+concept, and asking for inactive rows — is the combination that actually
+needs the new index end to end: `SnapshotStore::all_member_concepts`
+enumerates the candidates `refset_ids()`/`refset_members()`'s
+active-only wildcard path could never reach.
+
+## Field selection (`^ [..]`)
+
+`^ [a, b] refsets` returns columns of the matching member rows rather than
+their referenced components; `{{ M }}` blocks restrict the rows as above.
+A name is matched in any letter case and stored in its canonical spelling
+(spec/10 rule 22). These are all the names, by what the column holds:
+
+- Component ids (the *concept-valued* columns): `acceptabilityId`,
+  `attributeDescription`, `attributeType`, `contentTypeId`,
+  `correlationId`, `descriptionFormat`, `domainId`, `mapCategoryId`,
+  `moduleId`, `mrcmRuleRefsetId`, `referencedComponentId`, `refsetId`,
+  `ruleStrengthId`, `targetComponentId`, `typeId`, `valueId`.
+- UUIDs: `id`, `referencedMemberId`.
+- Strings: `attributeCardinality`, `attributeInGroupCardinality`,
+  `attributeRule`, `domainConstraint`,
+  `domainTemplateForPostcoordination`,
+  `domainTemplateForPrecoordination`, `guideURL`, `languageDialectCode`,
+  `mapAdvice`, `mapRule`, `mapTarget`, `owlExpression`, `parentDomain`,
+  `proximalPrimitiveConstraint`, `proximalPrimitiveRefinement`,
+  `rangeConstraint`, `value`.
+- Numbers, Booleans, and dates: `active`, `attributeOrder`,
+  `descriptionLength`, `effectiveTime`, `grouped`, `mapGroup`,
+  `mapPriority`, `order`, `sourceEffectiveTime`, `targetEffectiveTime`.
+
+`[*]` is every non-metadata column of the row: all but `id`,
+`effectiveTime`, `active`, `moduleId`, and `refsetId`.
+
+`evaluate_fields` returns one `MemberFieldRow` per matching member row,
+sorted, including rows that select equal values. A row that carries none
+of the named columns is left out. Any other expression is an error, not an
+empty list. A selection is a set of concepts only
+when it names exactly one concept-valued column (spec/10 rule 23): that is
+the only selection allowed inside another expression, and the only one
+`evaluate_concepts` accepts. `evaluate` keeps the component ids among a
+whole-expression selection's values and drops the rest, so a caller that
+needs concepts uses `evaluate_concepts`.
+
+`acceptabilityId` is the row's own value, so two active language rows for one
+description can report different ones.

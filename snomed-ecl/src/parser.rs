@@ -4,11 +4,11 @@ use snomed_core::sctid::{ComponentType, SctId};
 use snomed_core::time::EffectiveTime;
 
 use crate::ast::{
-    AcceptabilityValue, ActiveFilter, ActiveValue, AttributeComparison, AttributeConstraint,
-    AttributeGroup, BooleanFieldFilter, Cardinality, ConceptFilterKind, DefinitionStatusFilter,
-    DefinitionStatusValue, DescriptionFilterKind, DescriptionTypeValue, DialectEntry,
-    DialectFilter, EffectiveTimeFilter, ExpressionConstraint, FieldSelection, FocusConcept,
-    HierarchyOp, HistorySupplement, LanguageFilter, MemberFilterKind, ModuleFilter,
+    refset_column, AcceptabilityValue, ActiveFilter, ActiveValue, AttributeComparison,
+    AttributeConstraint, AttributeGroup, BooleanFieldFilter, Cardinality, ConceptFilterKind,
+    DefinitionStatusFilter, DefinitionStatusValue, DescriptionFilterKind, DescriptionTypeValue,
+    DialectEntry, DialectFilter, EffectiveTimeFilter, ExpressionConstraint, FieldSelection,
+    FocusConcept, HierarchyOp, HistorySupplement, LanguageFilter, MemberFilterKind, ModuleFilter,
     NumericComparisonOp, NumericFieldFilter, RefinementConstraint, RefsetOperand, SchemeAliasMap,
     SearchTerm, SearchType, SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
 };
@@ -96,9 +96,16 @@ pub fn parse_with_aliases(
         aliases,
         depth: 0,
         deepest: 0,
+        unprojected: Vec::new(),
     };
     let expr = parser.parse_expression_constraint()?;
     parser.expect_eof()?;
+    // Such a selection is allowed only as the whole expression, which is
+    // then the first one recorded (spec/10 rule 23).
+    let allowed = usize::from(!expr.is_concept_valued());
+    if let Some(&pos) = parser.unprojected.iter().skip(allowed).last() {
+        return Err(EclError::NestedFieldSelection { pos });
+    }
     Ok(expr)
 }
 
@@ -114,7 +121,83 @@ struct Parser<'a> {
     /// `depth`. A chain nests its focus deeper without recursing here, so
     /// `depth` alone would miss it — see [`Parser::measured`].
     deepest: u32,
+    /// The `^` position of each field selection that is not a set of
+    /// concepts, in source order.
+    unprojected: Vec<usize>,
 }
+
+/// The value shape a `memberFieldFilter` column takes (spec/10 rule 18),
+/// with the [`MemberFilterKind`] it builds.
+#[derive(Clone, Copy)]
+enum MemberField {
+    Concept(fn(ModuleFilter) -> MemberFilterKind),
+    Term(fn(TermFilter) -> MemberFilterKind),
+    Numeric(fn(NumericFieldFilter) -> MemberFilterKind),
+    Boolean(fn(BooleanFieldFilter) -> MemberFilterKind),
+    Time(fn(EffectiveTimeFilter) -> MemberFilterKind),
+}
+
+/// The `memberFieldFilter` columns spelled as words; `typeId` lexes as a
+/// keyword. Matched case-sensitively.
+const MEMBER_FIELDS: &[(&str, MemberField)] = {
+    use MemberField::{Boolean, Concept, Numeric, Term, Time};
+    use MemberFilterKind as K;
+    &[
+        ("referencedComponentId", Concept(K::ReferencedComponentId)),
+        ("mapTarget", Term(K::MapTarget)),
+        ("correlationId", Concept(K::CorrelationId)),
+        ("mapGroup", Numeric(K::MapGroup)),
+        ("mapPriority", Numeric(K::MapPriority)),
+        ("mapRule", Term(K::MapRule)),
+        ("mapAdvice", Term(K::MapAdvice)),
+        ("mapCategoryId", Concept(K::MapCategoryId)),
+        ("targetComponentId", Concept(K::TargetComponentId)),
+        ("valueId", Concept(K::ValueId)),
+        ("owlExpression", Term(K::OwlExpression)),
+        ("order", Numeric(K::Order)),
+        ("mrcmRuleRefsetId", Concept(K::MrcmRuleRefsetId)),
+        ("attributeDescription", Concept(K::AttributeDescription)),
+        ("attributeType", Concept(K::AttributeType)),
+        ("attributeOrder", Numeric(K::AttributeOrder)),
+        ("descriptionFormat", Concept(K::DescriptionFormat)),
+        ("descriptionLength", Numeric(K::DescriptionLength)),
+        ("domainConstraint", Term(K::DomainConstraint)),
+        ("parentDomain", Term(K::ParentDomain)),
+        (
+            "proximalPrimitiveConstraint",
+            Term(K::ProximalPrimitiveConstraint),
+        ),
+        (
+            "proximalPrimitiveRefinement",
+            Term(K::ProximalPrimitiveRefinement),
+        ),
+        (
+            "domainTemplateForPrecoordination",
+            Term(K::DomainTemplateForPrecoordination),
+        ),
+        (
+            "domainTemplateForPostcoordination",
+            Term(K::DomainTemplateForPostcoordination),
+        ),
+        ("guideURL", Term(K::GuideUrl)),
+        ("domainId", Concept(K::DomainId)),
+        ("ruleStrengthId", Concept(K::RuleStrengthId)),
+        ("contentTypeId", Concept(K::ContentTypeId)),
+        ("grouped", Boolean(K::Grouped)),
+        ("attributeCardinality", Term(K::AttributeCardinality)),
+        (
+            "attributeInGroupCardinality",
+            Term(K::AttributeInGroupCardinality),
+        ),
+        ("sourceEffectiveTime", Time(K::SourceEffectiveTime)),
+        ("targetEffectiveTime", Time(K::TargetEffectiveTime)),
+        ("rangeConstraint", Term(K::RangeConstraint)),
+        ("attributeRule", Term(K::AttributeRule)),
+        ("languageDialectCode", Term(K::LanguageDialectCode)),
+        ("referencedMemberId", Term(K::ReferencedMemberId)),
+        ("value", Term(K::Value)),
+    ]
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ConstraintOperator {
@@ -135,6 +218,11 @@ enum ConstraintOperator {
 /// nesting while staying well inside a thread's default stack budget even
 /// under the fuzz targets' AddressSanitizer instrumentation, which is what
 /// first caught the unbounded case (`fuzz/fuzz_targets/ecl_parse.rs`).
+///
+/// Fitting 100 levels in a 2 MiB thread's stack also depends on every
+/// function on the recursive path having a small frame in an unoptimized
+/// build — hence one function per production alternative rather than one
+/// large `match`. `tests/stack_depth` holds this.
 ///
 /// The same limit bounds the depth of the *tree*, because
 /// [`crate::evaluate`] recurses over it: a dotted or `{{ }}` chain is parsed
@@ -280,65 +368,78 @@ impl Parser<'_> {
     /// rule 5). `,` lexes as `AND` (an alternate spelling in the official
     /// grammar).
     fn parse_expression_constraint(&mut self) -> Result<ExpressionConstraint, EclError> {
-        let (first, mut height) = self.measured(Self::parse_sub_expression_constraint)?;
-
-        // `dottedExpressionConstraint = subExpressionConstraint
-        // 1*(ws dottedExpressionAttribute)` — an alternative to
-        // `compoundExpressionConstraint`, not a suffix of one, so a dotted
-        // chain ends the expression: `A . x AND B` needs parentheses, and
-        // falls out here as a leftover `AND` for `expect_eof` to name.
-        if matches!(self.peek().kind, TokenKind::Dot) {
-            let mut expr = first;
-            while matches!(self.peek().kind, TokenKind::Dot) {
-                self.advance()?;
-                let (attribute, attribute_height) =
-                    self.measured(Self::parse_sub_expression_constraint)?;
-                height = self.wrap_chain_link(height.max(attribute_height))?;
-                expr = ExpressionConstraint::Dotted {
-                    focus: Box::new(expr),
-                    attribute: Box::new(attribute),
-                };
-            }
-            return Ok(expr);
-        }
-
-        match &self.peek().kind {
-            TokenKind::And => {
-                let mut items = vec![first];
-                while matches!(self.peek().kind, TokenKind::And) {
-                    self.advance_boolean()?;
-                    items.push(self.parse_sub_expression_constraint()?);
-                }
-                self.reject_trailing_compound_operator("AND")?;
-                Ok(ExpressionConstraint::And(items))
-            }
-            TokenKind::Or => {
-                let mut items = vec![first];
-                while matches!(self.peek().kind, TokenKind::Or) {
-                    self.advance_boolean()?;
-                    items.push(self.parse_sub_expression_constraint()?);
-                }
-                self.reject_trailing_compound_operator("OR")?;
-                Ok(ExpressionConstraint::Or(items))
-            }
-            TokenKind::Minus => {
-                self.advance_boolean()?;
-                let second = self.parse_sub_expression_constraint()?;
-                if matches!(
-                    self.peek().kind,
-                    TokenKind::And | TokenKind::Or | TokenKind::Minus
-                ) {
-                    return Err(EclError::ExclusionTakesTwoOperands {
-                        pos: self.peek().pos,
-                    });
-                }
-                Ok(ExpressionConstraint::Minus(
-                    Box::new(first),
-                    Box::new(second),
-                ))
-            }
+        let (first, height) = self.measured(Self::parse_sub_expression_constraint)?;
+        // One function per continuation: this one recurses, and in an
+        // unoptimized build a shared frame would hold the locals of every
+        // arm at every level (spec/10 rule 19).
+        match self.peek().kind {
+            TokenKind::Dot => self.parse_dotted_chain(first, height),
+            TokenKind::And => self.parse_boolean_chain(first, "AND", ExpressionConstraint::And),
+            TokenKind::Or => self.parse_boolean_chain(first, "OR", ExpressionConstraint::Or),
+            TokenKind::Minus => self.parse_exclusion(first),
             _ => Ok(first),
         }
+    }
+
+    /// `dottedExpressionConstraint = subExpressionConstraint
+    /// 1*(ws dottedExpressionAttribute)` — an alternative to
+    /// `compoundExpressionConstraint`, not a suffix of one, so a dotted
+    /// chain ends the expression: `A . x AND B` needs parentheses, and
+    /// falls out here as a leftover `AND` for `expect_eof` to name.
+    fn parse_dotted_chain(
+        &mut self,
+        mut expr: ExpressionConstraint,
+        mut height: u32,
+    ) -> Result<ExpressionConstraint, EclError> {
+        while matches!(self.peek().kind, TokenKind::Dot) {
+            self.advance()?;
+            let (attribute, attribute_height) =
+                self.measured(Self::parse_sub_expression_constraint)?;
+            height = self.wrap_chain_link(height.max(attribute_height))?;
+            expr = ExpressionConstraint::Dotted {
+                focus: Box::new(expr),
+                attribute: Box::new(attribute),
+            };
+        }
+        Ok(expr)
+    }
+
+    /// A chain of `first_op`, whose operator is the current token.
+    fn parse_boolean_chain(
+        &mut self,
+        first: ExpressionConstraint,
+        first_op: &'static str,
+        build: fn(Vec<ExpressionConstraint>) -> ExpressionConstraint,
+    ) -> Result<ExpressionConstraint, EclError> {
+        let operator = self.peek().kind.clone();
+        let mut items = vec![first];
+        while self.peek().kind == operator {
+            self.advance_boolean()?;
+            items.push(self.parse_sub_expression_constraint()?);
+        }
+        self.reject_trailing_compound_operator(first_op)?;
+        Ok(build(items))
+    }
+
+    /// The one `MINUS` pair the grammar allows.
+    fn parse_exclusion(
+        &mut self,
+        first: ExpressionConstraint,
+    ) -> Result<ExpressionConstraint, EclError> {
+        self.advance_boolean()?;
+        let second = self.parse_sub_expression_constraint()?;
+        if matches!(
+            self.peek().kind,
+            TokenKind::And | TokenKind::Or | TokenKind::Minus
+        ) {
+            return Err(EclError::ExclusionTakesTwoOperands {
+                pos: self.peek().pos,
+            });
+        }
+        Ok(ExpressionConstraint::Minus(
+            Box::new(first),
+            Box::new(second),
+        ))
     }
 
     /// After an `AND`/`OR` chain ends, a *different* compound operator
@@ -427,40 +528,67 @@ impl Parser<'_> {
     /// `^ ( < X )` (spec/10 rule 16).
     fn parse_operated_focus(&mut self) -> Result<(ExpressionConstraint, bool), EclError> {
         let op = self.parse_optional_constraint_operator()?;
+        match self.peek().kind {
+            TokenKind::Caret => self.parse_refset_operator(op),
+            TokenKind::LParen => self.parse_parenthesized_focus(op),
+            _ => self.parse_plain_focus(op),
+        }
+    }
 
-        // `refsetOperator = memberOf / refsetContainingAny`. `^R` lexes as
-        // `Caret` then `ReverseFlag`, so the two share this branch.
-        if matches!(self.peek().kind, TokenKind::Caret) {
-            self.advance()?;
-            let containing = matches!(self.peek().kind, TokenKind::ReverseFlag);
-            if containing {
-                let flag = self.advance()?;
-                self.reject_separator_before(flag.pos, "an unbroken `^R`")?;
-                let operand = self.parse_refset_operand()?;
-                let expr = ExpressionConstraint::RefsetContaining { concepts: operand };
-                return Ok((Self::apply_operator(op, expr), true));
-            }
-            let fields = if matches!(self.peek().kind, TokenKind::LBracket) {
-                Some(self.parse_field_selection()?)
-            } else {
-                None
-            };
+    /// `refsetOperator = memberOf / refsetContainingAny`, at its `^`. `^R`
+    /// lexes as `Caret` then `ReverseFlag`, so the two share this branch.
+    fn parse_refset_operator(
+        &mut self,
+        op: ConstraintOperator,
+    ) -> Result<(ExpressionConstraint, bool), EclError> {
+        let caret_pos = self.peek().pos;
+        self.advance()?;
+        if matches!(self.peek().kind, TokenKind::ReverseFlag) {
+            let flag = self.advance()?;
+            self.reject_separator_before(flag.pos, "an unbroken `^R`")?;
             let operand = self.parse_refset_operand()?;
-            let expr = match fields {
-                Some(fields) => ExpressionConstraint::MemberFieldSelection {
-                    fields,
-                    refsets: operand,
-                    filters: Vec::new(),
-                },
-                None => ExpressionConstraint::MemberOf { refsets: operand },
-            };
+            let expr = ExpressionConstraint::RefsetContaining { concepts: operand };
             return Ok((Self::apply_operator(op, expr), true));
         }
-        if matches!(self.peek().kind, TokenKind::LParen) {
-            self.advance()?;
-            let inner = self.parse_parenthesized_expression_constraint_tail()?;
-            return Ok((Self::apply_operator(op, inner), false));
+        let expr = if matches!(self.peek().kind, TokenKind::LBracket) {
+            self.parse_member_field_selection(caret_pos)?
+        } else {
+            ExpressionConstraint::MemberOf {
+                refsets: self.parse_refset_operand()?,
+            }
+        };
+        Ok((Self::apply_operator(op, expr), true))
+    }
+
+    /// `"[" .. "]" operand`, after the `^` at `caret_pos`.
+    fn parse_member_field_selection(
+        &mut self,
+        caret_pos: usize,
+    ) -> Result<ExpressionConstraint, EclError> {
+        let fields = self.parse_field_selection()?;
+        if !fields.is_concept_valued() {
+            self.unprojected.push(caret_pos);
         }
+        Ok(ExpressionConstraint::MemberFieldSelection {
+            fields,
+            refsets: self.parse_refset_operand()?,
+            filters: Vec::new(),
+        })
+    }
+
+    fn parse_parenthesized_focus(
+        &mut self,
+        op: ConstraintOperator,
+    ) -> Result<(ExpressionConstraint, bool), EclError> {
+        self.advance()?;
+        let inner = self.parse_parenthesized_expression_constraint_tail()?;
+        Ok((Self::apply_operator(op, inner), false))
+    }
+
+    fn parse_plain_focus(
+        &mut self,
+        op: ConstraintOperator,
+    ) -> Result<(ExpressionConstraint, bool), EclError> {
         let expr = match op {
             // A hierarchy operator on a plain focus has its canonical,
             // compact representation inside `Simple`; wrapping it in
@@ -514,15 +642,24 @@ impl Parser<'_> {
         Ok(FieldSelection::Fields(names))
     }
 
+    /// One `refsetFieldName`, as its canonical RF2 spelling. A name that is
+    /// no column this crate reads is an error (spec/10 rule 22).
     fn parse_refset_field_name(&mut self) -> Result<String, EclError> {
         let tok = self.advance()?;
-        match tok.kind {
-            TokenKind::Word(name) => Ok(name),
-            TokenKind::ActiveKeyword => Ok("active".to_owned()),
-            TokenKind::ModuleIdKeyword => Ok("moduleId".to_owned()),
-            TokenKind::EffectiveTimeKeyword => Ok("effectiveTime".to_owned()),
-            TokenKind::TypeIdKeyword => Ok("typeId".to_owned()),
-            _ => Err(Self::unexpected(&tok, "a reference set field name")),
+        let name = match &tok.kind {
+            TokenKind::Word(name) => name,
+            TokenKind::ActiveKeyword => "active",
+            TokenKind::ModuleIdKeyword => "moduleId",
+            TokenKind::EffectiveTimeKeyword => "effectiveTime",
+            TokenKind::TypeIdKeyword => "typeId",
+            _ => return Err(Self::unexpected(&tok, "a reference set field name")),
+        };
+        match refset_column(name) {
+            Some((column, _)) => Ok(column.to_owned()),
+            None => Err(EclError::UnknownRefsetFieldName {
+                pos: tok.pos,
+                name: name.to_owned(),
+            }),
         }
     }
 
@@ -579,12 +716,7 @@ impl Parser<'_> {
             }
             TokenKind::ConceptFilterMarker => {
                 self.advance()?;
-                let filters = self.parse_concept_filter_list()?;
-                self.expect_closing_braces()?;
-                Ok(ExpressionConstraint::ConceptFilter {
-                    inner: Box::new(inner),
-                    filters,
-                })
+                self.parse_concept_filter_tail(inner)
             }
             TokenKind::DescriptionFilterMarker => {
                 self.advance()?;
@@ -592,15 +724,36 @@ impl Parser<'_> {
             }
             TokenKind::MemberFilterMarker => {
                 self.advance()?;
-                let filters = self.parse_member_filter_list()?;
-                self.expect_closing_braces()?;
-                Self::apply_member_filter(inner, filters, brace_pos, allow_member_filter)
+                self.parse_member_filter_tail(inner, brace_pos, allow_member_filter)
             }
             // No marker: the grammar's `descriptionFilterConstraint` has
             // an *optional* `D`, so an unmarked block is a description
             // filter (spec/10) — not an error, and not a concept filter.
             _ => self.parse_description_filter_tail(inner),
         }
+    }
+
+    fn parse_concept_filter_tail(
+        &mut self,
+        inner: ExpressionConstraint,
+    ) -> Result<ExpressionConstraint, EclError> {
+        let filters = self.parse_concept_filter_list()?;
+        self.expect_closing_braces()?;
+        Ok(ExpressionConstraint::ConceptFilter {
+            inner: Box::new(inner),
+            filters,
+        })
+    }
+
+    fn parse_member_filter_tail(
+        &mut self,
+        inner: ExpressionConstraint,
+        brace_pos: usize,
+        allow_member_filter: bool,
+    ) -> Result<ExpressionConstraint, EclError> {
+        let filters = self.parse_member_filter_list()?;
+        self.expect_closing_braces()?;
+        Self::apply_member_filter(inner, filters, brace_pos, allow_member_filter)
     }
 
     /// Parses a history supplement after its leading `{{ +` (spec/10
@@ -780,358 +933,106 @@ impl Parser<'_> {
         Ok(filters)
     }
 
-    /// A single `memberFilter`: `moduleFilter`, `effectiveTimeFilter`, or
-    /// `activeFilter` — three of the four grammar alternatives, already
-    /// tokenized for `{{ C }}`, so no new lexer keywords were needed for
-    /// them. The fourth, `memberFieldFilter`, is `refsetFieldName` —
-    /// `1*alpha` in the official grammar, not a fixed keyword list, so it
-    /// lexes as a plain `TokenKind::Word` (plus `typeId`, which already
-    /// lexes as `TokenKind::TypeIdKeyword`) — and the thirty-eight
-    /// spellings documented in `spec/10-ecl-member-filters.md`
-    /// (spec/10 rule 18) are recognized here; any other word falls
-    /// through to the generic "unexpected keyword"
-    /// bucket rule 9 describes rather than being named. Concept-reference
-    /// fields (`correlationId`, `mapCategoryId`, `targetComponentId`,
-    /// `valueId`, `mrcmRuleRefsetId`, `attributeDescription`,
-    /// `attributeType`, `descriptionFormat`, `domainId`, `ruleStrengthId`,
-    /// `contentTypeId`, `typeId`) reuse `subExpressionConstraint`, string
-    /// fields reuse `typedSearchTerm` sets, numeric fields reuse
-    /// `parse_numeric_field_filter`, `grouped` uses `booleanValue`, and
-    /// `sourceEffectiveTime`/`targetEffectiveTime` reuse
-    /// `EffectiveTimeFilter`.
+    /// A single `memberFilter`: `moduleFilter`, `effectiveTimeFilter`,
+    /// `activeFilter`, or `memberFieldFilter`. The last is `refsetFieldName`
+    /// (`1*alpha` in the official grammar), so it lexes as a plain word
+    /// (`typeId` excepted) and only the columns in [`MEMBER_FIELDS`] are
+    /// read (spec/10 rule 18). Concept-reference columns reuse
+    /// `subExpressionConstraint`, string columns `typedSearchTerm` sets,
+    /// numeric columns [`Self::parse_numeric_field_filter`], `grouped`
+    /// `booleanValue`, and the two date columns `effectiveTimeFilter`'s
+    /// shape.
+    ///
+    /// One function per value shape: this recurses through the shapes that
+    /// hold an expression (spec/10 rule 19).
     fn parse_member_filter_kind(&mut self) -> Result<MemberFilterKind, EclError> {
-        match &self.peek().kind {
-            TokenKind::ModuleIdKeyword => {
-                Ok(MemberFilterKind::Module(self.parse_reference_filter()?))
-            }
+        let field = match &self.peek().kind {
+            TokenKind::ModuleIdKeyword => return self.parse_member_module_filter(),
+            TokenKind::ActiveKeyword => return self.parse_member_active_filter(),
             TokenKind::EffectiveTimeKeyword => {
-                self.advance()?;
-                let operator = self.parse_time_comparison_operator()?;
-                let values = self.parse_time_value_set()?;
-                Ok(MemberFilterKind::EffectiveTime(EffectiveTimeFilter {
-                    operator,
-                    values,
-                }))
+                Some(MemberField::Time(MemberFilterKind::EffectiveTime))
             }
-            TokenKind::ActiveKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_active_value()?;
-                Ok(MemberFilterKind::Active(ActiveFilter { negated, value }))
-            }
-            TokenKind::Word(word) if word == "mapTarget" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::MapTarget(TermFilter { negated, values }))
-            }
-            TokenKind::Word(word) if word == "correlationId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::CorrelationId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "mapGroup" => {
-                self.advance()?;
-                let filter = self.parse_numeric_field_filter()?;
-                Ok(MemberFilterKind::MapGroup(filter))
-            }
-            TokenKind::Word(word) if word == "mapPriority" => {
-                self.advance()?;
-                let filter = self.parse_numeric_field_filter()?;
-                Ok(MemberFilterKind::MapPriority(filter))
-            }
-            TokenKind::Word(word) if word == "mapRule" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::MapRule(TermFilter { negated, values }))
-            }
-            TokenKind::Word(word) if word == "mapAdvice" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::MapAdvice(TermFilter { negated, values }))
-            }
-            TokenKind::Word(word) if word == "mapCategoryId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::MapCategoryId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "targetComponentId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::TargetComponentId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "valueId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::ValueId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "owlExpression" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::OwlExpression(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "order" => {
-                self.advance()?;
-                let filter = self.parse_numeric_field_filter()?;
-                Ok(MemberFilterKind::Order(filter))
-            }
-            TokenKind::Word(word) if word == "mrcmRuleRefsetId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::MrcmRuleRefsetId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "attributeDescription" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::AttributeDescription(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "attributeType" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::AttributeType(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "attributeOrder" => {
-                self.advance()?;
-                let filter = self.parse_numeric_field_filter()?;
-                Ok(MemberFilterKind::AttributeOrder(filter))
-            }
-            TokenKind::Word(word) if word == "descriptionFormat" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::DescriptionFormat(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "descriptionLength" => {
-                self.advance()?;
-                let filter = self.parse_numeric_field_filter()?;
-                Ok(MemberFilterKind::DescriptionLength(filter))
-            }
-            TokenKind::Word(word) if word == "domainConstraint" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::DomainConstraint(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "parentDomain" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::ParentDomain(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "proximalPrimitiveConstraint" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::ProximalPrimitiveConstraint(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "proximalPrimitiveRefinement" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::ProximalPrimitiveRefinement(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "domainTemplateForPrecoordination" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::DomainTemplateForPrecoordination(
-                    TermFilter { negated, values },
-                ))
-            }
-            TokenKind::Word(word) if word == "domainTemplateForPostcoordination" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::DomainTemplateForPostcoordination(
-                    TermFilter { negated, values },
-                ))
-            }
-            TokenKind::Word(word) if word == "guideURL" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::GuideUrl(TermFilter { negated, values }))
-            }
-            TokenKind::Word(word) if word == "domainId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::DomainId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "ruleStrengthId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::RuleStrengthId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "contentTypeId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::ContentTypeId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "grouped" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_boolean_field_value()?;
-                Ok(MemberFilterKind::Grouped(BooleanFieldFilter {
-                    negated,
-                    value,
-                }))
-            }
-            TokenKind::Word(word) if word == "attributeCardinality" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::AttributeCardinality(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "attributeInGroupCardinality" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::AttributeInGroupCardinality(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "sourceEffectiveTime" => {
-                self.advance()?;
-                let operator = self.parse_time_comparison_operator()?;
-                let values = self.parse_time_value_set()?;
-                Ok(MemberFilterKind::SourceEffectiveTime(EffectiveTimeFilter {
-                    operator,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "targetEffectiveTime" => {
-                self.advance()?;
-                let operator = self.parse_time_comparison_operator()?;
-                let values = self.parse_time_value_set()?;
-                Ok(MemberFilterKind::TargetEffectiveTime(EffectiveTimeFilter {
-                    operator,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "rangeConstraint" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::RangeConstraint(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "attributeRule" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::AttributeRule(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "languageDialectCode" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::LanguageDialectCode(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::Word(word) if word == "referencedMemberId" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::ReferencedMemberId(TermFilter {
-                    negated,
-                    values,
-                }))
-            }
-            TokenKind::TypeIdKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_sub_expression_constraint()?;
-                Ok(MemberFilterKind::TypeId(ModuleFilter {
-                    negated,
-                    value: Box::new(value),
-                }))
-            }
-            TokenKind::Word(word) if word == "value" => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(MemberFilterKind::Value(TermFilter { negated, values }))
-            }
-            _ => {
-                let tok = self.peek().clone();
-                Err(Self::unexpected(
-                    &tok,
-                    "`moduleId`, `effectiveTime`, `active`, `mapTarget`, `correlationId`, `mapGroup`, `mapPriority`, `mapRule`, `mapAdvice`, `mapCategoryId`, `targetComponentId`, `valueId`, `owlExpression`, `order`, `mrcmRuleRefsetId`, `attributeDescription`, `attributeType`, `attributeOrder`, `descriptionFormat`, `descriptionLength`, `domainConstraint`, `parentDomain`, `proximalPrimitiveConstraint`, `proximalPrimitiveRefinement`, `domainTemplateForPrecoordination`, `domainTemplateForPostcoordination`, `guideURL`, `domainId`, `ruleStrengthId`, `contentTypeId`, `grouped`, `attributeCardinality`, `attributeInGroupCardinality`, `sourceEffectiveTime`, `targetEffectiveTime`, `rangeConstraint`, `attributeRule`, `languageDialectCode`, `referencedMemberId`, `typeId`, or `value`",
-                ))
-            }
+            TokenKind::TypeIdKeyword => Some(MemberField::Concept(MemberFilterKind::TypeId)),
+            TokenKind::Word(word) => MEMBER_FIELDS
+                .iter()
+                .find(|(name, _)| name == word)
+                .map(|&(_, field)| field),
+            _ => None,
+        };
+        match field {
+            Some(MemberField::Concept(build)) => self.parse_member_concept_field(build),
+            Some(MemberField::Term(build)) => self.parse_member_term_field(build),
+            Some(MemberField::Numeric(build)) => self.parse_member_numeric_field(build),
+            Some(MemberField::Boolean(build)) => self.parse_member_boolean_field(build),
+            Some(MemberField::Time(build)) => self.parse_member_time_field(build),
+            None => Err(self.unknown_member_filter()),
         }
+    }
+
+    fn unknown_member_filter(&self) -> EclError {
+        Self::unexpected(
+            self.peek(),
+            "`moduleId`, `effectiveTime`, `active`, `referencedComponentId`, `mapTarget`, `correlationId`, `mapGroup`, `mapPriority`, `mapRule`, `mapAdvice`, `mapCategoryId`, `targetComponentId`, `valueId`, `owlExpression`, `order`, `mrcmRuleRefsetId`, `attributeDescription`, `attributeType`, `attributeOrder`, `descriptionFormat`, `descriptionLength`, `domainConstraint`, `parentDomain`, `proximalPrimitiveConstraint`, `proximalPrimitiveRefinement`, `domainTemplateForPrecoordination`, `domainTemplateForPostcoordination`, `guideURL`, `domainId`, `ruleStrengthId`, `contentTypeId`, `grouped`, `attributeCardinality`, `attributeInGroupCardinality`, `sourceEffectiveTime`, `targetEffectiveTime`, `rangeConstraint`, `attributeRule`, `languageDialectCode`, `referencedMemberId`, `typeId`, or `value`",
+        )
+    }
+
+    fn parse_member_module_filter(&mut self) -> Result<MemberFilterKind, EclError> {
+        Ok(MemberFilterKind::Module(self.parse_reference_filter()?))
+    }
+
+    fn parse_member_active_filter(&mut self) -> Result<MemberFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let value = self.parse_active_value()?;
+        Ok(MemberFilterKind::Active(ActiveFilter { negated, value }))
+    }
+
+    fn parse_member_concept_field(
+        &mut self,
+        build: fn(ModuleFilter) -> MemberFilterKind,
+    ) -> Result<MemberFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let value = Box::new(self.parse_sub_expression_constraint()?);
+        Ok(build(ModuleFilter { negated, value }))
+    }
+
+    fn parse_member_term_field(
+        &mut self,
+        build: fn(TermFilter) -> MemberFilterKind,
+    ) -> Result<MemberFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let values = self.parse_typed_search_term_set()?;
+        Ok(build(TermFilter { negated, values }))
+    }
+
+    fn parse_member_numeric_field(
+        &mut self,
+        build: fn(NumericFieldFilter) -> MemberFilterKind,
+    ) -> Result<MemberFilterKind, EclError> {
+        self.advance()?;
+        Ok(build(self.parse_numeric_field_filter()?))
+    }
+
+    fn parse_member_boolean_field(
+        &mut self,
+        build: fn(BooleanFieldFilter) -> MemberFilterKind,
+    ) -> Result<MemberFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let value = self.parse_boolean_field_value()?;
+        Ok(build(BooleanFieldFilter { negated, value }))
+    }
+
+    fn parse_member_time_field(
+        &mut self,
+        build: fn(EffectiveTimeFilter) -> MemberFilterKind,
+    ) -> Result<MemberFilterKind, EclError> {
+        self.advance()?;
+        let operator = self.parse_time_comparison_operator()?;
+        let values = self.parse_time_value_set()?;
+        Ok(build(EffectiveTimeFilter { operator, values }))
     }
 
     /// `numericComparisonOperator ws "#" numericValue` — a
@@ -1251,7 +1152,7 @@ impl Parser<'_> {
                         return Err(EclError::NotYetImplemented {
                             pos: self.peek().pos,
                             feature: "`regex:` search terms (enable the opt-in `regex` Cargo \
-                                      feature on `snomed-ecl`)",
+                                      feature)",
                         })
                     }
                     _ => {
@@ -1319,89 +1220,100 @@ impl Parser<'_> {
 
     /// A single implemented `descriptionFilter`, including dialect ids and
     /// official Appendix C aliases (spec/10 rule 14).
+    ///
+    /// One function per kind: this recurses through `moduleId` and
+    /// `typeId` (spec/10 rule 19).
     fn parse_description_filter_kind(&mut self) -> Result<DescriptionFilterKind, EclError> {
         match &self.peek().kind {
             TokenKind::Word(word) if word.eq_ignore_ascii_case("id") => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_value_or_set(Self::parse_description_id)?;
-                Ok(DescriptionFilterKind::Id { negated, values })
+                self.parse_description_id_filter()
             }
-            TokenKind::TermKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_typed_search_term_set()?;
-                Ok(DescriptionFilterKind::Term(TermFilter { negated, values }))
-            }
-            TokenKind::TypeKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_description_type_set()?;
-                Ok(DescriptionFilterKind::Type(TypeFilter { negated, values }))
-            }
-            TokenKind::DialectIdKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let dialects = self.parse_dialect_id_set()?;
-                let acceptability = self.parse_acceptability_set()?;
-                Ok(DescriptionFilterKind::Dialect(DialectFilter {
-                    negated,
-                    dialects,
-                    acceptability,
-                }))
-            }
-            TokenKind::DialectKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let dialects = self.parse_dialect_alias_set()?;
-                let acceptability = self.parse_acceptability_set()?;
-                Ok(DescriptionFilterKind::Dialect(DialectFilter {
-                    negated,
-                    dialects,
-                    acceptability,
-                }))
-            }
-            TokenKind::LanguageKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = self.parse_language_code_set()?;
-                Ok(DescriptionFilterKind::Language(LanguageFilter {
-                    negated,
-                    values,
-                }))
-            }
+            TokenKind::TermKeyword => self.parse_term_filter(),
+            TokenKind::TypeKeyword => self.parse_type_filter(),
+            TokenKind::DialectIdKeyword => self.parse_dialect_filter(Self::parse_dialect_id_set),
+            TokenKind::DialectKeyword => self.parse_dialect_filter(Self::parse_dialect_alias_set),
+            TokenKind::LanguageKeyword => self.parse_language_filter(),
             TokenKind::TypeIdKeyword => Ok(DescriptionFilterKind::TypeId(
                 self.parse_reference_filter()?,
             )),
-            TokenKind::ActiveKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_active_value()?;
-                Ok(DescriptionFilterKind::Active(ActiveFilter {
-                    negated,
-                    value,
-                }))
-            }
+            TokenKind::ActiveKeyword => self.parse_description_active_filter(),
             TokenKind::ModuleIdKeyword => Ok(DescriptionFilterKind::Module(
                 self.parse_reference_filter()?,
             )),
-            TokenKind::EffectiveTimeKeyword => {
-                self.advance()?;
-                let operator = self.parse_time_comparison_operator()?;
-                let values = self.parse_time_value_set()?;
-                Ok(DescriptionFilterKind::EffectiveTime(EffectiveTimeFilter {
-                    operator,
-                    values,
-                }))
-            }
-            _ => {
-                let tok = self.peek().clone();
-                Err(Self::unexpected(
-                    &tok,
-                    "`id`, `term`, `type`, `typeId`, `language`, `dialect`, `dialectId`, `active`, `moduleId`, or `effectiveTime`",
-                ))
-            }
+            TokenKind::EffectiveTimeKeyword => self.parse_description_time_filter(),
+            _ => Err(Self::unexpected(
+                self.peek(),
+                "`id`, `term`, `type`, `typeId`, `language`, `dialect`, `dialectId`, `active`, `moduleId`, or `effectiveTime`",
+            )),
         }
+    }
+
+    fn parse_description_id_filter(&mut self) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let values = self.parse_value_or_set(Self::parse_description_id)?;
+        Ok(DescriptionFilterKind::Id { negated, values })
+    }
+
+    fn parse_term_filter(&mut self) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let values = self.parse_typed_search_term_set()?;
+        Ok(DescriptionFilterKind::Term(TermFilter { negated, values }))
+    }
+
+    fn parse_type_filter(&mut self) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let values = self.parse_description_type_set()?;
+        Ok(DescriptionFilterKind::Type(TypeFilter { negated, values }))
+    }
+
+    /// `dialectId` or `dialect`, which differ only in how `dialects` is
+    /// written.
+    fn parse_dialect_filter(
+        &mut self,
+        dialects: fn(&mut Self) -> Result<Vec<DialectEntry>, EclError>,
+    ) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let dialects = dialects(self)?;
+        let acceptability = self.parse_acceptability_set()?;
+        Ok(DescriptionFilterKind::Dialect(DialectFilter {
+            negated,
+            dialects,
+            acceptability,
+        }))
+    }
+
+    fn parse_language_filter(&mut self) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let values = self.parse_language_code_set()?;
+        Ok(DescriptionFilterKind::Language(LanguageFilter {
+            negated,
+            values,
+        }))
+    }
+
+    fn parse_description_active_filter(&mut self) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let value = self.parse_active_value()?;
+        Ok(DescriptionFilterKind::Active(ActiveFilter {
+            negated,
+            value,
+        }))
+    }
+
+    fn parse_description_time_filter(&mut self) -> Result<DescriptionFilterKind, EclError> {
+        self.advance()?;
+        let operator = self.parse_time_comparison_operator()?;
+        let values = self.parse_time_value_set()?;
+        Ok(DescriptionFilterKind::EffectiveTime(EffectiveTimeFilter {
+            operator,
+            values,
+        }))
     }
 
     fn parse_description_id(&mut self) -> Result<SctId, EclError> {
@@ -1639,65 +1551,73 @@ impl Parser<'_> {
     /// `definitionStatusTokenFilter`, `definitionStatusIdFilter`,
     /// `moduleFilter` (`subExpressionConstraint` form), or
     /// `effectiveTimeFilter` — spec/10's five implemented kinds.
+    ///
+    /// One function per kind: this recurses through the two id filters
+    /// (spec/10 rule 19).
     fn parse_concept_filter_kind(&mut self) -> Result<ConceptFilterKind, EclError> {
         match &self.peek().kind {
-            TokenKind::ActiveKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let value = self.parse_active_value()?;
-                Ok(ConceptFilterKind::Active(ActiveFilter { negated, value }))
-            }
-            TokenKind::DefinitionStatusKeyword => {
-                self.advance()?;
-                let negated = self.parse_boolean_comparison_operator()?;
-                let values = match &self.peek().kind {
-                    TokenKind::PrimitiveToken | TokenKind::DefinedToken => {
-                        vec![self.parse_definition_status_token()?]
-                    }
-                    TokenKind::LParen => {
-                        self.advance()?;
-                        let mut values = vec![self.parse_definition_status_token()?];
-                        while matches!(
-                            self.peek().kind,
-                            TokenKind::PrimitiveToken | TokenKind::DefinedToken
-                        ) {
-                            values.push(self.parse_definition_status_token()?);
-                        }
-                        self.expect(TokenKind::RParen, "`)`")?;
-                        values
-                    }
-                    _ => {
-                        let tok = self.peek().clone();
-                        return Err(Self::unexpected(&tok, "`primitive`, `defined`, or `(`"));
-                    }
-                };
-                Ok(ConceptFilterKind::DefinitionStatus(
-                    DefinitionStatusFilter { negated, values },
-                ))
-            }
+            TokenKind::ActiveKeyword => self.parse_concept_active_filter(),
+            TokenKind::DefinitionStatusKeyword => self.parse_definition_status_filter(),
             TokenKind::DefinitionStatusIdKeyword => Ok(ConceptFilterKind::DefinitionStatusId(
                 self.parse_reference_filter()?,
             )),
             TokenKind::ModuleIdKeyword => {
                 Ok(ConceptFilterKind::Module(self.parse_reference_filter()?))
             }
-            TokenKind::EffectiveTimeKeyword => {
+            TokenKind::EffectiveTimeKeyword => self.parse_concept_time_filter(),
+            _ => Err(Self::unexpected(
+                self.peek(),
+                "a supported concept filter (`active`, `definitionStatus`, `definitionStatusId`, `moduleId`, `effectiveTime`)",
+            )),
+        }
+    }
+
+    fn parse_concept_active_filter(&mut self) -> Result<ConceptFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let value = self.parse_active_value()?;
+        Ok(ConceptFilterKind::Active(ActiveFilter { negated, value }))
+    }
+
+    fn parse_definition_status_filter(&mut self) -> Result<ConceptFilterKind, EclError> {
+        self.advance()?;
+        let negated = self.parse_boolean_comparison_operator()?;
+        let values = match &self.peek().kind {
+            TokenKind::PrimitiveToken | TokenKind::DefinedToken => {
+                vec![self.parse_definition_status_token()?]
+            }
+            TokenKind::LParen => {
                 self.advance()?;
-                let operator = self.parse_time_comparison_operator()?;
-                let values = self.parse_time_value_set()?;
-                Ok(ConceptFilterKind::EffectiveTime(EffectiveTimeFilter {
-                    operator,
-                    values,
-                }))
+                let mut values = vec![self.parse_definition_status_token()?];
+                while matches!(
+                    self.peek().kind,
+                    TokenKind::PrimitiveToken | TokenKind::DefinedToken
+                ) {
+                    values.push(self.parse_definition_status_token()?);
+                }
+                self.expect(TokenKind::RParen, "`)`")?;
+                values
             }
             _ => {
-                let tok = self.peek().clone();
-                Err(Self::unexpected(
-                    &tok,
-                    "a supported concept filter (`active`, `definitionStatus`, `definitionStatusId`, `moduleId`, `effectiveTime`)",
-                ))
+                return Err(Self::unexpected(
+                    self.peek(),
+                    "`primitive`, `defined`, or `(`",
+                ));
             }
-        }
+        };
+        Ok(ConceptFilterKind::DefinitionStatus(
+            DefinitionStatusFilter { negated, values },
+        ))
+    }
+
+    fn parse_concept_time_filter(&mut self) -> Result<ConceptFilterKind, EclError> {
+        self.advance()?;
+        let operator = self.parse_time_comparison_operator()?;
+        let values = self.parse_time_value_set()?;
+        Ok(ConceptFilterKind::EffectiveTime(EffectiveTimeFilter {
+            operator,
+            values,
+        }))
     }
 
     /// `timeComparisonOperator = "=" / "!=" / "<=" / "<" / ">=" / ">"`.
@@ -2098,71 +2018,92 @@ impl Parser<'_> {
             TokenKind::Lt => self.parse_ordered_numeric_attribute(NumericComparisonOp::Lt),
             TokenKind::GtEq => self.parse_ordered_numeric_attribute(NumericComparisonOp::Ge),
             TokenKind::Gt => self.parse_ordered_numeric_attribute(NumericComparisonOp::Gt),
-            TokenKind::Eq | TokenKind::NotEq => {
-                let negated = matches!(self.peek().kind, TokenKind::NotEq);
-                self.advance()?;
-                match &self.peek().kind {
-                    TokenKind::Hash => {
-                        self.advance()?;
-                        let value = self.parse_numeric_value()?;
-                        let operator = if negated {
-                            NumericComparisonOp::NotEq
-                        } else {
-                            NumericComparisonOp::Eq
-                        };
-                        Ok(AttributeComparison::Numeric { operator, value })
-                    }
-                    TokenKind::QuotedString(s) => {
-                        let s = s.clone();
-                        self.advance()?;
-                        Ok(AttributeComparison::String {
-                            negated,
-                            values: vec![s],
-                        })
-                    }
-                    TokenKind::True | TokenKind::False => Err(EclError::NotYetImplemented {
-                        pos: self.peek().pos,
-                        feature: "boolean concrete value comparisons",
-                    }),
-                    TokenKind::LParen => {
-                        self.advance()?;
-                        if matches!(self.peek().kind, TokenKind::QuotedString(_)) {
-                            let mut values = Vec::new();
-                            while let TokenKind::QuotedString(s) = &self.peek().kind {
-                                if !values.is_empty() {
-                                    self.require_separator()?;
-                                }
-                                let s = s.clone();
-                                self.advance()?;
-                                values.push(s);
-                            }
-                            self.expect(TokenKind::RParen, "`)`")?;
-                            Ok(AttributeComparison::String { negated, values })
-                        } else {
-                            let (value, height) = self
-                                .measured(Self::parse_parenthesized_expression_constraint_tail)?;
-                            let value =
-                                self.parse_sub_expression_constraint_tail(value, height, false)?;
-                            Ok(AttributeComparison::Expression {
-                                negated,
-                                value: Box::new(value),
-                            })
-                        }
-                    }
-                    _ => {
-                        let value = self.parse_sub_expression_constraint()?;
-                        Ok(AttributeComparison::Expression {
-                            negated,
-                            value: Box::new(value),
-                        })
-                    }
-                }
+            TokenKind::Eq => self.parse_equality_attribute(false),
+            TokenKind::NotEq => self.parse_equality_attribute(true),
+            _ => Err(Self::unexpected(
+                self.peek(),
+                "`=`, `!=`, `<=`, `<`, `>=`, or `>`",
+            )),
+        }
+    }
+
+    /// What may follow `=` or `!=`. One function per form that does not
+    /// recurse, so the two that hold an expression stay small (spec/10 rule
+    /// 19).
+    fn parse_equality_attribute(&mut self, negated: bool) -> Result<AttributeComparison, EclError> {
+        self.advance()?;
+        match &self.peek().kind {
+            TokenKind::Hash => self.parse_numeric_equality(negated),
+            TokenKind::QuotedString(value) => {
+                let value = value.clone();
+                self.parse_string_equality(negated, value)
             }
+            TokenKind::True | TokenKind::False => Err(EclError::NotYetImplemented {
+                pos: self.peek().pos,
+                feature: "boolean concrete value comparisons",
+            }),
+            TokenKind::LParen => self.parse_parenthesized_comparison(negated),
             _ => {
-                let tok = self.peek().clone();
-                Err(Self::unexpected(&tok, "`=`, `!=`, `<=`, `<`, `>=`, or `>`"))
+                let value = Box::new(self.parse_sub_expression_constraint()?);
+                Ok(AttributeComparison::Expression { negated, value })
             }
         }
+    }
+
+    fn parse_numeric_equality(&mut self, negated: bool) -> Result<AttributeComparison, EclError> {
+        self.advance()?;
+        let value = self.parse_numeric_value()?;
+        let operator = if negated {
+            NumericComparisonOp::NotEq
+        } else {
+            NumericComparisonOp::Eq
+        };
+        Ok(AttributeComparison::Numeric { operator, value })
+    }
+
+    fn parse_string_equality(
+        &mut self,
+        negated: bool,
+        value: String,
+    ) -> Result<AttributeComparison, EclError> {
+        self.advance()?;
+        Ok(AttributeComparison::String {
+            negated,
+            values: vec![value],
+        })
+    }
+
+    /// The strings of a `concreteStringSet`, after its `(`.
+    fn parse_string_set(&mut self, negated: bool) -> Result<AttributeComparison, EclError> {
+        let mut values = Vec::new();
+        while let TokenKind::QuotedString(s) = &self.peek().kind {
+            if !values.is_empty() {
+                self.require_separator()?;
+            }
+            let s = s.clone();
+            self.advance()?;
+            values.push(s);
+        }
+        self.expect(TokenKind::RParen, "`)`")?;
+        Ok(AttributeComparison::String { negated, values })
+    }
+
+    /// `(` after `=` or `!=`: a string set or a parenthesized expression.
+    fn parse_parenthesized_comparison(
+        &mut self,
+        negated: bool,
+    ) -> Result<AttributeComparison, EclError> {
+        self.advance()?;
+        if matches!(self.peek().kind, TokenKind::QuotedString(_)) {
+            return self.parse_string_set(negated);
+        }
+        let (value, height) =
+            self.measured(Self::parse_parenthesized_expression_constraint_tail)?;
+        let value = self.parse_sub_expression_constraint_tail(value, height, false)?;
+        Ok(AttributeComparison::Expression {
+            negated,
+            value: Box::new(value),
+        })
     }
 
     fn parse_ordered_numeric_attribute(
@@ -5438,6 +5379,7 @@ mod tests {
                 current,
                 aliases: &empty,
                 depth: 0,
+                unprojected: Vec::new(),
                 deepest: 0,
             }
         };

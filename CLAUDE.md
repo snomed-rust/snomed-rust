@@ -82,10 +82,11 @@ subdirectory) — `snomed-core/`, `snomed-ecl/`, and so on, siblings of
    If code and spec disagree, fix the spec first or fix the code — never let
    them drift.
 2. **Zero external dependencies in the library crates** — dev-dependencies
-   included. The one exception is `snomed-cli` → `clap` (builder API,
-   default features off, no derive; `snomed`'s opt-in `cli` feature pulls it
-   in too; plan.md "Fake releases and clap",
-   `agents/cli-engineer.md`). Adding any other dependency, or a clap
+   included. The one exception in a default build is `snomed-cli` → `clap`
+   (builder API, default features off, no derive; `snomed`'s opt-in `cli`
+   feature pulls it in too; plan.md "Fake releases and clap",
+   `agents/cli-engineer.md`). The other is opt-in: `snomed-ecl`'s `regex`
+   feature → `regex`, off by default. Adding any other dependency, or a clap
    feature, is a design decision for `plan.md`, not a convenience. The two
    tools that genuinely need external crates (`fuzz/` → `libfuzzer-sys`,
    `benches/` → `criterion`) live in their own packages *outside* the

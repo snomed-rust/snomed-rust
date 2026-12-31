@@ -62,7 +62,7 @@ mod types;
 use std::collections::{HashMap, HashSet};
 
 use snomed_core::sctid::SctId;
-use snomed_owl::Axiom;
+use snomed_owl::{Axiom, ClassExpression};
 
 pub use normal_form::{
     necessary_normal_form, Attribute, NecessaryNormalForm, NecessaryNormalFormReport,
@@ -122,29 +122,53 @@ pub struct ClassificationReport {
 /// Computes the full entailed subsumption hierarchy over `axioms`, via
 /// the EL completion algorithm (`spec/13-classification.md`).
 pub fn classify<'a>(axioms: impl IntoIterator<Item = &'a Axiom>) -> ClassificationReport {
-    finish_classification(normalize::normalize(axioms)).0
+    finish_classification(normalize::normalize(axioms), &[]).report
+}
+
+/// What [`classify_with_probes`] answers.
+pub(crate) struct Probed {
+    pub(crate) report: ClassificationReport,
+    /// The premise probes each named concept is subsumed by.
+    pub(crate) matched: HashMap<SctId, Vec<usize>>,
+    /// What each node is subsumed by, in the order the nodes were given.
+    pub(crate) nodes: Vec<Entailed>,
+}
+
+/// The named concepts and premise probes that subsume one node, sorted.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Entailed {
+    pub(crate) named: Vec<SctId>,
+    pub(crate) probes: Vec<usize>,
 }
 
 /// Classifies `axioms` and also reports which internal premise probes each
-/// named concept is subsumed by, for `necessary_normal_form` (spec/14).
+/// named concept, and each of `nodes`, is subsumed by, for
+/// `necessary_normal_form` (spec/14).
 pub(crate) fn classify_with_probes(
     axioms: &[Axiom],
     probes: &HashMap<normalize::ProbeTarget, usize>,
-) -> (ClassificationReport, HashMap<SctId, Vec<usize>>) {
-    finish_classification(normalize::normalize_with_probes(axioms, probes))
+    nodes: &[ClassExpression],
+) -> Probed {
+    let (tbox, nodes) = normalize::normalize_with_probes(axioms, probes, nodes);
+    finish_classification(tbox, &nodes)
 }
 
-fn finish_classification(
-    tbox: normalize::NormalizedTBox,
-) -> (ClassificationReport, HashMap<SctId, Vec<usize>>) {
+fn finish_classification(tbox: normalize::NormalizedTBox, nodes: &[ConceptId]) -> Probed {
     let skipped = tbox.skipped.clone();
     let state = complete::saturate(&tbox);
 
     let mut subsumers: HashMap<SctId, HashSet<SctId>> = HashMap::new();
     let mut matched_probes: HashMap<SctId, Vec<usize>> = HashMap::new();
+    let wanted: HashSet<ConceptId> = nodes.iter().copied().collect();
+    let mut entailed: HashMap<ConceptId, Entailed> = HashMap::new();
     for (concept, supers) in state.iter() {
         let ConceptId::Named(named) = concept else {
-            continue; // fresh and probe ids never appear in the public result
+            // Fresh and probe ids never appear in the public result; a node is
+            // always a fresh name.
+            if wanted.contains(&concept) {
+                entailed.insert(concept, Entailed::new(supers));
+            }
+            continue;
         };
         let mut named_supers = HashSet::new();
         let mut concept_probes = Vec::new();
@@ -164,13 +188,35 @@ fn finish_classification(
         subsumers.insert(named, named_supers);
     }
 
-    (
-        ClassificationReport {
+    Probed {
+        report: ClassificationReport {
             classification: Classification { subsumers },
             skipped,
         },
-        matched_probes,
-    )
+        matched: matched_probes,
+        // Every node is a seeded concept, so each has an answer and the order
+        // is kept.
+        nodes: nodes
+            .iter()
+            .filter_map(|node| entailed.get(node).cloned())
+            .collect(),
+    }
+}
+
+impl Entailed {
+    fn new(supers: impl Iterator<Item = ConceptId>) -> Self {
+        let mut entailed = Entailed::default();
+        for s in supers {
+            match s {
+                ConceptId::Named(id) => entailed.named.push(id),
+                ConceptId::Probe(probe_id) => entailed.probes.push(probe_id),
+                ConceptId::Fresh(_) => {}
+            }
+        }
+        entailed.named.sort_unstable();
+        entailed.probes.sort_unstable();
+        entailed
+    }
 }
 
 #[cfg_attr(coverage_nightly, coverage(off))]

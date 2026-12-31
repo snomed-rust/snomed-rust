@@ -323,12 +323,9 @@ fn export_identifier_file_writes_typed_ndjson() {
     .unwrap();
 
     let out = snomed_cli::run(&["export".to_string(), file.to_str().unwrap().to_string()]).unwrap();
-    assert!(out.contains("\"alternateIdentifier\":\"CODE-1\""), "{out}");
-    assert!(
-        out.contains(&format!("\"identifierSchemeId\":\"{scheme}\"")),
-        "{out}"
-    );
-    assert!(out.contains("\"active\":true"), "{out}");
+    let text = fs::read_to_string(&file).unwrap();
+    let (header, row) = text.trim_end().split_once('\n').unwrap();
+    assert_eq!(out, expected_json(header, row));
 }
 
 #[test]
@@ -572,6 +569,15 @@ fn export_covers_the_mrcm_and_ordered_annotation_refset_types() {
 /// RF2 name and in file order, flags as booleans, integers as numbers, and
 /// everything else as a string.
 fn expected_json(header: &str, row: &str) -> String {
+    // Two columns holding one value could trade places unnoticed.
+    let mut columns = BTreeMap::new();
+    for (name, value) in header.split('\t').zip(row.split('\t')) {
+        let other = columns.insert(value, name);
+        assert!(
+            other.is_none(),
+            "{other:?} and {name} both hold {value}: a swap would pass"
+        );
+    }
     let fields = header
         .split('\t')
         .zip(row.split('\t'))
@@ -590,87 +596,108 @@ fn expected_json(header: &str, row: &str) -> String {
 #[test]
 fn export_covers_every_remaining_refset_shape() {
     let tmp = TempDir::new("export-all-refset-shapes");
-    const COMMON: &str = "80000000-0000-4000-8000-000000000081\t20190731\t1\t900000000000207008\t138875005\t138875005";
+    // A different value in every column, so that no two can trade places.
+    let id = |item: u64| {
+        SctId::compose(item, ComponentType::Concept, None)
+            .unwrap()
+            .to_string()
+    };
+    let common = format!(
+        "80000000-0000-4000-8000-000000000081\t20190731\t1\t900000000000207008\t{}\t{}",
+        id(8101),
+        id(8102)
+    );
+    let (a, b, c) = (id(8103), id(8104), id(8105));
     let cases = [
         (
             "der2_Refset_SimpleSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId",
-            COMMON.to_string(),
+            common.clone(),
         ),
         (
             "der2_cRefset_LanguageSnapshot-en_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tacceptabilityId",
-            format!("{COMMON}\t900000000000548007"),
+            format!("{common}\t900000000000548007"),
         ),
         (
             "der2_cRefset_AssociationSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\ttargetComponentId",
-            format!("{COMMON}\t138875005"),
+            format!("{common}\t{a}"),
         ),
         (
             "der2_cRefset_AttributeValueSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tvalueId",
-            format!("{COMMON}\t138875005"),
+            format!("{common}\t{a}"),
         ),
         (
             "der2_sRefset_SimpleMapSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapTarget",
-            format!("{COMMON}\tMAP-1"),
+            format!("{common}\tMAP-1"),
         ),
         (
             "der2_iisssccRefset_ExtendedMapSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapGroup\tmapPriority\tmapRule\tmapAdvice\tmapTarget\tcorrelationId\tmapCategoryId",
-            format!("{COMMON}\t1\t2\tRULE\tADVICE\tMAP-2\t138875005\t138875005"),
+            format!("{common}\t2\t3\tRULE\tADVICE\tMAP-2\t{a}\t{b}"),
         ),
         (
             "der2_sRefset_OWLExpressionSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression",
-            format!("{COMMON}\tSubClassOf(:138875005 :138875005)"),
+            format!("{common}\tSubClassOf(:138875005 :138875005)"),
         ),
         (
             "der2_ssRefset_ModuleDependencySnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tsourceEffectiveTime\ttargetEffectiveTime",
-            format!("{COMMON}\t20190131\t20180731"),
+            format!("{common}\t20190131\t20180731"),
         ),
         (
             "der2_cciRefset_RefsetDescriptorSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tattributeDescription\tattributeType\tattributeOrder",
-            format!("{COMMON}\t138875005\t138875005\t3"),
+            format!("{common}\t{a}\t{b}\t3"),
         ),
         (
             "der2_ciRefset_DescriptionTypeSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tdescriptionFormat\tdescriptionLength",
-            format!("{COMMON}\t138875005\t255"),
+            format!("{common}\t{a}\t255"),
         ),
         (
             "der2_sssssssRefset_MRCMDomainSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tdomainConstraint\tparentDomain\tproximalPrimitiveConstraint\tproximalPrimitiveRefinement\tdomainTemplateForPrecoordination\tdomainTemplateForPostcoordination\tguideURL",
-            format!("{COMMON}\t<< 138875005\tparent\tproximal\trefinement\tpre\tpost\thttps://example.test"),
+            format!("{common}\t<< 138875005\tparent\tproximal\trefinement\tpre\tpost\thttps://example.test"),
         ),
         (
             "der2_cissccRefset_MRCMAttributeDomainSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tdomainId\tgrouped\tattributeCardinality\tattributeInGroupCardinality\truleStrengthId\tcontentTypeId",
-            format!("{COMMON}\t138875005\t1\t0..*\t0..1\t138875005\t138875005"),
+            format!("{common}\t{a}\t0\t0..*\t0..1\t{b}\t{c}"),
         ),
         (
             "der2_ssccRefset_MRCMAttributeRangeSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\trangeConstraint\tattributeRule\truleStrengthId\tcontentTypeId",
-            format!("{COMMON}\t<< 138875005\trule\t138875005\t138875005"),
+            format!("{common}\t<< 138875005\trule\t{a}\t{b}"),
         ),
         (
             "der2_scsRefset_ComponentAnnotationStringValueSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tlanguageDialectCode\ttypeId\tvalue",
-            format!("{COMMON}\ten-GB\t138875005\tannotation"),
+            format!("{common}\ten-GB\t{a}\tannotation"),
         ),
         (
             "der2_ciRefset_OrderedAssociationSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\ttargetComponentId\torder",
-            format!("{COMMON}\t138875005\t1"),
+            format!("{common}\t{a}\t5"),
         ),
         (
             "der2_sscsRefset_MemberAnnotationStringValueSnapshot_INT_20190731.txt",
             "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\treferencedMemberId\tlanguageDialectCode\ttypeId\tvalue",
-            format!("{COMMON}\t90000000-0000-4000-8000-000000000001\ten-GB\t138875005\tmember annotation"),
+            format!("{common}\t90000000-0000-4000-8000-000000000001\ten-GB\t{a}\tmember annotation"),
+        ),
+        (
+            "der2_cRefset_MRCMModuleScopeSnapshot_INT_20190731.txt",
+            "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmrcmRuleRefsetId",
+            format!("{common}\t{a}"),
+        ),
+        (
+            "der2_iRefset_OrderedComponentSnapshot_INT_20190731.txt",
+            "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\torder",
+            format!("{common}\t7"),
         ),
     ];
 
@@ -714,7 +741,7 @@ fn export_covers_every_remaining_refset_shape() {
         &concrete,
         format!(
             "id\teffectiveTime\tactive\tmoduleId\tsourceId\tvalue\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId\n\
-             {relationship_id}\t20190731\t1\t900000000000207008\t138875005\t#1.50\t0\t138875005\t138875005\t138875005\n"
+             {relationship_id}\t20190731\t1\t900000000000207008\t{a}\t#1.50\t0\t{b}\t{c}\t138875005\n"
         ),
     )
     .unwrap();
@@ -725,9 +752,9 @@ fn export_covers_every_remaining_refset_shape() {
         out,
         format!(
             "{{\"id\":\"{relationship_id}\",\"effectiveTime\":\"20190731\",\"active\":true,\
-             \"moduleId\":\"900000000000207008\",\"sourceId\":\"138875005\",\"valueType\":\"number\",\
-             \"value\":\"1.50\",\"relationshipGroup\":0,\"typeId\":\"138875005\",\
-             \"characteristicTypeId\":\"138875005\",\"modifierId\":\"138875005\"}}\n"
+             \"moduleId\":\"900000000000207008\",\"sourceId\":\"{a}\",\"valueType\":\"number\",\
+             \"value\":\"1.50\",\"relationshipGroup\":0,\"typeId\":\"{b}\",\
+             \"characteristicTypeId\":\"{c}\",\"modifierId\":\"138875005\"}}\n"
         )
     );
     let concrete_header = "id\teffectiveTime\tactive\tmoduleId\tsourceId\tvalue\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId";
@@ -884,6 +911,8 @@ fn export_dir_reads_the_full_view_with_the_full_flag() {
         .join("sct2_Concept_Full_INT_20190731.ndjson")
         .exists());
 
+    // The first run's NDJSON is named like a release file and sits inside the
+    // input tree, so the second run reports it (spec/02 rule 7).
     // Leading `--full` also routes to directory export, and unknown flags
     // fail cleanly without creating output directories named after the flag.
     let out_dir_leading = tmp.path().join("ndjson-leading");
@@ -895,7 +924,7 @@ fn export_dir_reads_the_full_view_with_the_full_flag() {
     ])
     .unwrap();
     assert!(
-        leading.contains("exported 1 file(s), skipped 0"),
+        leading.contains("exported 1 file(s), skipped 1"),
         "{leading}"
     );
 
@@ -1236,11 +1265,11 @@ fn cli_boundary_outputs_cover_skips_empty_relations_and_unsupported_exports() {
     assert!(!root_lookup.contains("parents:"), "{root_lookup}");
 
     write_owl_axioms(tmp.path(), &["SubClassOf(:404684003 :138875005)"]);
-    let unknown = SctId::compose(8121, ComponentType::Concept, None).unwrap();
+    // Loaded, but named by no axiom.
     let nnf = snomed_cli::run(&[
         "nnf".into(),
         tmp.path().to_str().unwrap().into(),
-        unknown.to_string(),
+        "64572001".into(),
     ])
     .unwrap();
     assert!(nnf.contains("no necessary normal form"), "{nnf}");
@@ -1623,7 +1652,12 @@ fn validate_reports_an_unsatisfied_module_dependency() {
         .downcast_ref::<snomed_cli::ValidationFailed>()
         .expect("findings are a ValidationFailed")
         .report;
-    assert!(out.contains("1 issue(s) found"), "{out}");
+    // The module concept is not loaded either (spec/08 rule 6).
+    assert!(out.contains("2 issue(s) found"), "{out}");
+    assert!(
+        out.contains("refset members naming a missing component (1):"),
+        "{out}"
+    );
     assert!(
         out.contains("not loaded at the required version (spec/08 rule 5) (1):"),
         "{out}"
@@ -1645,6 +1679,7 @@ fn validate_distinguishes_unverified_and_declared_module_versions() {
         &format!(
             "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
              138875005\t20260131\t1\t900000000000207008\t900000000000074008\n\
+             900000000000207008\t20260131\t0\t900000000000207008\t900000000000074008\n\
              {ext}\t20260630\t1\t{ext}\t900000000000074008\n"
         ),
     );
@@ -1706,11 +1741,15 @@ fn validate_distinguishes_unverified_and_declared_module_versions() {
         "900000000000207008=20260630".into(),
     ])
     .unwrap();
-    assert!(ok.contains("no issues found (2 concepts checked)"), "{ok}");
+    assert!(ok.contains("no issues found (3 concepts checked)"), "{ok}");
 
-    // `--full` flag with validate (no Full files here -> empty release error)
-    // and bad `--module-version` flag shapes.
-    assert!(snomed_cli::run(&["validate".into(), "--full".into(), dir.clone()]).is_err());
+    // `--full` reads no Full files here, so nothing is loaded: not the
+    // findings the Snapshot has. Then bad `--module-version` flag shapes.
+    let error = run(&["validate", "--full", &dir]).unwrap_err();
+    let failed = error
+        .downcast_ref::<snomed_cli::ValidationFailed>()
+        .expect("an empty view is a ValidationFailed");
+    assert_eq!(failed.report, "no concepts loaded: nothing to validate\n");
     for bad in [
         vec!["validate".into(), dir.clone(), "--module-version".into()],
         vec![
@@ -2260,4 +2299,468 @@ fn fake_is_byte_identical_across_processes() {
         contents.push(files);
     }
     assert_eq!(contents[0], contents[1]);
+}
+
+/// A release whose Snapshot and Full views hold different content, so that
+/// each command shows which one it read.
+fn write_two_views(root: &Path) {
+    let concept = |id: &str| format!("{id}\t20190731\t1\t900000000000207008\t900000000000074008\n");
+    let header = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n";
+    let owl =
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression\n";
+    let axiom = |parent: &str| {
+        format!(
+            "80000000-0000-4000-8000-000000000601\t20190731\t1\t900000000000207008\t\
+             733073007\t22298006\tSubClassOf(:22298006 :{parent})\n"
+        )
+    };
+    for (view, concepts, parent) in [
+        ("Snapshot", vec!["138875005"], "64572001"),
+        ("Full", vec!["138875005", "404684003"], "404684003"),
+    ] {
+        let rows: String = concepts.into_iter().map(concept).collect();
+        // What the axiom row names, inactive so that it brings no finding.
+        let named = "22298006\t20190731\t0\t900000000000207008\t900000000000074008\n";
+        write(
+            root,
+            &format!("{view}/sct2_Concept_{view}_INT_20190731.txt"),
+            &format!("{header}{rows}{named}"),
+        );
+        write(
+            root,
+            &format!("{view}/der2_sRefset_OWLExpression{view}_INT_20190731.txt"),
+            &format!("{owl}{}", axiom(parent)),
+        );
+    }
+}
+
+#[test]
+fn the_full_flag_selects_the_full_view_for_validate_classify_and_nnf(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let tmp = TempDir::new("full-flag");
+    write_two_views(tmp.path());
+    let dir = tmp.path().to_str().unwrap();
+
+    // `validate` finds the lone concept rootless unless it is the root.
+    assert_eq!(
+        run(&["validate", dir])?,
+        "no issues found (2 concepts checked)\n"
+    );
+    let error = run(&["validate", dir, "--full"]).unwrap_err().to_string();
+    assert_eq!(error, "validation failed");
+    let report = snomed_cli::run(&["validate".into(), dir.into(), "--full".into()])
+        .unwrap_err()
+        .downcast::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+    assert!(report.ends_with("    404684003\n"), "{report}");
+
+    for command in ["classify", "nnf"] {
+        let snapshot = run(&[command, dir, "22298006"])?;
+        assert!(snapshot.contains("64572001"), "{command}: {snapshot}");
+        assert!(!snapshot.contains("404684003"), "{command}: {snapshot}");
+        let full = run(&[command, dir, "22298006", "--full"])?;
+        assert!(full.contains("404684003"), "{command}: {full}");
+        assert!(!full.contains("64572001"), "{command}: {full}");
+    }
+    Ok(())
+}
+
+/// Every list in a `validate` report names each id it counts, so each kind of
+/// finding here has two.
+#[test]
+fn validate_reports_every_id_under_its_own_finding() {
+    let tmp = TempDir::new("validate-lists");
+    let sct = |item: u64, kind| SctId::compose(item, kind, None).unwrap().to_string();
+    let concept = |item: u64| sct(item, ComponentType::Concept);
+    let description = |item: u64| sct(item, ComponentType::Description);
+    let relationship = |item: u64| sct(item, ComponentType::Relationship);
+    let root = "138875005".to_string();
+    let module = "900000000000207008";
+
+    // Two of each: cyclic, parentless, retired, and orphaned by retirement.
+    let cycle = [concept(7101), concept(7102)];
+    let rootless = [concept(7103), concept(7104)];
+    let retired = [concept(7105), concept(7106)];
+    let orphaned = [concept(7107), concept(7108)];
+    let mut concepts = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n".to_string();
+    let active = [&cycle, &rootless, &orphaned].into_iter().flatten();
+    for (id, flag) in active
+        .chain([&root])
+        .map(|id| (id, 1_u8))
+        .chain(retired.iter().map(|id| (id, 0_u8)))
+        // What the last two dependencies name.
+        .chain([(&module.to_string(), 0_u8)])
+    {
+        concepts += &format!("{id}\t20190731\t{flag}\t{module}\t900000000000074008\n");
+    }
+    write(
+        tmp.path(),
+        "sct2_Concept_Snapshot_INT_20190731.txt",
+        &concepts,
+    );
+
+    let descriptions = [description(7201), description(7202)];
+    let mut text = "id\teffectiveTime\tactive\tmoduleId\tconceptId\tlanguageCode\ttypeId\tterm\tcaseSignificanceId\n".to_string();
+    for (item, id) in (7901_u64..).zip(&descriptions) {
+        let absent = concept(item);
+        text += &format!("{id}\t20190731\t1\t{module}\t{absent}\ten\t900000000000013009\tOrphan\t900000000000448009\n");
+    }
+    write(
+        tmp.path(),
+        "sct2_Description_Snapshot-en_INT_20190731.txt",
+        &text,
+    );
+
+    let sources = [relationship(7301), relationship(7302)];
+    let destinations = [relationship(7303), relationship(7304)];
+    let is_a = "116680003";
+    let other = "116676008";
+    let mut rows = vec![
+        (&cycle[0], cycle[1].clone(), is_a),
+        (&cycle[1], cycle[0].clone(), is_a),
+        (&orphaned[0], retired[0].clone(), is_a),
+        (&orphaned[1], retired[1].clone(), is_a),
+        (&root, concept(7903), other),
+        (&root, concept(7904), other),
+    ]
+    .into_iter()
+    .zip(
+        (7401..7405)
+            .map(relationship)
+            .chain(destinations.iter().cloned()),
+    )
+    .map(|((source, destination, kind), id)| (id, source.clone(), destination, kind))
+    .collect::<Vec<_>>();
+    for (item, id) in (7905_u64..).zip(&sources) {
+        rows.push((id.clone(), concept(item), root.clone(), other));
+    }
+    let mut text = "id\teffectiveTime\tactive\tmoduleId\tsourceId\tdestinationId\trelationshipGroup\ttypeId\tcharacteristicTypeId\tmodifierId\n".to_string();
+    for (id, source, destination, kind) in rows {
+        text += &format!("{id}\t20190731\t1\t{module}\t{source}\t{destination}\t0\t{kind}\t900000000000011006\t900000000000451002\n");
+    }
+    write(
+        tmp.path(),
+        "sct2_Relationship_Snapshot_INT_20190731.txt",
+        &text,
+    );
+
+    let conflicting = [
+        "80000000-0000-4000-8000-000000000701",
+        "80000000-0000-4000-8000-000000000702",
+    ];
+    let unsatisfied = [
+        "80000000-0000-4000-8000-000000000703",
+        "80000000-0000-4000-8000-000000000704",
+    ];
+    let unverified = [
+        "80000000-0000-4000-8000-000000000705",
+        "80000000-0000-4000-8000-000000000706",
+    ];
+    let header = "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId";
+    let mut simple = format!("{header}\n");
+    let mut maps = format!("{header}\tmapTarget\n");
+    for id in conflicting {
+        let fields = format!("{module}\t900000000000534007\t{root}");
+        simple += &format!("{id}\t20190731\t1\t{fields}\n");
+        maps += &format!("{id}\t20190731\t1\t{fields}\tX\n");
+    }
+    write(
+        tmp.path(),
+        "der2_Refset_SimpleSnapshot_INT_20190731.txt",
+        &simple,
+    );
+    write(
+        tmp.path(),
+        "der2_sRefset_SimpleMapSnapshot_INT_20190731.txt",
+        &maps,
+    );
+    // The model component module is not loaded; the core module is, at a
+    // version nobody declares.
+    let mut dependencies = format!("{header}\tsourceEffectiveTime\ttargetEffectiveTime\n");
+    let targets = ["900000000000012004", "900000000000012004", module, module];
+    for (id, target) in unsatisfied.iter().chain(&unverified).zip(targets) {
+        dependencies += &format!(
+            "{id}\t20190731\t1\t{module}\t900000000000534007\t{target}\t20190731\t20200131\n"
+        );
+    }
+    write(
+        tmp.path(),
+        "der2_ssRefset_ModuleDependencySnapshot_INT_20190731.txt",
+        &dependencies,
+    );
+
+    let orphan_notes = [
+        "80000000-0000-4000-8000-000000000707",
+        "80000000-0000-4000-8000-000000000708",
+    ];
+    let mut notes = format!("{header}\treferencedMemberId\tlanguageDialectCode\ttypeId\tvalue\n");
+    for id in orphan_notes {
+        notes += &format!(
+            "{id}\t20190731\t1\t{module}\t900000000000534007\t{root}\t80000000-0000-4000-8000-000000000799\t\t{root}\tnote\n"
+        );
+    }
+    write(
+        tmp.path(),
+        "der2_sscsRefset_MemberAnnotationStringValueSnapshot_INT_20190731.txt",
+        &notes,
+    );
+
+    let report = snomed_cli::run(&["validate".into(), tmp.path().to_str().unwrap().into()])
+        .unwrap_err()
+        .downcast::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+
+    let list = |label: &str, ids: &[String]| {
+        let mut ids = ids.to_vec();
+        ids.sort_by_key(|id| id.parse::<u64>().map_err(|_| id.clone()));
+        let lines: String = ids.iter().map(|id| format!("    {id}\n")).collect();
+        format!("  {label} ({}):\n{lines}", ids.len())
+    };
+    let uuids = |label: &str, ids: [&str; 2]| list(label, &ids.map(str::to_string));
+    let expected = [
+        "22 issue(s) found:\n".to_string(),
+        list("dangling description concept references", &descriptions),
+        list("dangling relationship source references", &sources),
+        list("dangling relationship destination references", &destinations),
+        list("concepts on a cyclic IS-A path", &cycle),
+        list("active concepts with no IS-A parent (spec/07 rule 2)", &rootless),
+        list(
+            "active concepts with only inactive IS-A parents (spec/07 rule 2)",
+            &orphaned,
+        ),
+        uuids("refset members naming a missing component", unsatisfied),
+        uuids("member annotations naming a missing member", orphan_notes),
+        uuids("UUIDs used by multiple refset member types", conflicting),
+        uuids(
+            "module dependencies whose target module is not loaded at the required version (spec/08 rule 5)",
+            unsatisfied,
+        ),
+        uuids(
+            "module dependencies whose target module version is not verified (spec/08 rule 5)",
+            unverified,
+        ),
+    ]
+    .concat();
+    assert_eq!(report, expected);
+}
+
+fn answer(args: &[&str]) -> Result<String, String> {
+    let args: Vec<String> = args.iter().map(ToString::to_string).collect();
+    snomed_cli::run(&args).map_err(|e| e.to_string())
+}
+
+/// A release with one simple map member and one alternate identifier.
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
+fn write_map_release(root: &Path) -> String {
+    write_synthetic_release(root);
+    write(
+        root,
+        "Snapshot/Refset/Map/der2_sRefset_SimpleMapSnapshot_INT_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapTarget\n\
+         80000000-0000-4000-8000-000000000061\t20190731\t1\t900000000000207008\t447562003\t64572001\tI21.9\n",
+    );
+    let scheme = SctId::compose(2001, ComponentType::Concept, None).unwrap();
+    write(
+        root,
+        "Snapshot/Terminology/sct2_Identifier_Snapshot_INT_20190731.txt",
+        &format!(
+            "alternateIdentifier\teffectiveTime\tactive\tmoduleId\tidentifierSchemeId\treferencedComponentId\n\
+             CODE-1\t20190731\t1\t900000000000207008\t{scheme}\t64572001\n"
+        ),
+    );
+    scheme.to_string()
+}
+
+#[test]
+fn ecl_prints_the_rows_of_a_field_selection_that_is_not_a_set_of_concepts() {
+    // spec/16 rule 8.
+    let tmp = TempDir::new("ecl-fields");
+    write_map_release(tmp.path());
+    let dir = tmp.path().to_str().unwrap();
+
+    let out = answer(&["ecl", dir, "^ [mapTarget] 447562003"]);
+    assert_eq!(out, Ok("1 row(s)\nmapTarget=I21.9\n".to_string()));
+    // Columns come out in the order they were selected.
+    let out = answer(&["ecl", dir, "^ [mapTarget, referencedComponentId] 447562003"]);
+    assert_eq!(
+        out,
+        Ok("1 row(s)\nmapTarget=I21.9\treferencedComponentId=64572001\n".to_string())
+    );
+    let out = answer(&["ecl", dir, "^ [*] 447562003"]);
+    assert_eq!(
+        out,
+        Ok("1 row(s)\nmapTarget=I21.9\treferencedComponentId=64572001\n".to_string())
+    );
+    // One concept-valued column is a set of concepts, printed like any other.
+    let out = answer(&["ecl", dir, "^ [referencedComponentId] 447562003"]);
+    assert_eq!(
+        out,
+        Ok("1 match(es)\n64572001  Disease (disorder)\n".to_string())
+    );
+    let err = answer(&["ecl", dir, "^ [mapTaget] 447562003"]);
+    assert!(err.is_err_and(|e| e.contains("mapTaget")));
+}
+
+#[test]
+fn ecl_resolves_alternate_identifiers_with_the_alias_option() {
+    // spec/16 rule 9.
+    let tmp = TempDir::new("ecl-alias");
+    let scheme = write_map_release(tmp.path());
+    let dir = tmp.path().to_str().unwrap();
+    let alias = format!("loinc={scheme}");
+
+    let out = answer(&["ecl", dir, "LOINC#CODE-1", "--alias", &alias]);
+    assert_eq!(
+        out,
+        Ok("1 match(es)\n64572001  Disease (disorder)\n".to_string())
+    );
+    assert!(answer(&["ecl", dir, "LOINC#CODE-1"]).is_err());
+    for bad in ["loinc", "=64572001", "loinc=abc"] {
+        let err = answer(&["ecl", dir, "*", "--alias", bad]);
+        assert!(err.is_err_and(|e| e.contains("--alias") && e.contains(bad)));
+    }
+}
+
+#[test]
+fn classify_and_nnf_fail_for_a_concept_the_release_does_not_have() {
+    // spec/16 rule 3.
+    let tmp = TempDir::new("absent-concept");
+    write_synthetic_release(tmp.path());
+    write(
+        tmp.path(),
+        "Snapshot/Refset/OWL/der2_sRefset_OWLExpressionSnapshot_INT_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\towlExpression\n\
+         80000000-0000-4000-8000-000000000071\t20190731\t1\t900000000000207008\t733073007\t64572001\tSubClassOf(:64572001 :404684003)\n\
+         80000000-0000-4000-8000-000000000072\t20190731\t1\t900000000000207008\t733073007\t22298006\tSubClassOf(:22298006 :64572001)\n",
+    );
+    let dir = tmp.path().to_str().unwrap();
+
+    for command in ["classify", "nnf"] {
+        let err = answer(&[command, dir, "73211009"]);
+        assert_eq!(
+            err,
+            Err("73211009: not in the release".to_string()),
+            "{command}"
+        );
+        // Named by an axiom only, and loaded but named by none: both answer.
+        assert!(answer(&[command, dir, "22298006"]).is_ok(), "{command}");
+        assert!(answer(&[command, dir, "138875005"]).is_ok(), "{command}");
+    }
+}
+
+#[test]
+fn validate_lists_a_release_file_it_could_not_read_because_of_its_name() {
+    // spec/16 rule 4.
+    let tmp = TempDir::new("validate-misnamed");
+    write_synthetic_release(tmp.path());
+    for name in [
+        "sct2_Description_Snapshot-fr_INT_20190731.TXT",
+        "sct2_Concept_Snapshot_INT_20250832.txt",
+    ] {
+        write(tmp.path(), name, "not read");
+    }
+    write(tmp.path(), "notes.txt", "not a release file");
+    let out = answer(&["validate", tmp.path().to_str().unwrap()]);
+    let report = out.unwrap_or_else(|e| e);
+    assert!(
+        report.contains("2 release file(s) not checked:"),
+        "{report}"
+    );
+    assert!(report.contains("-fr_INT_20190731.TXT"), "{report}");
+    assert!(report.contains("20250832.txt"), "{report}");
+    assert!(!report.contains("notes.txt"), "{report}");
+}
+
+#[test]
+fn validate_reports_two_different_rows_for_one_version() {
+    // spec/09 rule 5.
+    let tmp = TempDir::new("validate-contradiction");
+    write_synthetic_release(tmp.path());
+    write(
+        tmp.path(),
+        "Snapshot/Terminology/sct2_Concept_Snapshot_XX_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n\
+         64572001\t20190731\t0\t900000000000207008\t900000000000074008\n",
+    );
+    let args = [
+        "validate".to_string(),
+        tmp.path().to_str().unwrap().to_string(),
+    ];
+    let err = snomed_cli::run(&args).unwrap_err();
+    let report = &err
+        .downcast_ref::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+    assert!(
+        report.contains("components with contradictory rows"),
+        "{report}"
+    );
+    assert!(report.contains("64572001"), "{report}");
+}
+
+#[test]
+fn validate_names_contradictory_members_and_identifiers() {
+    // spec/09 rule 5.
+    let tmp = TempDir::new("validate-contradiction-other");
+    write_synthetic_release(tmp.path());
+    write(
+        tmp.path(),
+        "Snapshot/Refset/Map/der2_sRefset_SimpleMapSnapshot_INT_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapTarget\n\
+         80000000-0000-4000-8000-000000000081\t20190731\t1\t900000000000207008\t447562003\t64572001\tI21.9\n\
+         80000000-0000-4000-8000-000000000081\t20190731\t1\t900000000000207008\t447562003\t64572001\tJ45.9\n",
+    );
+    write(
+        tmp.path(),
+        "Snapshot/Terminology/sct2_Identifier_Snapshot_INT_20190731.txt",
+        "alternateIdentifier\teffectiveTime\tactive\tmoduleId\tidentifierSchemeId\treferencedComponentId\n\
+         CODE-1\t20190731\t1\t900000000000207008\t404684003\t64572001\n\
+         CODE-1\t20190731\t1\t900000000000207008\t404684003\t138875005\n",
+    );
+    let args = [
+        "validate".to_string(),
+        tmp.path().to_str().unwrap().to_string(),
+    ];
+    let err = snomed_cli::run(&args).unwrap_err();
+    let report = &err
+        .downcast_ref::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+    assert!(
+        report.contains("80000000-0000-4000-8000-000000000081"),
+        "{report}"
+    );
+    assert!(report.contains("404684003#CODE-1"), "{report}");
+}
+
+#[test]
+fn validate_reports_a_refset_member_that_points_at_nothing() {
+    // spec/08 rule 6.
+    let tmp = TempDir::new("validate-dangling-member");
+    write_synthetic_release(tmp.path());
+    write(
+        tmp.path(),
+        "Snapshot/Refset/Map/der2_sRefset_SimpleMapSnapshot_INT_20190731.txt",
+        "id\teffectiveTime\tactive\tmoduleId\trefsetId\treferencedComponentId\tmapTarget\n\
+         80000000-0000-4000-8000-000000000091\t20190731\t1\t900000000000207008\t447562003\t22298006\tI21.9\n",
+    );
+    let args = [
+        "validate".to_string(),
+        tmp.path().to_str().unwrap().to_string(),
+    ];
+    let err = snomed_cli::run(&args).unwrap_err();
+    let report = &err
+        .downcast_ref::<snomed_cli::ValidationFailed>()
+        .expect("findings are a ValidationFailed")
+        .report;
+    assert!(
+        report.contains("refset members naming a missing component (1):"),
+        "{report}"
+    );
+    assert!(
+        report.contains("80000000-0000-4000-8000-000000000091"),
+        "{report}"
+    );
 }

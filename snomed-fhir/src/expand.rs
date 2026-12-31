@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 
 use snomed_core::sctid::SctId;
+use snomed_ecl::SchemeAliasMap;
 use snomed_store::SnapshotStore;
 
 use crate::error::FhirError;
@@ -99,6 +100,9 @@ pub struct ExpandOptions<'a> {
     /// greater than `total` is rejected with [`FhirError::InvalidPaging`];
     /// an offset equal to `total` is an empty last page.
     pub offset: usize,
+    /// The identifier schemes that `NAME#code` in an ECL expression may name
+    /// (spec/11 rule 13). `None` resolves no alias.
+    pub scheme_aliases: Option<&'a SchemeAliasMap>,
 }
 
 /// One `ValueSet.expansion.contains` entry.
@@ -223,7 +227,7 @@ pub fn expand(
     options: &ExpandOptions,
 ) -> Result<Expansion, FhirError> {
     let value_set = parse_implicit_value_set(url)?;
-    let candidates = candidate_ids(store, &value_set)?;
+    let candidates = candidate_ids(store, &value_set, options.scheme_aliases)?;
     finalize_expansion(store, candidates, options)
 }
 
@@ -237,6 +241,9 @@ pub fn expand(
 ///
 /// Returns [`FhirError::UnsupportedSystem`] if any `include` or `exclude`
 /// criterion names a system other than [`SNOMED_CT_SYSTEM`],
+/// [`FhirError::UnknownRefset`] if an [`ComposeFilter::InRefset`] or
+/// [`ComposeFilter::NotInRefset`] names a reference set the snapshot holds
+/// nothing about,
 /// [`FhirError::InvalidEcl`] if an [`ComposeFilter::Ecl`] fails to parse, or
 /// [`FhirError::InvalidPaging`] if paging parameters are invalid.
 pub fn expand_value_set(
@@ -246,10 +253,14 @@ pub fn expand_value_set(
 ) -> Result<Expansion, FhirError> {
     let mut candidates = HashSet::new();
     for criterion in &compose.include {
-        candidates.extend(evaluate_criterion(store, criterion)?);
+        candidates.extend(evaluate_criterion(
+            store,
+            criterion,
+            options.scheme_aliases,
+        )?);
     }
     for criterion in &compose.exclude {
-        let excluded = evaluate_criterion(store, criterion)?;
+        let excluded = evaluate_criterion(store, criterion, options.scheme_aliases)?;
         candidates.retain(|id| !excluded.contains(id));
     }
     let mut effective = *options;
@@ -259,9 +270,23 @@ pub fn expand_value_set(
     finalize_expansion(store, candidates.into_iter().collect(), &effective)
 }
 
+/// Rejects a hierarchy filter on a concept the snapshot does not have
+/// (spec/11 rule 12).
+fn require_known_concept(store: &SnapshotStore, filter: &ComposeFilter) -> Result<(), FhirError> {
+    match filter {
+        ComposeFilter::IsA(id) | ComposeFilter::DescendentOf(id) | ComposeFilter::IsNotA(id)
+            if store.concept(*id).is_none() =>
+        {
+            Err(FhirError::UnknownCode(*id))
+        }
+        _ => Ok(()),
+    }
+}
+
 fn evaluate_criterion(
     store: &SnapshotStore,
     criterion: &ComposeCriterion,
+    aliases: Option<&SchemeAliasMap>,
 ) -> Result<HashSet<SctId>, FhirError> {
     if criterion.system != SNOMED_CT_SYSTEM {
         return Err(FhirError::UnsupportedSystem(criterion.system.clone()));
@@ -272,7 +297,9 @@ fn evaluate_criterion(
         Some(criterion.concepts.iter().copied().collect())
     };
     for filter in &criterion.filters {
-        let matched = evaluate_compose_filter(store, filter)?;
+        require_known_refset(store, filter)?;
+        require_known_concept(store, filter)?;
+        let matched = evaluate_compose_filter(store, filter, aliases)?;
         result = Some(match result {
             Some(mut current) => {
                 current.retain(|id| matched.contains(id));
@@ -284,9 +311,33 @@ fn evaluate_criterion(
     Ok(result.unwrap_or_else(|| store.concepts().map(|c| c.id).collect()))
 }
 
+/// Rejects an `in`/`not-in` filter on a reference set the snapshot holds no
+/// member row for, active or not, and no active order-zero descriptor of
+/// (spec/11 rule 11).
+fn require_known_refset(store: &SnapshotStore, filter: &ComposeFilter) -> Result<(), FhirError> {
+    let (ComposeFilter::InRefset(id) | ComposeFilter::NotInRefset(id)) = filter else {
+        return Ok(());
+    };
+    if store.member_refset_ids().any(|known| known == *id) || is_described_refset(store, *id) {
+        Ok(())
+    } else {
+        Err(FhirError::UnknownRefset(*id))
+    }
+}
+
+/// Whether an active descriptor defines `id` as a reference set, members or
+/// none (spec/11 rule 8).
+fn is_described_refset(store: &SnapshotStore, id: SctId) -> bool {
+    store
+        .refset_descriptor_members(snomed_core::constants::REFSET_DESCRIPTOR, id)
+        .iter()
+        .any(|row| row.attribute_order == 0)
+}
+
 fn evaluate_compose_filter(
     store: &SnapshotStore,
     filter: &ComposeFilter,
+    aliases: Option<&SchemeAliasMap>,
 ) -> Result<HashSet<SctId>, FhirError> {
     Ok(match filter {
         ComposeFilter::IsA(id) => store.descendants(*id).into_iter().chain([*id]).collect(),
@@ -309,10 +360,7 @@ fn evaluate_compose_filter(
                 .filter(|cid| !members.contains(cid))
                 .collect()
         }
-        ComposeFilter::Ecl(text) => {
-            let expr = snomed_ecl::parse(text).map_err(|e| FhirError::InvalidEcl(e.to_string()))?;
-            snomed_ecl::evaluate(&expr, store)
-        }
+        ComposeFilter::Ecl(text) => ecl_concepts(store, text, aliases)?,
     })
 }
 
@@ -412,26 +460,36 @@ fn percent_decode(value: &str, url: &str) -> Result<String, FhirError> {
     String::from_utf8(out).map_err(|_| malformed())
 }
 
+/// The concepts an ECL expression selects, resolving `NAME#code` through the
+/// caller's aliases (spec/11 rule 13).
+fn ecl_concepts(
+    store: &SnapshotStore,
+    text: &str,
+    aliases: Option<&SchemeAliasMap>,
+) -> Result<HashSet<SctId>, FhirError> {
+    let expr = match aliases {
+        Some(aliases) => snomed_ecl::parse_with_aliases(text, aliases),
+        None => snomed_ecl::parse(text),
+    }
+    .map_err(|e| FhirError::InvalidEcl(e.to_string()))?;
+    snomed_ecl::evaluate_concepts(&expr, store).map_err(|e| FhirError::InvalidEcl(e.to_string()))
+}
+
 fn candidate_ids(
     store: &SnapshotStore,
     value_set: &ImplicitValueSet,
+    aliases: Option<&SchemeAliasMap>,
 ) -> Result<Vec<SctId>, FhirError> {
     Ok(match value_set {
         ImplicitValueSet::AllConcepts => store.concepts().map(|c| c.id).collect(),
         ImplicitValueSet::IsA(id) => store.descendants(*id).into_iter().chain([*id]).collect(),
         ImplicitValueSet::Refset(id) => store.refset_members(*id).collect(),
-        ImplicitValueSet::Ecl(text) => {
-            let expr = snomed_ecl::parse(text).map_err(|e| FhirError::InvalidEcl(e.to_string()))?;
-            snomed_ecl::evaluate(&expr, store).into_iter().collect()
-        }
+        ImplicitValueSet::Ecl(text) => ecl_concepts(store, text, aliases)?.into_iter().collect(),
         ImplicitValueSet::AllRefsets => {
             use snomed_core::constants::REFSET_DESCRIPTOR;
-            let described = store.refset_members(REFSET_DESCRIPTOR).filter(|&id| {
-                store
-                    .refset_descriptor_members(REFSET_DESCRIPTOR, id)
-                    .iter()
-                    .any(|row| row.attribute_order == 0)
-            });
+            let described = store
+                .refset_members(REFSET_DESCRIPTOR)
+                .filter(|&id| is_described_refset(store, id));
             store.refset_ids().chain(described).collect()
         }
     })
@@ -1315,5 +1373,353 @@ mod tests {
             expand_value_set(&store, &bad_ecl, &ExpandOptions::default()),
             Err(FhirError::InvalidEcl(_))
         ));
+    }
+    /// ROOT <- FINDING <- DISEASE, and ROOT <- site <- retired (inactive).
+    /// `refset` is a loaded concept whose one active member is DISEASE.
+    struct Compose {
+        store: SnapshotStore,
+        site: SctId,
+        retired: SctId,
+        refset: SctId,
+    }
+
+    impl Compose {
+        fn new() -> Self {
+            use snomed_rf2::refset::{RefsetMemberCore, SimpleRefsetMember};
+
+            let [site, retired, refset] = [8301, 8302, 8303]
+                .map(|item| SctId::compose(item, ComponentType::Concept, None).unwrap());
+            let mut b = SnapshotStore::builder();
+            for id in [ROOT, FINDING, DISEASE, site, refset] {
+                b.add_concept(concept(id, true));
+            }
+            b.add_concept(concept(retired, false));
+            b.add_description(fsn(8311, FINDING, "Alpha finding"));
+            b.add_description(fsn(8312, DISEASE, "Alpha disease"));
+            b.add_description(fsn(8313, site, "Site"));
+            b.add_description(fsn(8314, retired, "Retired alpha"));
+            b.add_relationship(is_a(1, FINDING, ROOT));
+            b.add_relationship(is_a(2, DISEASE, FINDING));
+            b.add_relationship(is_a(3, site, ROOT));
+            b.add_relationship(is_a(4, retired, site));
+            b.add_simple_member(SimpleRefsetMember {
+                core: RefsetMemberCore {
+                    id: MemberId::from_u128(8321),
+                    effective_time: EffectiveTime::new_unchecked(20190731),
+                    active: true,
+                    module_id: constants::CORE_MODULE,
+                    refset_id: refset,
+                    referenced_component_id: DISEASE,
+                },
+            });
+            Self {
+                store: b.build(),
+                site,
+                retired,
+                refset,
+            }
+        }
+
+        fn expand(&self, include: Vec<ComposeCriterion>, options: &ExpandOptions) -> Expansion {
+            let compose = ValueSetCompose {
+                include,
+                ..Default::default()
+            };
+            expand_value_set(&self.store, &compose, options).unwrap()
+        }
+
+        fn codes(&self, include: Vec<ComposeCriterion>) -> Vec<SctId> {
+            codes_of(&self.expand(include, &ExpandOptions::default()))
+        }
+    }
+
+    fn codes_of(expansion: &Expansion) -> Vec<SctId> {
+        expansion.contains.iter().map(|c| c.code).collect()
+    }
+
+    fn sorted(mut ids: Vec<SctId>) -> Vec<SctId> {
+        ids.sort_unstable();
+        ids
+    }
+
+    fn criterion(concepts: Vec<SctId>, filters: Vec<ComposeFilter>) -> ComposeCriterion {
+        ComposeCriterion {
+            system: SNOMED_CT_SYSTEM.to_string(),
+            concepts,
+            filters,
+        }
+    }
+
+    #[test]
+    fn compose_includes_are_unioned() {
+        let f = Compose::new();
+        let include = vec![
+            criterion(vec![FINDING], vec![]),
+            criterion(vec![f.site], vec![]),
+        ];
+        assert_eq!(f.codes(include), sorted(vec![FINDING, f.site]));
+        let include = vec![
+            criterion(vec![], vec![ComposeFilter::IsA(FINDING)]),
+            criterion(vec![], vec![ComposeFilter::IsA(f.site)]),
+        ];
+        assert_eq!(
+            f.codes(include),
+            sorted(vec![FINDING, DISEASE, f.site, f.retired])
+        );
+    }
+
+    #[test]
+    fn compose_enumerated_concepts_are_intersected_with_filters() {
+        let f = Compose::new();
+        let include = vec![criterion(
+            vec![FINDING, f.site],
+            vec![ComposeFilter::IsA(FINDING)],
+        )];
+        assert_eq!(f.codes(include), vec![FINDING]);
+    }
+
+    #[test]
+    fn compose_each_filter_selects_its_own_set() {
+        let f = Compose::new();
+        for (filter, expected) in [
+            (ComposeFilter::IsA(FINDING), vec![FINDING, DISEASE]),
+            (ComposeFilter::DescendentOf(FINDING), vec![DISEASE]),
+            (
+                ComposeFilter::IsNotA(FINDING),
+                vec![ROOT, f.site, f.retired, f.refset],
+            ),
+            (ComposeFilter::InRefset(f.refset), vec![DISEASE]),
+            (
+                ComposeFilter::NotInRefset(f.refset),
+                vec![ROOT, FINDING, f.site, f.retired, f.refset],
+            ),
+            (ComposeFilter::Ecl(format!("<! {FINDING}")), vec![DISEASE]),
+        ] {
+            let include = vec![criterion(vec![], vec![filter.clone()])];
+            assert_eq!(f.codes(include), sorted(expected), "{filter:?}");
+        }
+    }
+
+    #[test]
+    fn compose_expansion_honors_the_callers_options() {
+        let f = Compose::new();
+        let all = || vec![criterion(vec![], vec![])];
+        let every = f.codes(all());
+        assert_eq!(every.len(), 6);
+
+        let active = f.expand(
+            all(),
+            &ExpandOptions {
+                active_only: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            codes_of(&active),
+            sorted(vec![ROOT, FINDING, DISEASE, f.site, f.refset])
+        );
+
+        let matching = f.expand(
+            all(),
+            &ExpandOptions {
+                filter: Some("alpha"),
+                include_designations: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            codes_of(&matching),
+            sorted(vec![FINDING, DISEASE, f.retired])
+        );
+        assert!(matching.contains.iter().all(|c| c.designation.len() == 1));
+
+        let page = f.expand(
+            all(),
+            &ExpandOptions {
+                offset: 1,
+                count: Some(2),
+                ..Default::default()
+            },
+        );
+        assert_eq!((page.total, page.offset), (6, 1));
+        assert_eq!(codes_of(&page), every[1..3]);
+    }
+
+    #[test]
+    fn compose_refset_filters_reject_a_refset_the_snapshot_does_not_know() {
+        // spec/11 rule 11.
+        let f = Compose::new();
+        let unknown = SctId::compose(8399, ComponentType::Concept, None).unwrap();
+        for filter in [
+            ComposeFilter::InRefset(unknown),
+            ComposeFilter::NotInRefset(unknown),
+        ] {
+            let naming = criterion(vec![], vec![filter.clone()]);
+            for compose in [
+                ValueSetCompose {
+                    include: vec![naming.clone()],
+                    ..Default::default()
+                },
+                ValueSetCompose {
+                    include: vec![criterion(vec![], vec![])],
+                    exclude: vec![naming.clone()],
+                    ..Default::default()
+                },
+            ] {
+                assert_eq!(
+                    expand_value_set(&f.store, &compose, &ExpandOptions::default()),
+                    Err(FhirError::UnknownRefset(unknown)),
+                    "{filter:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn compose_refset_filters_accept_a_loaded_but_empty_refset() {
+        use snomed_rf2::refset::{
+            RefsetDescriptorRefsetMember, RefsetMemberCore, SimpleRefsetMember,
+        };
+
+        // spec/11 rule 11: inactive rows, or an active order-zero descriptor,
+        // show that the set exists and is empty.
+        let [retired_rows, defined, column_only] = [8401, 8402, 8403]
+            .map(|item| SctId::compose(item, ComponentType::Concept, None).unwrap());
+        let core = |uuid, refset_id, referenced_component_id, active| RefsetMemberCore {
+            id: MemberId::from_u128(uuid),
+            effective_time: EffectiveTime::new_unchecked(20190731),
+            active,
+            module_id: constants::CORE_MODULE,
+            refset_id,
+            referenced_component_id,
+        };
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(FINDING, true));
+        b.add_simple_member(SimpleRefsetMember {
+            core: core(1, retired_rows, FINDING, false),
+        });
+        for (uuid, described, attribute_order) in [(2, defined, 0), (3, column_only, 1)] {
+            b.add_refset_descriptor_member(RefsetDescriptorRefsetMember {
+                core: core(uuid, constants::REFSET_DESCRIPTOR, described, true),
+                attribute_description_id: ROOT,
+                attribute_type_id: ROOT,
+                attribute_order,
+            });
+        }
+        let store = b.build();
+        let not_in = |refset| {
+            let compose = ValueSetCompose {
+                include: vec![criterion(vec![], vec![ComposeFilter::NotInRefset(refset)])],
+                ..Default::default()
+            };
+            expand_value_set(&store, &compose, &ExpandOptions::default()).map(|e| e.total)
+        };
+        assert_eq!(not_in(retired_rows), Ok(1));
+        assert_eq!(not_in(defined), Ok(1));
+        assert_eq!(
+            not_in(column_only),
+            Err(FhirError::UnknownRefset(column_only))
+        );
+    }
+
+    #[test]
+    fn expanding_a_field_selection_that_is_not_a_set_of_concepts_is_an_error() {
+        let store = fixture(true);
+        let query = "^ [mapTarget] 447562003";
+        let url = format!("http://snomed.info/sct?fhir_vs=ecl/{query}");
+        let composed = ValueSetCompose {
+            include: vec![ComposeCriterion {
+                system: SNOMED_CT_SYSTEM.to_string(),
+                concepts: Vec::new(),
+                filters: vec![ComposeFilter::Ecl(query.to_string())],
+            }],
+            ..Default::default()
+        };
+        let options = ExpandOptions::default();
+        for result in [
+            expand(&store, &url, &options),
+            expand_value_set(&store, &composed, &options),
+        ] {
+            assert!(
+                matches!(&result, Err(FhirError::InvalidEcl(message)) if message.contains("concept-valued")),
+                "{result:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hierarchy_filter_rejects_a_concept_the_snapshot_does_not_have() {
+        // spec/11 rule 12: `is-not-a` of an unknown concept, or excluding
+        // `is-a` it, would otherwise widen the set without saying so.
+        let store = fixture(true);
+        let unknown =
+            SctId::compose(9999, snomed_core::sctid::ComponentType::Concept, None).unwrap();
+        for filter in [
+            ComposeFilter::IsA(unknown),
+            ComposeFilter::DescendentOf(unknown),
+            ComposeFilter::IsNotA(unknown),
+        ] {
+            for exclude in [false, true] {
+                let bad = criterion(Vec::new(), vec![filter.clone()]);
+                let mut compose = ValueSetCompose {
+                    include: vec![criterion(Vec::new(), vec![ComposeFilter::IsA(ROOT)])],
+                    ..Default::default()
+                };
+                if exclude {
+                    compose.exclude.push(bad);
+                } else {
+                    compose.include.push(bad);
+                }
+                assert_eq!(
+                    expand_value_set(&store, &compose, &ExpandOptions::default()),
+                    Err(FhirError::UnknownCode(unknown)),
+                    "{filter:?} exclude={exclude}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ecl_in_an_expansion_resolves_the_callers_scheme_aliases() {
+        // spec/11 rule 13.
+        let scheme =
+            SctId::compose(2001, snomed_core::sctid::ComponentType::Concept, None).unwrap();
+        let mut b = SnapshotStore::builder();
+        b.add_concept(concept(ROOT, true));
+        b.add_alternate_identifier(snomed_core::components::AlternateIdentifier {
+            alternate_identifier: "CODE-1".to_owned(),
+            effective_time: snomed_core::time::EffectiveTime::new_unchecked(20240131),
+            active: true,
+            module_id: snomed_core::constants::CORE_MODULE,
+            identifier_scheme_id: scheme,
+            referenced_component_id: ROOT,
+        });
+        let store = b.build();
+        let mut aliases = SchemeAliasMap::new();
+        aliases.insert("LOINC", scheme);
+        let options = ExpandOptions {
+            scheme_aliases: Some(&aliases),
+            ..Default::default()
+        };
+        let compose = ValueSetCompose {
+            include: vec![criterion(
+                Vec::new(),
+                vec![ComposeFilter::Ecl("LOINC#CODE-1".to_owned())],
+            )],
+            ..Default::default()
+        };
+        let url = "http://snomed.info/sct?fhir_vs=ecl/LOINC%23CODE-1";
+        for result in [
+            expand_value_set(&store, &compose, &options),
+            expand(&store, url, &options),
+        ] {
+            let codes: Vec<SctId> = result.unwrap().contains.iter().map(|c| c.code).collect();
+            assert_eq!(codes, [ROOT]);
+        }
+        let without = expand(&store, url, &ExpandOptions::default());
+        assert!(
+            matches!(without, Err(FhirError::InvalidEcl(_))),
+            "{without:?}"
+        );
     }
 }

@@ -27,6 +27,11 @@ tool is installed by CI and is not a Cargo dependency of any published crate.
    ignores integration-test source paths. The nightly toolchain MUST be pinned
    when this report becomes a CI gate. These exclusions affect only test code;
    no production file, function, line, region, or branch may be excluded.
+6. Code behind an opt-in cargo feature is production code. CI MUST hold the
+   exact gate twice: for the default features, and again with
+   `snomed-ecl/regex`, so that each side of every `cfg(feature = "regex")`
+   is measured. A new feature that gates production code joins the gate in
+   the change that adds it.
 
 For a quicker local line-coverage report, `make test-coverage` runs
 `bin/test-coverage` (`cargo-llvm-cov` on the pinned stable toolchain, failing
@@ -43,6 +48,10 @@ RUSTC_WRAPPER="" RUSTC_WORKSPACE_WRAPPER="" \
   --output-path coverage.json --ignore-filename-regex '(^|/)tests/'
 bin/check-production-coverage coverage.json
 ```
+
+For rule 6, run `cargo llvm-cov clean --workspace` under the same toolchain,
+then repeat both commands with `--features snomed-ecl/regex` and another
+report name.
 
 The checker rejects malformed or empty reports, including one with no branch
 records, considers only Rust files in

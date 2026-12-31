@@ -61,8 +61,17 @@ introduce.
 
 ## §5. Execute
 
-Once §1-4 hold, the agentic session runs the release itself: tags the
-commit, and runs `cargo publish` for each crate in the dependency order
+The first step is mechanical: from a checkout of the release commit,
+run `bin/check-release-ci <commit>`. It asks GitHub for a successful run
+of the CI workflow (`ci.yml`) on exactly that commit, the query
+`release.yml` makes of a tag, and fails when there is none or when `gh`
+cannot answer. §1 holds only when it exits 0. A nonzero exit stops the
+sequence before any tag or publish: a run still in progress is waited
+for, and a failed or missing one is never published around, because a
+crates.io version cannot be taken back.
+
+Once §1-4 hold, the agentic session runs the release itself: tags that
+same commit, and runs `cargo publish` for each crate in the dependency order
 `CHANGELOG.md` states, from the maintainer's own machine and crates.io
 credential (`MAINTAINERS.md`) — no further per-crate or per-step
 go-ahead is asked, because §1-4 already established readiness. A step in

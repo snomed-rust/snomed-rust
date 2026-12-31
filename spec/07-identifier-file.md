@@ -57,11 +57,13 @@ Primary Care package of 2025-12-11) carry the same columns in this order:
 
 ECL 2.2 writes an alternate focus as `schemeAlias#code`, but RF2 stores only
 `identifierSchemeId`; neither standard defines a portable alias-to-SCTID
-mapping. Consequently, RF2 ingestion and scheme-SCTID resolution are
-implemented here while ECL alternate identifiers remain a named unsupported
-capability until the evaluator has an explicit caller-supplied alias policy.
-Guessing aliases from an FSN, URI, or a hard-coded `LOINC` token would not be
-portable across extensions.
+mapping. The alias policy is therefore the caller's: `snomed-ecl`'s
+`parse_with_aliases` takes a `SchemeAliasMap` from each alias to its
+`identifierSchemeId`, and evaluation resolves the code through rule 3
+(spec/10). `parse` supplies no aliases, so it rejects every alternate
+identifier with `UnknownAlternateIdentifierScheme`. Aliases are never guessed
+from an FSN, a URI, or a hard-coded `LOINC` token, which would not be portable
+across extensions.
 
 ## Trademarks
 

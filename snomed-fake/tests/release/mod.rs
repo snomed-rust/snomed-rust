@@ -244,6 +244,41 @@ fn more_versions_leave_the_first_one_alone() {
     assert_eq!(first, one.concepts.iter().collect::<Vec<_>>());
 }
 
+/// spec/15 rules 4 and 9: the active relationship rows are the necessary
+/// normal form of the active OWL axioms.
+#[expect(clippy::unwrap_used, reason = "RCA-EXC-5: integration test helper")]
+fn assert_latest_is_normal_form(release: &FakeRelease, context: &str) {
+    let axioms: Vec<Axiom> = release
+        .owl_members
+        .iter()
+        .filter(|m| m.core.active)
+        .map(|m| snomed_owl::parse(&m.owl_expression).unwrap())
+        .collect();
+    let mut expected = BTreeSet::new();
+    for (&source, form) in &necessary_normal_form(&axioms).forms {
+        expected.extend(form.is_a.iter().map(|&p| (source, 0, constants::IS_A, p)));
+        expected.extend(
+            form.attributes
+                .iter()
+                .map(|a| (source, a.group, a.type_id, a.destination_id)),
+        );
+    }
+    let actual: BTreeSet<_> = release
+        .relationships
+        .iter()
+        .filter(|r| r.active)
+        .map(|r| {
+            (
+                r.source_id,
+                r.relationship_group,
+                r.type_id,
+                r.destination_id,
+            )
+        })
+        .collect();
+    assert_eq!(actual, expected, "{context}");
+}
+
 #[test]
 fn the_latest_version_stays_the_normal_form_of_its_axioms() {
     // spec/15 rules 4 and 9. One hierarchy and one attribute type, with every
@@ -257,36 +292,22 @@ fn the_latest_version_stays_the_normal_form_of_its_axioms() {
         options.attribute_percent = 100;
         options.defined_percent = 100;
         let release = generate(&options).unwrap();
-        let axioms: Vec<Axiom> = release
-            .owl_members
-            .iter()
-            .filter(|m| m.core.active)
-            .map(|m| snomed_owl::parse(&m.owl_expression).unwrap())
-            .collect();
-        let mut expected = BTreeSet::new();
-        for (&source, form) in &necessary_normal_form(&axioms).forms {
-            expected.extend(form.is_a.iter().map(|&p| (source, 0, constants::IS_A, p)));
-            expected.extend(
-                form.attributes
-                    .iter()
-                    .map(|a| (source, a.group, a.type_id, a.destination_id)),
-            );
-        }
-        let actual: BTreeSet<_> = release
-            .relationships
-            .iter()
-            .filter(|r| r.active)
-            .map(|r| {
-                (
-                    r.source_id,
-                    r.relationship_group,
-                    r.type_id,
-                    r.destination_id,
-                )
-            })
-            .collect();
-        assert_eq!(actual, expected, "seed {seed}");
+        assert_latest_is_normal_form(&release, &format!("seed {seed}"));
     }
+}
+
+#[test]
+fn a_concept_equivalent_to_a_primitive_one_stays_active() {
+    // spec/15 rule 9: here a fully defined concept, which nothing refers to,
+    // is equivalent to its primitive parent, whose form rests on it.
+    let mut options = options(1_075_680, 41);
+    options.releases = 10;
+    options.top_level = 1;
+    options.attribute_types = 2;
+    options.attribute_percent = 80;
+    options.defined_percent = 32;
+    let release = generate(&options).unwrap();
+    assert_latest_is_normal_form(&release, "seed 1075680");
 }
 
 #[test]

@@ -911,6 +911,9 @@ impl Query {
     }
 }
 
+/// The rows of a concept, within a role group or all of them, that match.
+type Matcher<'a> = Box<dyn Fn(SctId, Option<u32>) -> Vec<(SctId, u32)> + 'a>;
+
 fn within(cardinality: Cardinality, count: usize) -> bool {
     let (min, max) = cardinality.unwrap_or((1, None));
     count >= min && max.is_none_or(|max| count <= max)
@@ -936,7 +939,11 @@ impl Refinement {
                         .map(|group| (id, Some(group)))
                         .collect();
                     let meeting = inner.satisfied(world, &groups);
-                    within(*cardinality, meeting.into_iter().filter(|&met| met).count())
+                    let met = groups.iter().zip(meeting).filter(|(_, met)| *met);
+                    let counted = met.filter(|((_, group), _)| {
+                        !counting(*cardinality) || !covered_group(world, id, group.unwrap())
+                    });
+                    within(*cardinality, counted.count())
                 })
                 .collect(),
             Refinement::Attribute {
@@ -948,7 +955,8 @@ impl Refinement {
             } => {
                 let types = name.answer(world);
                 let in_group = |group: Option<u32>, of_row: u32| group.is_none_or(|g| g == of_row);
-                let count: Box<dyn Fn(SctId, Option<u32>) -> usize> = match value {
+                // Each match as its row id and role group.
+                let matches: Matcher = match value {
                     Value::Concepts(query) => {
                         let values = query.answer(world);
                         Box::new(move |id, group| {
@@ -967,7 +975,8 @@ impl Refinement {
                                         && in_group(group, row.relationship_group)
                                         && values.contains(&to) != *negated
                                 })
-                                .count()
+                                .map(|row| (row.id, row.relationship_group))
+                                .collect()
                         })
                     }
                     _ => Box::new(move |id, group| {
@@ -981,16 +990,120 @@ impl Refinement {
                                     && in_group(group, row.relationship_group)
                                     && value_matches(&row.value, value, *negated)
                             })
-                            .count()
+                            .map(|row| (row.id, row.relationship_group))
+                            .collect()
                     }),
                 };
                 candidates
                     .iter()
-                    .map(|&(id, group)| within(*cardinality, count(id, group)))
+                    .map(|&(id, group)| {
+                        let found = matches(id, group);
+                        let count = if *reverse && matches!(value, Value::Concepts(_)) {
+                            sources(world, &found).len()
+                        } else if counting(*cardinality) {
+                            let rows = rows_of(world, id);
+                            found
+                                .iter()
+                                .filter(|&&(row, in_group)| {
+                                    !repeated(world, &rows, row)
+                                        && (group.is_some()
+                                            || in_group == 0
+                                            || !covered_group(world, id, in_group))
+                                })
+                                .count()
+                        } else {
+                            found.len()
+                        };
+                        within(*cardinality, count)
+                    })
                     .collect()
             }
         }
     }
+}
+
+/// spec/10 rule 24: `[0..0]`, `[0..*]` and `[1..*]` ask only whether a row
+/// exists.
+fn counting(cardinality: Cardinality) -> bool {
+    let (min, max) = cardinality.unwrap_or((1, None));
+    min > 1 || max.is_some_and(|max| max > 0)
+}
+
+fn sources(world: &World, rows: &[(SctId, u32)]) -> BTreeSet<SctId> {
+    (world.relationships.iter())
+        .filter(|row| rows.iter().any(|&(id, _)| id == row.id))
+        .map(|row| row.source_id)
+        .collect()
+}
+
+/// One active inferred attribute: row id, group, type, and value.
+struct Stated<'a> {
+    id: SctId,
+    group: u32,
+    kind: SctId,
+    value: Result<SctId, &'a ConcreteValue>,
+}
+
+fn rows_of(world: &World, id: SctId) -> Vec<Stated<'_>> {
+    let inferred = constants::INFERRED_RELATIONSHIP;
+    let relationships = (world.relationships.iter())
+        .filter(|r| r.active && r.source_id == id && r.characteristic_type_id == inferred)
+        .map(|r| Stated {
+            id: r.id,
+            group: r.relationship_group,
+            kind: r.type_id,
+            value: Ok(r.destination_id),
+        });
+    let values = (world.values.iter())
+        .filter(|r| r.active && r.source_id == id && r.characteristic_type_id == inferred)
+        .map(|r| Stated {
+            id: r.id,
+            group: r.relationship_group,
+            kind: r.type_id,
+            value: Err(&r.value),
+        });
+    relationships.chain(values).collect()
+}
+
+fn covers(world: &World, mine: &Stated, theirs: &Stated) -> bool {
+    let under = |low: SctId, high: SctId| low == high || world.reach(low, true).contains(&high);
+    let number = |text: &str| NUMBERS.iter().find(|(known, _)| *known == text).unwrap().1;
+    under(mine.kind, theirs.kind)
+        && match (mine.value, theirs.value) {
+            (Ok(a), Ok(b)) => under(a, b),
+            (Err(ConcreteValue::Number(a)), Err(ConcreteValue::Number(b))) => {
+                number(a) == number(b)
+            }
+            (Err(a), Err(b)) => a == b,
+            _ => false,
+        }
+}
+
+/// Whether another row of the same group says at least as much.
+fn repeated(world: &World, rows: &[Stated], id: SctId) -> bool {
+    let row = rows.iter().find(|row| row.id == id).unwrap();
+    rows.iter().any(|other| {
+        other.id != id
+            && other.group == row.group
+            && covers(world, other, row)
+            && (!covers(world, row, other) || other.id < id)
+    })
+}
+
+/// Whether another role group says everything `group` says.
+fn covered_group(world: &World, id: SctId, group: u32) -> bool {
+    let rows = rows_of(world, id);
+    let within_group = |g: u32| rows.iter().filter(move |row| row.group == g);
+    let all_of = |outer: u32, inner: u32| {
+        within_group(inner).all(|row| within_group(outer).any(|by| covers(world, by, row)))
+    };
+    rows.iter().any(|row| {
+        let other = row.group;
+        other != 0
+            && other != group
+            && all_of(other, group)
+            && (!all_of(group, other) || other < group)
+    })
 }
 
 /// spec/10 rule 8: not group 0, and rows of either kind count.

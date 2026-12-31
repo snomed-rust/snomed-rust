@@ -542,6 +542,171 @@ fn containerfile_is_digest_pinned_scratch_non_root_and_independent() {
     assert!(!has_expose, "CLI image must not expose ports");
 }
 
+// spec/ai-release-authority/index.md section 5: nothing is published for a commit
+// that the CI workflow has not passed.
+#[cfg(unix)]
+#[test]
+fn release_ci_check_self_test_passes() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let output = Command::new(root.join("bin/check-release-ci"))
+        .arg("--self-test")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "check-release-ci --self-test failed: stdout={} stderr={}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn release_authority_requires_the_ci_check_before_publishing() {
+    let Some(root) = root() else { return };
+    let text = fs::read_to_string(root.join("spec/ai-release-authority/index.md")).unwrap();
+    let (_, rest) = text.split_once("\n## §5. Execute\n").unwrap();
+    let section = rest.split("\n## ").next().unwrap();
+    let check = section
+        .find("bin/check-release-ci")
+        .expect("section 5 must require bin/check-release-ci");
+    let publish = section.find("cargo publish").unwrap();
+    assert!(
+        check < publish,
+        "the CI check comes after the first publish"
+    );
+}
+
+/// The lines of one job in `ci.yml`, joined back into one string.
+#[expect(clippy::expect_used, reason = "RCA-EXC-5: integration test helper")]
+fn ci_job(workflow: &str, job: &str) -> String {
+    let (_, rest) = workflow
+        .split_once(&format!("\n  {job}:\n"))
+        .expect("job in .github/workflows/ci.yml");
+    rest.lines()
+        .take_while(|line| line.is_empty() || line.starts_with("    "))
+        .filter(|line| !line.trim_start().starts_with('#'))
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// spec/10: the upstream examples are checked by an ignored test, which only
+// a step that checks them out can run.
+#[test]
+fn ci_runs_the_official_ecl_examples_at_the_pinned_revision() {
+    let Some(root) = root() else { return };
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    let source = fs::read_to_string(root.join("snomed/tests/ecl/official_examples.rs")).unwrap();
+    let revision = quoted_value(&source.replace(';', ""), "const REVISION: &str = ")
+        .unwrap()
+        .to_string();
+    let job = ci_job(&workflow, "test");
+    for needed in [
+        "repository: IHTSDO/snomed-expression-constraint-language".to_string(),
+        format!("ref: {revision}"),
+        "path: ecl-grammar".to_string(),
+        "ECL_GRAMMAR: ${{ github.workspace }}/ecl-grammar".to_string(),
+        "cargo test -p snomed --test main -- --ignored official_ecl".to_string(),
+    ] {
+        assert!(job.contains(&needed), "the test job lacks `{needed}`");
+    }
+}
+
+// spec/rust-coverage.md rule 6: code behind an opt-in feature is gated too.
+#[test]
+fn ci_gates_cover_the_regex_feature() {
+    let Some(root) = root() else { return };
+    let workflow = fs::read_to_string(root.join(".github/workflows/ci.yml")).unwrap();
+    let coverage = ci_job(&workflow, "coverage");
+    for needed in [
+        "--features snomed-ecl/regex --output-path coverage-regex.json",
+        "bin/check-production-coverage coverage.json",
+        "bin/check-production-coverage coverage-regex.json",
+    ] {
+        assert!(
+            coverage.contains(needed),
+            "the coverage job lacks `{needed}`"
+        );
+    }
+    let msrv = ci_job(&workflow, "msrv");
+    let check = "cargo check --all-targets --workspace --features snomed-ecl/regex";
+    assert!(msrv.contains(check), "the msrv job lacks `{check}`");
+}
+
+#[cfg(unix)]
+#[test]
+fn local_ci_exercises_the_regex_feature() {
+    use std::process::Command;
+
+    let Some(root) = root() else { return };
+    let plan = run(Command::new(root.join("bin/ci-local"))
+        .args(["--smoke", "--list"])
+        .env("CARGO_NEXTEST", "0"));
+    for needed in [
+        "cargo clippy -p snomed-ecl --all-targets --features regex",
+        "cargo test --lib -p snomed-ecl --features regex",
+    ] {
+        assert!(plan.contains(needed), "ci-local lacks `{needed}`: {plan}");
+    }
+}
+
+// SECURITY.md: only the newest version is supported, so its table names the
+// minor version the workspace is on.
+#[test]
+fn security_policy_supports_the_current_minor_version() {
+    let Some(root) = root() else { return };
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let policy = fs::read_to_string(root.join("SECURITY.md")).unwrap();
+    let version = quoted_value(&manifest, "version = ").unwrap();
+    let (minor, _) = version.rsplit_once('.').unwrap();
+    let rows: Vec<&str> = policy
+        .split_once("\n| Version | Supported |\n")
+        .map(|(_, rest)| {
+            rest.lines()
+                .take_while(|line| line.starts_with('|'))
+                .collect()
+        })
+        .unwrap();
+    assert_eq!(
+        rows,
+        [
+            "|---|---|".to_string(),
+            format!("| {minor}.x | yes |"),
+            format!("| < {minor} | no |"),
+        ],
+        "SECURITY.md's supported versions drift from Cargo.toml {version}"
+    );
+}
+
+#[test]
+fn every_fuzz_target_is_a_bin() {
+    let Some(root) = root() else { return };
+    let manifest = fs::read_to_string(root.join("fuzz/Cargo.toml")).unwrap();
+    let bins: Vec<(Option<&str>, Option<&str>)> = manifest
+        .split("\n[")
+        .filter(|table| table.starts_with("[bin]]"))
+        .map(|table| {
+            (
+                quoted_value(table, "name = "),
+                quoted_value(table, "path = "),
+            )
+        })
+        .collect();
+    let mut targets = entries(&root.join("fuzz/fuzz_targets"));
+    targets.sort();
+    for target in &targets {
+        let name = target.file_stem().unwrap().to_str().unwrap();
+        let path = format!("fuzz_targets/{name}.rs");
+        assert!(
+            bins.contains(&(Some(name), Some(&path))),
+            "fuzz/Cargo.toml has no [[bin]] for {path}"
+        );
+    }
+    assert_eq!(bins.len(), targets.len(), "a [[bin]] without a target file");
+}
+
 #[test]
 fn weekly_audit_checks_container_inputs() {
     let Some(root) = root() else { return };

@@ -96,9 +96,30 @@ Releases 0.67.0 and 0.67.1, the 24–25 December checks, and the initial contain
 [`docs/tasks-archive-67.md`](docs/tasks-archive-67.md). The 26–28 December
 audits, agent reviews, dependency updates, and completed 2026-11-26
 production-readiness audit follow-ups are in
-[`docs/tasks-archive-68.md`](docs/tasks-archive-68.md).
+[`docs/tasks-archive-68.md`](docs/tasks-archive-68.md). Releases 0.69.0 and
+0.68.0 are in [`docs/tasks-archive-69.md`](docs/tasks-archive-69.md).
 
 ## Next up
+
+### Audit fixes (2026-12-31)
+
+From [the 31 December audit](docs/audits/2026-12-31.md). The code and
+document fixes are in `CHANGELOG.md` under `[Unreleased]`. Still open:
+
+- 0.70.0 (`69341c7`) and 0.70.1 (`b6e6541`) went to crates.io on 2026-12-30
+  before CI was green. Neither has a GitHub release or packages. On
+  2026-12-31 the `macos-15` job was re-run (run `52791612683`, attempt 3), so
+  all 18 jobs on `b6e6541` have now passed. 0.70.0 failed its own tests and
+  stays unreleased.
+- [ ] Maintainer: run `release.yml` for `v0.70.1`, or release these fixes as
+      0.71.0 instead. 0.70.1 has the bugs listed above.
+- [x] `SnapshotStore::validate` reports refset members whose
+      `referencedComponentId`, or annotated member, is not loaded (spec/08
+      rule 6).
+- [ ] Submit [winget 0.68.0](https://github.com/microsoft/winget-pkgs/compare/master...joelparkerhenderson:winget-pkgs:snomed-rust.snomed-0.68.0?expand=1)
+      when GitHub permits the account to open a PR. GraphQL denied
+      `CreatePullRequest` and REST returned HTTP 404 on 2026-12-27.
+      No PR exists for 0.68.0. Keep the fork branch for submission.
 
 ### Handoff (2026-12-29)
 
@@ -132,27 +153,6 @@ production-readiness audit follow-ups are in
 - [ ] Run the [import and FHIR checks](docs/troubleshooting.md#rehearsing-a-base-edition-and-extension-import)
       once licensed inputs and a matching reference capture are available.
 
-### Release 0.69.0 (2026-12-29)
-
-- [x] Prepare all ten crates at 0.69.0 for the new validation category,
-      updated Rust floor, standalone CLI profile, and APT distribution.
-- [x] Packaged all ten crates offline and verified the full workspace with
-      registry access at `abeaaef`. Installed the unpacked CLI outside
-      the workspace with local paths to its packaged siblings. Confirmed
-      `-C overflow-checks=on` on the binary, version 0.69.0, and clean
-      validation of a 229-concept fictional release. Verified the local
-      website build links to the candidate version.
-- [x] Reviewed the handoff at `70f9054`. Reran the cancelled macOS job
-      in run `52370272311`. Attempt 2 passed on `88ca520` (all 18 jobs).
-      The macOS retry on `70f9054` also passed (run `52374573026`).
-- [x] Released all ten crates at 0.69.0 from `5997782` (CI run
-      `52602014854`, signed tag `v0.69.0`, crates.io with maintainer-approved
-      `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow` after `snomed-core`),
-      published signed GitHub Release `v0.69.0` (run `52605793925`), deployed
-      Pages (`d2ff34a`, run `52606134635`), updated Homebrew tap (`3a10d37`,
-      4 bottles), updated signed APT repo (`c832020`, verified in `debian.yml`
-      run `52693276097`), and validated winget (`winget.yml` run `52693146186`).
-
 ### Debian APT repository and `cargo-dist` (2026-12-27)
 
 - [x] Added signed Debian and Ubuntu APT repository packaging
@@ -185,32 +185,6 @@ production-readiness audit follow-ups are in
 - [x] Retired the old automation branch
       `automation/fedora-b5413aec3a702614abdd6323f78da21615c5c8d6` after the
       reviewed digest landed on `main` (`5997782`).
-
-### Release 0.68.0 (2026-12-27)
-
-- [x] Prepare all ten crates for the store API addition, changed generator
-      output, CLI fixes, and signed OCI bundles.
-- [x] Exercise closed stdout on the binary directly. Podman can return
-      attach status 126 on Linux. Require successful, complete ECL results
-      in both container runs. Isolate helper tests from CI_KEEP_CACHE.
-- [x] All 13 CI jobs passed on `03d05bd` (run `52038362874`). Verified
-      signed tag `v0.68.0` on all three mirrors. Published all ten crates
-      and verified registry checksums and source commits.
-- [x] Verified 18 GitHub attestations from run `52040273826`, signed the
-      OCI manifests and provenance on the maintainer machine, and published
-      [23 assets](https://github.com/snomed-rust/snomed-rust/releases/tag/v0.68.0).
-      Verified the 22 listed checksums and four signatures after download.
-- [x] Verified four Homebrew bottles, tap commit `11dd157`, and a clean
-      Linux ARM64 bottle install. Verified Pages `2810fa6` (run
-      `52040802033`), live release links, JSON-LD, and both llms files.
-- [x] Validated and installed on Windows x64 and ARM64 in run `52040701904`.
-      Compared both sets of manifests with signed commit `9b4e03756` on
-      `joelparkerhenderson/winget-pkgs`. The upstream comparison shows
-      exactly the three expected files.
-- [ ] Submit [winget 0.68.0](https://github.com/microsoft/winget-pkgs/compare/master...joelparkerhenderson:winget-pkgs:snomed-rust.snomed-0.68.0?expand=1)
-      when GitHub permits the account to open a PR. GraphQL denied
-      `CreatePullRequest` and REST returned HTTP 404 on 2026-12-27.
-      No PR exists for 0.68.0. Keep the fork branch for submission.
 
 ### Container distribution
 

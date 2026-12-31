@@ -8,7 +8,8 @@ parse official **RF2 release files**, validate **SCTIDs**, build an in-memory
 terminology-service operations (`$lookup`/`$subsumes`/`$expand`), parse
 **OWL** axioms from the OWL Expression reference set, and **classify**
 them — EL-profile subsumption plus necessary normal form (RF2
-relationship) generation — all with zero external dependencies.
+relationship) generation — all with zero external dependencies in a default
+build.
 
 > **License note:** this repository contains *code only*. SNOMED CT content
 > (RF2 release files) is licensed material distributed by SNOMED International
@@ -46,9 +47,12 @@ or analytics pipelines.
 | [`snomed-fake`](snomed-fake) | Seeded, deterministic, fictional RF2 releases — concepts, descriptions, OWL axioms, inferred relationships from necessary normal form, language and simple refsets — for demos, tests, and benchmarks without licensed content (spec/15) |
 | [`snomed-cli`](snomed-cli) | the `snomed` binary: `sctid`, `load`, `lookup`, `ecl`, `export`, `validate`, `classify`, `nnf`, `fake` subcommands (clap) |
 
-The library crates have zero dependencies — dev-dependencies included. The
-one external dependency in the workspace is `snomed-cli`'s `clap` (builder
-API, default features off, no proc macros), recorded in `plan.md`. Two
+By default the library crates have zero external dependencies,
+dev-dependencies included. The workspace declares two, both recorded in
+`plan.md`: `snomed-cli`'s `clap` (builder API, default features off, no
+proc macros), and `snomed-ecl`'s optional `regex`, for ECL `regex:` search
+terms, which only the opt-in `regex` feature compiles in (`snomed`'s `full`
+feature includes it). Two
 development-tool packages sit deliberately **outside** the workspace, so
 `cargo build`/`cargo test`/`cargo clippy` never build either one:
 

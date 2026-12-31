@@ -68,7 +68,8 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
 ```
 
 1. A loader MUST accept a root directory and a requested `ReleaseType`, and
-   MUST recurse into subdirectories to find `.txt` files regardless of the
+   MUST recurse into subdirectories to find `.txt` files (and the files rule 7
+   reports) regardless of the
    folder names above — folder names are conventional, not normative.
    Follow directory symlinks and visit each canonical directory path once.
    Visit pending paths in ascending path order so reports consistently use
@@ -110,6 +111,17 @@ SnomedCT_InternationalRF2_PRODUCTION_<date>/
    Header-only files contribute no modules. These observations exclude
    filename dates, dependency source and target dates, and earlier loads.
    They do not declare a module version (spec/08 rule 5).
+
+7. A file is named like a release file when its name begins with `sct2_` or
+   `der2_`, in any letter case, optionally after one `x` or `z`. Such a name
+   that does not end in lowercase `.txt` (`.TXT`, `.txt.gz`, `.txt.bak`) is
+   content a loader does not read. Both loaders MUST report it in
+   `LoadReport::skipped` with that reason, whatever view was asked for.
+   Likewise, a release file name on something that is not a regular file (a
+   FIFO, socket, or device) MUST be reported and MUST NOT be opened, because
+   opening a FIFO can block forever. `list_all_release_files_with_skips`
+   MUST report both through its callback, and no listing function returns
+   them. Other files without a `.txt` extension are ignored.
 
 A second public entry point, `list_release_files(dir, release_type)`,
 implements rules 1-2's *file selection* half only (recurse, parse names,

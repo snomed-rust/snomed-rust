@@ -20,8 +20,13 @@ doc = false
 [lints]
 workspace = true
 
+[features]
+# Forwards `snomed-ecl/regex`, for `regex:` search terms in `snomed ecl`.
+regex = ["snomed-ecl/regex"]
+
 [dependencies]
-# The one external dependency in the workspace: see plan.md "Phase 10" and
+# The only external dependency of a default build (snomed-ecl's `regex` is
+# opt-in, and off here): see plan.md "Phase 10" and
 # agents/cli-engineer.md. Default features off keeps it to clap's core plus
 # the builder API: no derive macros (so no proc-macro crates), no color, no
 # suggestions; `string` lets help text show defaults computed at run time.

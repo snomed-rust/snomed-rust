@@ -9,6 +9,7 @@ This policy defines the local verification pipeline for `snomed-rust` so routine
 3. **Zero Cargo invocations for docs-only and site-only edits.** When `bin/ci-changes` classifies every modified path as documentation or website content (`rust=false`), `bin/ci-local --changed` runs zero `cargo` commands (including `cargo metadata`).
 4. **Clean-room runner isolation by default.** Unless `CI_KEEP_CACHE=1` is set, remove inherited `CARGO_TARGET_*_RUNNER` variables (such as `kache test-runner`) and disable compiler wrappers. Export empty `RUSTC_WRAPPER` and `RUSTC_WORKSPACE_WRAPPER` values so Cargo cannot fall back to configured wrappers that remap source paths. Preserve the caller’s environment when caching is requested.
 5. **Single execution across three push mirrors.** `.githooks/pre-push` uses a timestamped key stamp at `$(git rev-parse --git-dir)/ci-local-pre-push.stamp` so pushing `origin` across GitHub, GitLab, and Codefloe reuses a pass for matching inputs. In changed mode the key includes the resolved comparison commit. Use the old remote commit, or remote main for a new branch. If bases differ or cannot be resolved, run smoke.
+6. **Opt-in features are exercised.** When the Rust scope includes `snomed-ecl`, every mode runs Clippy and tests with `--features regex` as well, since no default build compiles that code.
 
 For Git comparisons, classify both paths of a rename, including a move
 between crates or from a crate to documentation. Read literal path names
@@ -114,6 +115,7 @@ Local `--smoke` and `--changed` checks trade exhaustive cross-toolchain and heav
 | `cargo clippy --all-targets -- -D warnings` | Workspace | Closure (`-p ...` or `--workspace`) | Closure / workspace | Closure / workspace | `test` job |
 | Unit tests (`--lib`) | `nextest --profile smoke` | Closure (`nextest --profile smoke`) | Covered by `--profile ci` | Covered by `--profile ci` | `test` job (`cargo test --all`) |
 | Integration tests and doctests | Deferred | Deferred | `nextest --profile ci` + `cargo test --doc` | `nextest --profile ci` + `cargo test --doc` | `test` job (`cargo test --all`) |
+| ECL `regex` feature Clippy and tests | Lib tests, when `snomed-ecl` is in scope | Same as `--smoke` | All targets, when in scope | All targets, when in scope | `test`, `msrv`, and `coverage` jobs |
 | Criterion benchmark smoke (`benches/`) | Deferred | When `benches=true` | Yes | Yes | `bench` job |
 | Website check / build (`snomed-rust.github.io/`) | Deferred | Check non-Markdown site edits | When scoped to non-Markdown site edits | Check and build | Site deploy workflow |
 | MSRV N-2 / N-1 (`bin/make-ci-minimum-supported-rust-version`) | Deferred | Deferred | Deferred | Yes | `msrv` job (`1.99`) |

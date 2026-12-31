@@ -16,6 +16,11 @@ pub enum FhirError {
     /// A code the operation needs doesn't resolve to a concept in the
     /// store (spec/11 rule 3 — not a panic, a normal "not found" outcome).
     UnknownCode(SctId),
+    /// A compose `in`/`not-in` filter names a reference set the snapshot holds
+    /// nothing about (spec/11 rule 11). Matching against it would answer as
+    /// if the set were empty, so `not-in`, or `in` under `exclude`, would
+    /// silently remove nothing.
+    UnknownRefset(SctId),
     /// A `$lookup` `property` this crate cannot compute yet (spec/11
     /// rule 4 — rejected by name, never silently dropped). Owned rather
     /// than `&'static str` since the rejected name comes from caller
@@ -65,6 +70,12 @@ impl fmt::Display for FhirError {
                 )
             }
             FhirError::UnknownCode(id) => write!(f, "unknown code `{id}`"),
+            FhirError::UnknownRefset(id) => {
+                write!(
+                    f,
+                    "unknown reference set `{id}`: the snapshot has no rows for it"
+                )
+            }
             FhirError::MalformedUrlEncoding(url) => {
                 write!(f, "malformed percent-encoding in url `{url}`")
             }
@@ -112,6 +123,10 @@ mod tests {
                 "unsupported system `urn:other`",
             ),
             (FhirError::UnknownCode(id), "unknown code `138875005`"),
+            (
+                FhirError::UnknownRefset(id),
+                "unknown reference set `138875005`",
+            ),
             (
                 FhirError::UnsupportedProperty("inactive".to_owned()),
                 "property `inactive` is not yet supported",

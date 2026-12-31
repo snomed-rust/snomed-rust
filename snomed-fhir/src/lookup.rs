@@ -46,6 +46,9 @@ pub struct LookupResult {
 /// One `$lookup` `designation` entry.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Designation {
+    /// The description's `typeId`: [`constants::FULLY_SPECIFIED_NAME`] or
+    /// [`constants::SYNONYM`] (spec/11 rule 10).
+    pub type_id: SctId,
     pub language_code: String,
     pub value: String,
     pub use_: DesignationUse,
@@ -192,6 +195,9 @@ pub fn lookup(
             continue;
         }
         match name {
+            // Standard names for output fields that are filled on every
+            // call, so they select no `property` entry (spec/11 rule 9).
+            "display" | "designation" | "definition" => {}
             "inactive" => property.push(LookupProperty::Inactive(!concept.active)),
             "moduleId" => property.push(LookupProperty::ModuleId(concept.module_id)),
             "sufficientlyDefined" => property.push(LookupProperty::SufficientlyDefined(
@@ -383,6 +389,7 @@ pub(crate) fn designations_for(
         .descriptions_of(concept_id)
         .filter(|d| d.active && (d.is_fsn() || d.is_synonym()))
         .map(|d| Designation {
+            type_id: d.type_id,
             language_code: d.language_code.clone(),
             value: d.term.clone(),
             use_: designation_use(store, language_refset, d.id),
@@ -1267,5 +1274,50 @@ mod tests {
             .designation
             .iter()
             .any(|d| d.value == "Other syn" && d.use_ == DesignationUse::Unspecified));
+    }
+
+    #[test]
+    fn standard_property_names_for_always_returned_fields_are_accepted() {
+        // spec/11 rule 9.
+        let store = fixture();
+        let ask = |properties: &[&str]| {
+            lookup(
+                &store,
+                SNOMED_CT_SYSTEM,
+                FINDING,
+                None,
+                None,
+                properties,
+                None,
+            )
+        };
+        let all = ask(&["display", "designation", "definition"]).unwrap();
+        let default = ask(&[]).unwrap();
+        // Naming them selects no `property` entries, and the fields stay filled.
+        assert!(all.property.is_empty(), "{:?}", all.property);
+        assert_eq!(all.display, default.display);
+        assert_eq!(all.definition, default.definition);
+        assert_eq!(all.designation, default.designation);
+        assert!(all.display.is_some() && !all.designation.is_empty());
+        assert_eq!(
+            ask(&["display", "inactive"]).unwrap().property,
+            vec![LookupProperty::Inactive(false)]
+        );
+        for name in ["name", "version", "lang.en", "Display"] {
+            assert_eq!(
+                ask(&[name]).unwrap_err(),
+                FhirError::UnsupportedProperty(name.to_string())
+            );
+        }
+    }
+    #[test]
+    fn designations_tell_a_fully_specified_name_from_a_synonym() {
+        let result = lookup(&fixture(), SNOMED_CT_SYSTEM, FINDING, None, None, &[], None).unwrap();
+        let mut types: Vec<SctId> = result.designation.iter().map(|d| d.type_id).collect();
+        types.sort_unstable();
+        types.dedup();
+        let mut expected = vec![constants::FULLY_SPECIFIED_NAME, constants::SYNONYM];
+        expected.sort_unstable();
+        assert_eq!(types, expected);
     }
 }

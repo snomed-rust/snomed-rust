@@ -17,10 +17,12 @@ What each one computes is in the spec of the crate it calls.
    answer. No release file for the view: `load`. No concepts: `lookup`,
    `ecl` and `validate`. No OWL axiom that can be parsed: `classify` and
    `nnf`. No exportable file: directory `export`. `lookup` also fails for a concept that
-   is not in the release. A query that matches nothing in a loaded release is
+   is not in the release, and `classify` and `nnf` fail for one that is neither
+   loaded from the release nor named by an axiom. A query that matches nothing in a loaded release is
    an answer.
 4. `validate` MUST list, in its report, each file that is named as a release
-   file of the requested view but was not loaded: "no issues found" covers
+   file of the requested view, or is named like a release file but has a name
+   that cannot be read (spec/02 rule 7), and was not loaded: "no issues found" covers
    only the files that were read. Such a file alone does not make it fail,
    because editions may ship reference sets this workspace does not model.
 5. An error about a file MUST name the file.
@@ -31,3 +33,11 @@ What each one computes is in the spec of the crate it calls.
    have been written when a later row fails. The embedding API returns text.
 7. The exit status is 0 on success and 1 on any error, findings from
    `validate` included.
+8. `ecl` on a member-of field selection that is not a set of concepts (spec/10
+   rule 23) MUST print `N row(s)`, then one line per row holding
+   tab-separated `name=value` pairs, in the order the columns were selected, or
+   in name order for `[*]`. A selection that is a set of concepts is printed
+   like any other query.
+9. `ecl --alias NAME=SCTID`, which may be repeated, supplies the scheme that
+   `NAME#code` refers to (spec/10). A value of any other shape MUST fail,
+   naming the option and the value.

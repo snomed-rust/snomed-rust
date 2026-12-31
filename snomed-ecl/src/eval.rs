@@ -12,6 +12,8 @@ use snomed_core::{constants, Concept, Description, MemberId};
 
 use snomed_rf2::refset::RefsetMemberCore;
 
+use crate::error::EclError;
+
 use crate::ast::{
     AcceptabilityValue, ActiveFilter, ActiveValue, AttributeComparison, AttributeConstraint,
     BooleanFieldFilter, Cardinality, ConceptFilterKind, DefinitionStatusFilter,
@@ -20,12 +22,18 @@ use crate::ast::{
     HierarchyOp, HistorySupplement, LanguageFilter, MemberFieldRow, MemberFilterKind, ModuleFilter,
     NumericComparisonOp, NumericFieldFilter, RefinementConstraint, RefsetOperand, SearchTerm,
     SearchType, SimpleExpressionConstraint, TermFilter, TimeComparisonOp, TypeFilter,
+    METADATA_COLUMNS,
 };
 
 /// Evaluates `expr` against `store`, returning the matching concept ids.
 ///
 /// Per spec/10 rule 2, a focus concept id absent from `store` never panics
 /// — it matches nothing, with or without a hierarchy operator.
+///
+/// A top-level field selection (`^ [..]`) yields only the component ids among
+/// its selected values, so `^ [mapTarget] X` yields nothing. Read such rows
+/// with [`evaluate_fields`], or call [`evaluate_concepts`] to have the case
+/// reported as an error.
 ///
 /// Evaluation recurses over `expr`. [`crate::parse`] limits how deep that
 /// can go; a caller that builds an [`ExpressionConstraint`] by hand must
@@ -77,10 +85,15 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
         ExpressionConstraint::MemberFilter { refsets, filters } => {
             evaluate_member_filter(refsets, filters, store)
         }
-        // `^ [A, B] refsets [{{ M ... }}]` (spec/10): return any SCTID-valued
-        // fields so concept-valued field selections compose with hierarchy
-        // and boolean operators. Use `evaluate_fields` for typed values.
-        ExpressionConstraint::MemberFieldSelection { .. } => evaluate_fields(expr, store)
+        // `^ [A, B] refsets [{{ M ... }}]` (spec/10): the SCTID-valued
+        // fields, which is how a concept-valued selection composes with
+        // hierarchy and boolean operators. Use `evaluate_fields` for typed
+        // values.
+        ExpressionConstraint::MemberFieldSelection {
+            fields,
+            refsets,
+            filters,
+        } => member_field_rows(fields, refsets, filters, store)
             .into_iter()
             .flat_map(|row| row.fields.into_values())
             .filter_map(|v| match v {
@@ -93,6 +106,26 @@ pub fn evaluate(expr: &ExpressionConstraint, store: &SnapshotStore) -> HashSet<S
         ExpressionConstraint::RefsetContainingFilter { concepts, filters } => {
             evaluate_refset_containing_filter(concepts, filters, store)
         }
+    }
+}
+
+/// [`evaluate`] for callers that need a set of concepts, such as a value set
+/// expansion (spec/10 rule 23).
+///
+/// # Errors
+///
+/// [`EclError::FieldSelectionNotConceptValued`] when `expr` is a field
+/// selection that does not name exactly one concept-valued column
+/// ([`ExpressionConstraint::is_concept_valued`]); read its rows with
+/// [`evaluate_fields`] instead.
+pub fn evaluate_concepts(
+    expr: &ExpressionConstraint,
+    store: &SnapshotStore,
+) -> Result<HashSet<SctId>, EclError> {
+    if expr.is_concept_valued() {
+        Ok(evaluate(expr, store))
+    } else {
+        Err(EclError::FieldSelectionNotConceptValued)
     }
 }
 
@@ -432,8 +465,8 @@ fn evaluate_member_filter(
 /// the same block, via each typed row's own `core`, so "one row, all
 /// filters" still means one `SimpleMap`/`ExtendedMap` row, not a
 /// `RefsetMemberCore` row and a typed row compared independently.
-/// **Every new `MemberFilterKind` variant must be added to the
-/// `matches!` list below**, or it silently falls through to the
+/// **Every new `MemberFilterKind` variant for a type-specific column must
+/// be added to the `matches!` list below**, or it silently falls through to the
 /// `member_rows` path, where its `TypedFields` field is always `None`
 /// and the filter can never match anything — caught once for real by
 /// `typeId`'s eval tests (the first non-parser test written after
@@ -1084,12 +1117,14 @@ fn select_fields(
     insert_opt_str(&mut all, "value", fields.value);
 
     match selection {
-        FieldSelection::Wildcard => all,
+        FieldSelection::Wildcard => {
+            all.retain(|k, _| !METADATA_COLUMNS.contains(&k.as_str()));
+        }
         FieldSelection::Fields(names) => {
             all.retain(|k, _| names.iter().any(|n| n.eq_ignore_ascii_case(k)));
-            all
         }
     }
+    all
 }
 
 /// Evaluates a `^ [A, B]` or `^ [*]` member-of field-selection constraint
@@ -1097,17 +1132,31 @@ fn select_fields(
 /// reference set member row in deterministic sorted order (spec/10, spec/09
 /// rules 5–6).
 ///
-/// Returns an empty `Vec` if `expr` is not an
-/// [`ExpressionConstraint::MemberFieldSelection`].
-pub fn evaluate_fields(expr: &ExpressionConstraint, store: &SnapshotStore) -> Vec<MemberFieldRow> {
-    let ExpressionConstraint::MemberFieldSelection {
-        fields,
-        refsets,
-        filters,
-    } = expr
-    else {
-        return Vec::new();
-    };
+/// # Errors
+///
+/// [`EclError::NotAFieldSelection`] when `expr` is not an
+/// [`ExpressionConstraint::MemberFieldSelection`], so that the wrong kind of
+/// expression is never mistaken for one with no rows.
+pub fn evaluate_fields(
+    expr: &ExpressionConstraint,
+    store: &SnapshotStore,
+) -> Result<Vec<MemberFieldRow>, EclError> {
+    match expr {
+        ExpressionConstraint::MemberFieldSelection {
+            fields,
+            refsets,
+            filters,
+        } => Ok(member_field_rows(fields, refsets, filters, store)),
+        _ => Err(EclError::NotAFieldSelection),
+    }
+}
+
+fn member_field_rows(
+    fields: &FieldSelection,
+    refsets: &RefsetOperand,
+    filters: &[MemberFilterKind],
+    store: &SnapshotStore,
+) -> Vec<MemberFieldRow> {
     let states_active = filters
         .iter()
         .any(|f| matches!(f, MemberFilterKind::Active(_)));
@@ -1150,10 +1199,10 @@ pub fn evaluate_fields(expr: &ExpressionConstraint, store: &SnapshotStore) -> Ve
                         .zip(&prepared)
                         .all(|(f, p)| member_filter_matches(f, p, core, &TypedFields::default()))
                 {
-                    let acceptability = core
-                        .active
-                        .then(|| store.acceptability(core.refset_id, core.referenced_component_id))
-                        .flatten();
+                    let acceptability = store
+                        .language_member(core.id)
+                        .filter(|member| member.core == *core)
+                        .map(|member| member.acceptability_id);
                     let selected =
                         select_fields(core, &TypedFields::default(), acceptability, fields);
                     if !selected.is_empty() {
@@ -1167,8 +1216,8 @@ pub fn evaluate_fields(expr: &ExpressionConstraint, store: &SnapshotStore) -> Ve
             }
         }
     }
+    // Two member rows that select equal values stay two rows.
     out.sort();
-    out.dedup();
     out
 }
 
@@ -1342,6 +1391,7 @@ impl PreparedMemberFilter {
 fn prepare_member_filter(filter: &MemberFilterKind, store: &SnapshotStore) -> PreparedMemberFilter {
     match filter {
         MemberFilterKind::Module(ModuleFilter { value, .. })
+        | MemberFilterKind::ReferencedComponentId(ModuleFilter { value, .. })
         | MemberFilterKind::CorrelationId(ModuleFilter { value, .. })
         | MemberFilterKind::MapCategoryId(ModuleFilter { value, .. })
         | MemberFilterKind::TargetComponentId(ModuleFilter { value, .. })
@@ -1404,6 +1454,9 @@ fn member_filter_matches(
                 ActiveValue::Wildcard => true,
             };
             matches != *negated
+        }
+        MemberFilterKind::ReferencedComponentId(ModuleFilter { negated, .. }) => {
+            prepared.concept_matches(Some(core.referenced_component_id), *negated)
         }
         MemberFilterKind::MapTarget(TermFilter { negated, values }) => {
             // No `map_target` on this row source: never matches, positive
@@ -2210,11 +2263,141 @@ fn evaluate_refinement(
     }
 }
 
+/// Whether a cardinality depends on how many attributes there are, not only on
+/// whether there is one. `[0..0]`, `[0..*]` and `[1..*]` ask about existence,
+/// which every row answers, redundant or not (spec/10 rule 24).
+fn counts_attributes(c: Cardinality) -> bool {
+    c.min > 1 || c.max.is_some_and(|max| max > 0)
+}
+
+/// Whether the matching rows, given as `(row id, role group)`, satisfy `c`.
+fn attribute_count_matches(
+    c: Cardinality,
+    matching: Vec<(SctId, u32)>,
+    concept: SctId,
+    store: &SnapshotStore,
+    group_scope: Option<u32>,
+) -> bool {
+    // Leaving rows out only lowers the count.
+    let raw = matching.len();
+    if !counts_attributes(c) || u32::try_from(raw).is_ok_and(|raw| raw < c.min) {
+        return cardinality_matches(c, raw);
+    }
+    let rows = attribute_rows(concept, store);
+    // Inside `{ }` the question is about that group, whether or not another
+    // group covers it.
+    let covered = match group_scope {
+        Some(_) => HashSet::new(),
+        None => redundant_groups(&rows, store),
+    };
+    let repeated: HashSet<SctId> = rows
+        .iter()
+        .filter(|row| row.repeats(&rows, store))
+        .map(|row| row.id)
+        .collect();
+    let count = matching
+        .iter()
+        .filter(|(id, group)| !covered.contains(group) && !repeated.contains(id))
+        .count();
+    cardinality_matches(c, count)
+}
+
+/// One active inferred attribute of a concept, concept-valued or concrete.
+struct AttributeRow<'a> {
+    id: SctId,
+    group: u32,
+    type_id: SctId,
+    value: RowValue<'a>,
+}
+
+enum RowValue<'a> {
+    Concept(SctId),
+    Concrete(&'a ConcreteValue),
+}
+
+impl AttributeRow<'_> {
+    /// Whether this row says everything `other` says: the same or a more
+    /// specific type, and the same or a more specific value.
+    fn covers(&self, other: &Self, store: &SnapshotStore) -> bool {
+        store.subsumes(other.type_id, self.type_id)
+            && match (&self.value, &other.value) {
+                (RowValue::Concept(mine), RowValue::Concept(theirs)) => {
+                    store.subsumes(*theirs, *mine)
+                }
+                (
+                    RowValue::Concrete(ConcreteValue::Number(mine)),
+                    RowValue::Concrete(ConcreteValue::Number(theirs)),
+                ) => compare_decimal(mine, theirs).is_some_and(std::cmp::Ordering::is_eq),
+                (RowValue::Concrete(mine), RowValue::Concrete(theirs)) => mine == theirs,
+                _ => false,
+            }
+    }
+
+    /// Whether another row of the same role group makes this one redundant.
+    /// Of two rows that cover each other, the lower id is counted.
+    fn repeats(&self, rows: &[Self], store: &SnapshotStore) -> bool {
+        rows.iter().any(|other| {
+            other.id != self.id
+                && other.group == self.group
+                && other.covers(self, store)
+                && (!self.covers(other, store) || other.id < self.id)
+        })
+    }
+}
+
+fn attribute_rows(concept: SctId, store: &SnapshotStore) -> Vec<AttributeRow<'_>> {
+    store
+        .relationships_of(concept)
+        .filter(|r| r.active && r.is_inferred())
+        .map(|r| AttributeRow {
+            id: r.id,
+            group: r.relationship_group,
+            type_id: r.type_id,
+            value: RowValue::Concept(r.destination_id),
+        })
+        .chain(
+            store
+                .relationship_concrete_values_of(concept)
+                .filter(|r| r.active && r.is_inferred())
+                .map(|r| AttributeRow {
+                    id: r.id,
+                    group: r.relationship_group,
+                    type_id: r.type_id,
+                    value: RowValue::Concrete(&r.value),
+                }),
+        )
+        .collect()
+}
+
+/// The role groups that another role group covers row for row. Of two groups
+/// that cover each other, the lower number is counted.
+fn redundant_groups(rows: &[AttributeRow<'_>], store: &SnapshotStore) -> HashSet<u32> {
+    let mut groups: BTreeMap<u32, Vec<&AttributeRow<'_>>> = BTreeMap::new();
+    for row in rows.iter().filter(|row| row.group != 0) {
+        groups.entry(row.group).or_default().push(row);
+    }
+    let covers = |outer: &[&AttributeRow<'_>], inner: &[&AttributeRow<'_>]| {
+        inner
+            .iter()
+            .all(|row| outer.iter().any(|other| other.covers(row, store)))
+    };
+    groups
+        .iter()
+        .filter(|(group, mine)| {
+            groups.iter().any(|(other, theirs)| {
+                other != *group && covers(theirs, mine) && (!covers(mine, theirs) || other < *group)
+            })
+        })
+        .map(|(group, _)| *group)
+        .collect()
+}
+
 /// `concept` satisfies `[cardinality] [R] attribute_id (comparison)` —
 /// spec/10. Dispatches on [`AttributeComparison`]. In every case the
 /// comparison, `!=` included, is a test on one row (relationship or
 /// concrete value), and the *count* of rows passing it is checked against
-/// `cardinality`'s `[min..max]` (default `[1..*]`) — spec/10 rule 10.
+/// `cardinality`'s `[min..max]` (default `[1..*]`) — spec/10 rule 10. Rows
+/// that repeat what another row says are left out of the count (rule 24).
 fn evaluate_attribute_constraint(
     a: &PreparedAttribute,
     concept: SctId,
@@ -2239,8 +2422,10 @@ fn evaluate_attribute_constraint(
             negated,
             values: value_set,
         } => {
-            let count = if a.reverse {
-                store
+            if a.reverse {
+                // A reverse cardinality counts source concepts, so a source
+                // stating the attribute in two role groups counts once.
+                let sources: HashSet<SctId> = store
                     .relationships_to(concept)
                     .filter(|r| {
                         r.active
@@ -2252,9 +2437,11 @@ fn evaluate_attribute_constraint(
                             }
                     })
                     .filter(|r| value_set.contains(&r.source_id) != *negated)
-                    .count()
+                    .map(|r| r.source_id)
+                    .collect();
+                cardinality_matches(a.cardinality, sources.len())
             } else {
-                store
+                let matching = store
                     .relationships_of(concept)
                     .filter(|r| {
                         r.active
@@ -2266,16 +2453,17 @@ fn evaluate_attribute_constraint(
                             }
                     })
                     .filter(|r| value_set.contains(&r.destination_id) != *negated)
-                    .count()
-            };
-            cardinality_matches(a.cardinality, count)
+                    .map(|r| (r.id, r.relationship_group))
+                    .collect();
+                attribute_count_matches(a.cardinality, matching, concept, store, group_scope)
+            }
         }
         // `numericComparisonOperator "#" value`: count active inferred
         // `RelationshipConcreteValue` rows of this type whose `Number`
         // satisfies `operator` (a `String` value never matches a
         // numeric comparison — a type mismatch, not an error).
         PreparedComparison::Numeric { operator, value } => {
-            let count = store
+            let matching = store
                 .relationship_concrete_values_of(concept)
                 .filter(|r| {
                     r.active
@@ -2290,8 +2478,9 @@ fn evaluate_attribute_constraint(
                     ConcreteValue::Number(n) => numeric_matches(*operator, n, value),
                     ConcreteValue::String(_) => false,
                 })
-                .count();
-            cardinality_matches(a.cardinality, count)
+                .map(|r| (r.id, r.relationship_group))
+                .collect();
+            attribute_count_matches(a.cardinality, matching, concept, store, group_scope)
         }
         // `stringComparisonOperator (concreteString | concreteStringSet)`:
         // count active inferred `RelationshipConcreteValue` rows of this
@@ -2300,7 +2489,7 @@ fn evaluate_attribute_constraint(
         // value never matches, either way. `!=` counts the strings equal to
         // none of `values`.
         PreparedComparison::String { negated, values } => {
-            let count = store
+            let matching = store
                 .relationship_concrete_values_of(concept)
                 .filter(|r| {
                     r.active
@@ -2315,8 +2504,9 @@ fn evaluate_attribute_constraint(
                     ConcreteValue::String(s) => values.iter().any(|v| v == s) != *negated,
                     ConcreteValue::Number(_) => false,
                 })
-                .count();
-            cardinality_matches(a.cardinality, count)
+                .map(|r| (r.id, r.relationship_group))
+                .collect();
+            attribute_count_matches(a.cardinality, matching, concept, store, group_scope)
         }
     }
 }
@@ -2425,12 +2615,22 @@ fn evaluate_attribute_group(
     group_ids.sort_unstable();
     group_ids.dedup();
 
-    let satisfied = group_ids
-        .iter()
-        .filter(|&&gid| evaluate_refinement(attributes, concept, store, Some(gid)))
-        .count();
+    let satisfied: Vec<u32> = group_ids
+        .into_iter()
+        .filter(|&gid| evaluate_refinement(attributes, concept, store, Some(gid)))
+        .collect();
+    let mut count = satisfied.len();
+    // As for attributes: a group that another covers is not counted
+    // (spec/10 rule 24).
+    if counts_attributes(cardinality) && u32::try_from(count).is_ok_and(|n| n >= cardinality.min) {
+        let covered = redundant_groups(&attribute_rows(concept, store), store);
+        count = satisfied
+            .iter()
+            .filter(|gid| !covered.contains(gid))
+            .count();
+    }
 
-    cardinality_matches(cardinality, satisfied)
+    cardinality_matches(cardinality, count)
 }
 
 fn cardinality_matches(c: Cardinality, count: usize) -> bool {
@@ -11546,12 +11746,15 @@ mod tests {
         });
         let store = b.build();
 
-        // Non-field-selection expression returns empty Vec from evaluate_fields.
-        assert!(evaluate_fields(&parse("*").unwrap(), &store).is_empty());
+        // Only a field selection has field rows.
+        assert_eq!(
+            evaluate_fields(&parse("*").unwrap(), &store),
+            Err(EclError::NotAFieldSelection)
+        );
 
         // Named fields on ExtendedMap (case-insensitive column name).
         let expr = parse("^ [maptarget, mapGroup] 447562003").unwrap();
-        let rows = evaluate_fields(&expr, &store);
+        let rows = evaluate_fields(&expr, &store).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(
             rows[0].fields.get("mapTarget"),
@@ -11561,14 +11764,18 @@ mod tests {
             rows[0].fields.get("mapGroup"),
             Some(&FieldValue::Integer(1))
         );
-        // `evaluate` returns empty for string/integer-only selections.
-        assert!(evaluate(&expr, &store).is_empty());
+        // A string/integer selection is rows, not a set of concepts
+        // (spec/10 rule 23).
+        assert_eq!(
+            evaluate_concepts(&expr, &store),
+            Err(EclError::FieldSelectionNotConceptValued)
+        );
 
         // Trailing `{{ M active = false }}` reaches inactive typed rows.
         let inactive_expr =
             parse("^ [mapTarget] 447562003 {{ M active = false }} {{ M mapPriority = #1 }}")
                 .unwrap();
-        let inactive_rows = evaluate_fields(&inactive_expr, &store);
+        let inactive_rows = evaluate_fields(&inactive_expr, &store).unwrap();
         assert_eq!(inactive_rows.len(), 1);
         assert_eq!(
             inactive_rows[0].fields.get("mapTarget"),
@@ -11576,12 +11783,20 @@ mod tests {
         );
 
         // Requesting a column absent from a row yields no row.
-        assert!(evaluate_fields(&parse("^ [owlExpression] 447562003").unwrap(), &store).is_empty());
-        assert!(evaluate_fields(&parse("^ [owlExpression] 447563008").unwrap(), &store).is_empty());
+        assert!(
+            evaluate_fields(&parse("^ [owlExpression] 447562003").unwrap(), &store)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            evaluate_fields(&parse("^ [owlExpression] 447563008").unwrap(), &store)
+                .unwrap()
+                .is_empty()
+        );
 
         // Concept-valued field selection composes with `evaluate` and `>>`.
         let assoc = parse("^ [targetComponentId] 900000000000527005").unwrap();
-        assert_eq!(evaluate(&assoc, &store), HashSet::from([MI]));
+        assert_eq!(evaluate_concepts(&assoc, &store), Ok(HashSet::from([MI])));
         assert_eq!(
             eval(">> ^ [targetComponentId] 900000000000527005", &store),
             HashSet::from([MI, DISEASE, FINDING, ROOT])
@@ -11591,7 +11806,8 @@ mod tests {
         let simple_rows = evaluate_fields(
             &parse("^ [active] 447563008 {{ M active = false }}").unwrap(),
             &store,
-        );
+        )
+        .unwrap();
         assert_eq!(simple_rows.len(), 1);
         assert_eq!(
             simple_rows[0].fields.get("active"),
@@ -11600,7 +11816,8 @@ mod tests {
         let lang_rows = evaluate_fields(
             &parse("^ [acceptabilityId] 900000000000509007").unwrap(),
             &store,
-        );
+        )
+        .unwrap();
         assert_eq!(lang_rows.len(), 1);
         assert_eq!(
             lang_rows[0].fields.get("acceptabilityId"),
@@ -11608,17 +11825,18 @@ mod tests {
         );
 
         // Wildcard `[*]` extracts Boolean, Time, and Member typed columns too.
-        let mrcm_rows = evaluate_fields(&parse("^ [*] 723561005").unwrap(), &store);
+        let mrcm_rows = evaluate_fields(&parse("^ [*] 723561005").unwrap(), &store).unwrap();
         assert_eq!(
             mrcm_rows[0].fields.get("grouped"),
             Some(&FieldValue::Boolean(true))
         );
-        let dep_rows = evaluate_fields(&parse("^ [*] 900000000000534007").unwrap(), &store);
+        let dep_rows =
+            evaluate_fields(&parse("^ [*] 900000000000534007").unwrap(), &store).unwrap();
         assert_eq!(
             dep_rows[0].fields.get("sourceEffectiveTime"),
             Some(&FieldValue::Time(EffectiveTime::new_unchecked(20240131)))
         );
-        let ann_rows = evaluate_fields(&parse("^ [*] 1292992004").unwrap(), &store);
+        let ann_rows = evaluate_fields(&parse("^ [*] 1292992004").unwrap(), &store).unwrap();
         assert_eq!(
             ann_rows[0].fields.get("referencedMemberId"),
             Some(&FieldValue::Member(ref_member_id))

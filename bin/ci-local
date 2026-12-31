@@ -249,6 +249,20 @@ if [ "$rust" = "true" ]; then
 	# shellcheck disable=SC2086
 	run_step "cargo clippy ($crates)" cargo clippy $SCOPE_ARGS --all-targets -- -D warnings
 
+	# No default build compiles the opt-in regex feature.
+	regex=false
+	case " $SCOPE_ARGS " in
+	*" --workspace "* | *" -p snomed-ecl "*) regex=true ;;
+	esac
+	if [ "$regex" = true ]; then
+		run_step "cargo clippy (ECL regex feature)" cargo clippy -p snomed-ecl --all-targets --features regex -- -D warnings
+		if [ "$MODE" = "smoke" ]; then
+			run_step "cargo test --lib (ECL regex feature)" cargo test --lib -p snomed-ecl --features regex
+		else
+			run_step "cargo test (ECL regex feature)" cargo test -p snomed-ecl --features regex
+		fi
+	fi
+
 	if [ "$MODE" = "smoke" ]; then
 		if [ "$USE_NEXTEST" -eq 1 ]; then
 			# shellcheck disable=SC2086

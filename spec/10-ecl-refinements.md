@@ -102,6 +102,29 @@ is a **parse error** (`EclError::InvalidCardinality`, positioned at the `[`;
 RCA-IN-2), not an empty match. Equal bounds (`[2..2]`), `[0..0]` (the
 attribute must be absent) and `[n..*]` are valid.
 
+### Redundant attributes
+
+The guide's cardinality counts "only non-redundant defining attributes". It
+gives the rule by example: beside a finding site of |Bone structure of
+radius|, one of its supertype |Bone of forearm| is not counted (rule 24):
+
+- **Within a role group** (group 0 included), a row is redundant if another
+  row of the group has the same or a more specific type **and** the same or a
+  more specific value. Of two rows that say the same, one is counted. Numbers
+  are compared by value, so `5` and `5.0` say the same.
+- **Across role groups**, a group is redundant if every row of it is covered,
+  in that sense, by a row of one other group. Of two equal groups, one is
+  counted. Its rows are left out of an ungrouped count, and the group out of a
+  `[n..m] { }` count.
+- Equal attributes in groups that otherwise differ each count.
+- Inside `{ }` an attribute cardinality counts within that group alone.
+- A reverse-flag cardinality counts distinct source concepts.
+
+`[0..0]`, `[0..*]` and `[1..*]` (the default) ask only whether a matching row
+exists, so every row answers them. `attr = value` therefore still matches a
+value that a more specific row repeats. The guide assumes necessary normal
+form, which holds no redundant rows, and there the two readings agree.
+
 ### Reverse flag (`R`)
 
 `R attributeId = value` swaps which end of the relationship is matched:

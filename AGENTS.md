@@ -21,8 +21,9 @@ generation (`snomed-classify`), fake fictional release generation
 (`snomed-fake`), the `snomed` command-line binary (`snomed-cli`), and a
 facade crate (`snomed`). Two development-tool packages — `fuzz/`
 (libFuzzer targets) and `benches/` (criterion benchmarks) — sit outside
-the workspace so the library crates keep zero dependencies; `snomed-cli`'s
-`clap` is the one external dependency inside it.
+the workspace so the library crates keep zero dependencies by default. Inside
+it, the external dependencies are `snomed-cli`'s `clap` and `snomed-ecl`'s
+optional `regex`, behind the opt-in `regex` feature.
 
 ## Ground rules
 
@@ -31,9 +32,10 @@ the workspace so the library crates keep zero dependencies; `snomed-cli`'s
 2. Run `cargo test` and `cargo clippy --all-targets` before declaring work
    done; both must be clean.
 3. No new external dependencies — dev-dependencies included — without an
-   entry in `plan.md` explaining why. The library crates have none;
-   `snomed-cli` has exactly one, `clap` (builder API, default features
-   off), recorded in `plan.md`. The two tools that genuinely need
+   entry in `plan.md` explaining why. The library crates have none by
+   default; the recorded exceptions are `snomed-cli`'s `clap` (builder API,
+   default features off) and `snomed-ecl`'s optional `regex` (opt-in
+   `regex` feature). The two tools that genuinely need
    external crates live in their own packages outside the workspace
    (`fuzz/`, `benches/`).
 4. Every crate root carries `#![forbid(unsafe_code)]`

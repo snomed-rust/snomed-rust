@@ -42,5 +42,7 @@ for toolchain in "${msrv}" "${n1}"; do
     echo "--> ${root}"
     (cd "${root}" && "${ROOT}/bin/with-toolchain" "${toolchain}" cargo check --all-targets && "${ROOT}/bin/with-toolchain" "${toolchain}" cargo test) || failed=1
   done
+  # The opt-in feature the default checks above never compile.
+  "${ROOT}/bin/with-toolchain" "${toolchain}" cargo check --all-targets --workspace --features snomed-ecl/regex || failed=1
 done
 exit "${failed}"

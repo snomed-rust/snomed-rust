@@ -56,20 +56,25 @@ struct Normalizer {
 }
 
 pub(crate) fn normalize<'a>(axioms: impl IntoIterator<Item = &'a Axiom>) -> NormalizedTBox {
-    normalize_inner(axioms, &HashMap::new())
+    normalize_inner(axioms, &HashMap::new(), &[]).0
 }
 
+/// Also names the conjunction of each of `nodes`, so that completion answers
+/// what it is subsumed by. A name the axioms already gave that expression is
+/// reused (spec/13 rule 2), and a new one changes no named concept's answer.
 pub(crate) fn normalize_with_probes(
     axioms: &[Axiom],
     probes: &HashMap<ProbeTarget, usize>,
-) -> NormalizedTBox {
-    normalize_inner(axioms, probes)
+    nodes: &[ClassExpression],
+) -> (NormalizedTBox, Vec<ConceptId>) {
+    normalize_inner(axioms, probes, nodes)
 }
 
 fn normalize_inner<'a>(
     axioms: impl IntoIterator<Item = &'a Axiom>,
     probes: &HashMap<ProbeTarget, usize>,
-) -> NormalizedTBox {
+    nodes: &[ClassExpression],
+) -> (NormalizedTBox, Vec<ConceptId>) {
     let mut n = Normalizer {
         tbox: NormalizedTBox::default(),
         next_fresh_concept: 0,
@@ -81,8 +86,12 @@ fn normalize_inner<'a>(
     for (index, axiom) in axioms.into_iter().enumerate() {
         n.add_axiom(index, axiom, probes);
     }
+    let nodes = nodes
+        .iter()
+        .map(|node| n.normalize_concept_to_id(node, 0))
+        .collect();
     n.reuse_existential_names();
-    n.tbox
+    (n.tbox, nodes)
 }
 
 impl Normalizer {
@@ -348,6 +357,19 @@ impl Normalizer {
                 self.tbox.nf1.push((conjuncts.to_vec(), target));
             }
             ClassExpression::ObjectIntersectionOf(ops) => {
+                // Stating a wide left side once per operand made completion
+                // cubic in the width, so name it once. Only the conjunction
+                // -> name direction is needed: nothing derives the conjuncts
+                // back from this name.
+                let name;
+                let conjuncts = if conjuncts.len() > 1 && ops.len() > 1 {
+                    let fresh = self.fresh_concept();
+                    self.tbox.nf1.push((conjuncts.to_vec(), fresh));
+                    name = [fresh];
+                    &name[..]
+                } else {
+                    conjuncts
+                };
                 for op in ops {
                     self.emit_subsumption(conjuncts, op, next_depth);
                 }
@@ -404,6 +426,30 @@ mod tests {
     /// Concepts that state the same nested expression share one fresh name
     /// per distinct sub-expression. One name per occurrence would make every
     /// concept a subsumee of every copy, which is quadratic (spec/13 rule 2).
+    /// One wide axiom must not repeat its left side for each conjunct on its
+    /// right, which made completion cubic in the width.
+    #[test]
+    fn a_wide_left_side_is_stated_once() {
+        const WIDTH: u64 = 100;
+        let concepts = |first: u64| {
+            ClassExpression::ObjectIntersectionOf(
+                (first..)
+                    .take(100)
+                    .map(|item| ClassExpression::Concept(id(item)))
+                    .collect(),
+            )
+        };
+        let tbox = normalize(&[Axiom::SubClassOf {
+            sub: concepts(1000),
+            sup: concepts(2000),
+        }]);
+        let stated = tbox.nf1.iter().try_fold(0_usize, |total, (conjuncts, _)| {
+            total.checked_add(conjuncts.len())
+        });
+        assert_eq!(stated, Some(200));
+        assert_eq!(u64::try_from(tbox.nf1.len()), Ok(WIDTH + 1));
+    }
+
     #[test]
     fn identical_nested_expressions_share_one_fresh_name() {
         let named = |item| ClassExpression::Concept(id(item));

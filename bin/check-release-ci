@@ -1,0 +1,100 @@
+#!/bin/sh
+# Require a successful CI run for exactly the commit about to be released
+# (spec/ai-release-authority/index.md section 5). Run it before the first
+# `cargo publish`. Every doubt fails: an unknown commit, any gh error, or an
+# answer that is not a positive count.
+#
+#   bin/check-release-ci COMMIT
+#   bin/check-release-ci --self-test
+set -eu
+
+# Where CI runs. Mirrors of this repository have no CI to vouch for a release.
+REPO=snomed-rust/snomed-rust
+
+usage() {
+	echo "usage: bin/check-release-ci COMMIT | --self-test" >&2
+	exit 2
+}
+
+fail() {
+	echo "check-release-ci: $*" >&2
+	exit 1
+}
+
+check() {
+	# A name such as HEAD or a tag is resolved here, never by GitHub, whose
+	# HEAD is the default branch rather than the commit being released.
+	if [ "${#1}" -eq 40 ] && [ -z "$(printf '%s' "$1" | tr -d '0-9a-f')" ]; then
+		commit=$1
+	else
+		commit=$(git rev-parse --verify --quiet "$1^{commit}") ||
+			fail "unknown commit: $1"
+	fi
+	# The query of the ci-passed job in .github/workflows/release.yml.
+	runs=$(gh run list --repo "$REPO" --workflow ci.yml \
+		--commit "$commit" --status success --json databaseId --jq length) ||
+		fail "gh failed, so CI on $commit is unknown"
+	case $runs in
+	'' | *[!0-9]*) fail "unexpected answer from gh for $commit: $runs" ;;
+	esac
+	[ "$runs" -gt 0 ] || fail "no successful CI run for $commit"
+	echo "check-release-ci: CI passed on $commit"
+}
+
+self_test() {
+	script=$(cd "$(dirname "$0")" && pwd)/check-release-ci
+	work=$(mktemp -d "${TMPDIR:-/tmp}/check-release-ci.XXXXXX")
+	trap 'rm -rf "$work"' EXIT
+	trap 'exit 1' HUP INT TERM
+	# A gh that answers only the query for one commit of the right workflow
+	# and repository.
+	cat >"$work/gh" <<'EOF'
+#!/bin/sh
+expected="run list --repo snomed-rust/snomed-rust --workflow ci.yml --commit $FAKE_COMMIT --status success --json databaseId --jq length"
+if [ "$*" != "$expected" ]; then
+	echo "fake gh: unexpected arguments: $*" >&2
+	exit 64
+fi
+printf '%s\n' "$FAKE_RUNS"
+exit "$FAKE_STATUS"
+EOF
+	chmod +x "$work/gh"
+	sha=0123456789abcdef0123456789abcdef01234567
+	other=89abcdef0123456789abcdef0123456789abcdef
+
+	# expect STATUS LABEL RUNS GH_STATUS ARGUMENT...
+	expect() {
+		want=$1
+		label=$2
+		answer=$3
+		gh_status=$4
+		shift 4
+		got=0
+		PATH="$work:$PATH" FAKE_COMMIT="$sha" FAKE_RUNS="$answer" FAKE_STATUS="$gh_status" \
+			"$script" "$@" >"$work/out" 2>&1 || got=$?
+		if [ "$got" -ne "$want" ]; then
+			cat "$work/out" >&2
+			fail "self-test: $label: exit $got, expected $want"
+		fi
+	}
+
+	expect 0 "one successful run" 1 0 "$sha"
+	expect 0 "several successful runs" 3 0 "$sha"
+	expect 1 "no successful run" 0 0 "$sha"
+	expect 1 "a run of another commit only" 1 0 "$other"
+	expect 1 "gh fails" "" 1 "$sha"
+	expect 1 "gh fails after printing a count" 1 1 "$sha"
+	expect 1 "empty answer" "" 0 "$sha"
+	expect 1 "answer that is not a count" "null" 0 "$sha"
+	expect 1 "unknown revision" 1 0 no-such-revision
+	expect 2 "no commit" 1 0
+	expect 2 "two commits" 1 0 "$sha" "$other"
+	echo "check-release-ci --self-test passed"
+}
+
+[ "$#" -eq 1 ] || usage
+case $1 in
+--self-test) self_test ;;
+-*) usage ;;
+*) check "$1" ;;
+esac

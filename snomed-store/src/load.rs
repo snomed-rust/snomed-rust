@@ -106,7 +106,9 @@ impl LoadReport {
 impl SnapshotStoreBuilder {
     /// Recursively loads every `.txt` file under `dir` whose release file
     /// name parses to `release_type`, dispatching each to the right typed
-    /// reader by (content type, summary). See spec/02 for the exact rules.
+    /// reader by (content type, summary). A release file name with another
+    /// extension, or on something that is not a regular file, is reported in
+    /// [`LoadReport::skipped`]. See spec/02 for the exact rules.
     /// On error, previously applied rows remain in this builder. Stage a
     /// refresh in a fresh builder and discard it on failure (spec/02 rule 5).
     pub fn load_release_dir(
@@ -148,10 +150,10 @@ impl SnapshotStoreBuilder {
 /// [`ReleaseFileName`]. This is the file-selection half of
 /// [`SnapshotStoreBuilder::load_release_dir`] (spec/02) exposed standalone,
 /// for callers that want to route each file somewhere other than a
-/// `SnapshotStoreBuilder`. Files that aren't `.txt`, don't parse as an RF2
-/// release name, or belong to a different release view are silently omitted —
-/// a deliberate divergence from `load_release_dir`, which records
-/// unparseable-name files in [`LoadReport::skipped`] (spec/02); this
+/// `SnapshotStoreBuilder`. Files that aren't `.txt` or aren't regular files,
+/// don't parse as an RF2 release name, or belong to a different release view
+/// are silently omitted — a deliberate divergence from `load_release_dir`,
+/// which records them in [`LoadReport::skipped`] (spec/02); this
 /// function's return shape has no report, so callers needing skip visibility
 /// should use [`list_all_release_files_with_skips`] (which `snomed export`'s
 /// whole-directory mode uses) or [`SnapshotStoreBuilder::load_release_dir`]
@@ -172,8 +174,9 @@ pub fn list_all_release_files(dir: &Path) -> Result<Vec<(PathBuf, ReleaseFileNam
     list_all_release_files_with_skips(dir, &mut |_, _| {})
 }
 
-/// Lists all views and reports each malformed file name with its reason
-/// in path order (spec/02 rules 1–3). Selection matches [`list_all_release_files`].
+/// Lists all views and reports each file it cannot list, for a malformed or
+/// wrongly ending name or for not being a regular file, with its reason
+/// in path order (spec/02 rules 1–3 and 7). Selection matches [`list_all_release_files`].
 pub fn list_all_release_files_with_skips(
     dir: &Path,
     skipped: &mut dyn FnMut(&Path, &str),
@@ -203,8 +206,31 @@ pub(crate) fn parse_release_path(path: &Path) -> Result<ReleaseFileName, String>
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(|| "non-UTF-8 file name".to_string())?;
-    ReleaseFileName::parse(file_name)
-        .map_err(|error| format!("not an RF2 release file name: {error}"))
+    // The walk yields other endings only for release file names (spec/02 rule 7).
+    if !file_name.ends_with(".txt") {
+        return Err("release file name does not end in lowercase `.txt`".to_string());
+    }
+    let parsed = ReleaseFileName::parse(file_name)
+        .map_err(|error| format!("not an RF2 release file name: {error}"))?;
+    // Opening a FIFO would block until something wrote to it (spec/02 rule 7).
+    if !path.is_file() {
+        return Err("not a regular file, so not opened".to_string());
+    }
+    Ok(parsed)
+}
+
+/// Whether `path` is named like a release file: `sct2_` or `der2_` in any
+/// letter case, optionally after one `x` or `z` (spec/02 rule 7).
+pub fn is_release_named(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = match name.as_encoded_bytes() {
+            [b'x' | b'X' | b'z' | b'Z', rest @ ..] => rest,
+            all => all,
+        };
+        name.get(..5).is_some_and(|prefix| {
+            prefix.eq_ignore_ascii_case(b"sct2_") || prefix.eq_ignore_ascii_case(b"der2_")
+        })
+    })
 }
 
 /// What makes two names one file to load (spec/02 rule 2): the same resolved
@@ -214,10 +240,11 @@ pub(crate) fn alias_key(canonical: PathBuf, f: &ReleaseFileName) -> (PathBuf, St
     (canonical, f.content_type.clone(), f.summary.clone())
 }
 
-/// A `.txt` path as found, and the file it resolves to.
+/// A candidate path as found, and the file it resolves to.
 pub(crate) type FoundFile = (PathBuf, PathBuf);
 
-/// Recursively lists every `.txt` file under `dir`, aliases included. Shared
+/// Recursively lists every `.txt` file under `dir`, and every other file named
+/// like a release file so that it can be reported, aliases included. Shared
 /// with `history::HistoryStoreBuilder::load_release_dir`.
 pub(crate) fn collect_txt_files(dir: &Path, out: &mut Vec<FoundFile>) -> Result<(), LoadError> {
     collect_txt_files_with(dir, out, |path| fs::read_dir(path))
@@ -250,7 +277,9 @@ where
             let canonical = fs::canonicalize(&path).map_err(|e| LoadError::io(&path, e))?;
             if canonical.is_dir() {
                 pending.insert(path);
-            } else if path.extension().and_then(|e| e.to_str()) == Some("txt") {
+            } else if path.extension().and_then(|e| e.to_str()) == Some("txt")
+                || is_release_named(&path)
+            {
                 out.push((path, canonical));
             }
         }
@@ -878,6 +907,97 @@ mod tests {
             .load_release_dir(root, ReleaseType::Snapshot)
             .unwrap_err();
         assert!(matches!(err, LoadError::Rf2 { .. }), "{err}");
+    }
+
+    const CONCEPT_HEADER: &str = "id\teffectiveTime\tactive\tmoduleId\tdefinitionStatusId\n";
+
+    /// The paths each loader, and the listing, report as skipped, with the
+    /// reasons; all three must agree.
+    fn skips(root: &Path) -> Vec<(PathBuf, String)> {
+        let snapshot = SnapshotStoreBuilder::new()
+            .load_release_dir(root, ReleaseType::Snapshot)
+            .unwrap();
+        let history = crate::HistoryStore::builder()
+            .load_release_dir(root)
+            .unwrap();
+        let mut listed = Vec::new();
+        let files = list_all_release_files_with_skips(root, &mut |path, reason| {
+            listed.push((path.to_owned(), reason.to_owned()));
+        })
+        .unwrap();
+        assert_eq!(snapshot.skipped, listed);
+        assert_eq!(history.skipped, listed);
+        for (path, _) in &listed {
+            assert!(files.iter().all(|(found, _)| found != path), "{path:?}");
+            assert!(!snapshot.loaded.contains(path), "{path:?}");
+        }
+        listed
+    }
+
+    #[test]
+    fn release_named_files_without_a_lowercase_txt_extension_are_skipped() {
+        // spec/02 rule 7.
+        let tmp = TempDir::new("other-extensions");
+        let root = tmp.path();
+        let loadable = "Snapshot/sct2_Concept_Snapshot_INT_20190731.txt";
+        write(root, loadable, CONCEPT_HEADER);
+        let mut expected: Vec<PathBuf> = [
+            "Full/sct2_Concept_Full_INT_20190731.txt.bak",
+            "Snapshot/SCT2_Description_Snapshot-en_INT_20190731.TXT",
+            "Snapshot/der2_cRefset_LanguageSnapshot-en_INT_20190731.txt.gz",
+            "Snapshot/xsct2_Relationship_Snapshot_INT_20190731.Txt",
+            "Snapshot/zDer2_Refset_SimpleSnapshot_INT_20190731",
+        ]
+        .into_iter()
+        .map(|name| {
+            write(root, name, "not read");
+            root.join(name)
+        })
+        .collect();
+        expected.sort();
+        // Not named like a release file, so not the loader's business.
+        for name in ["notes.md", "sct", "sct2.csv", "asct2_x.csv", "xxsct2_x.csv"] {
+            write(root, name, "");
+        }
+
+        let found = skips(root);
+        let paths: Vec<PathBuf> = found.iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(paths, expected);
+        for (path, reason) in &found {
+            assert!(reason.contains("lowercase `.txt`"), "{path:?}: {reason}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_release_file_name_that_is_not_a_regular_file_is_skipped_unopened() {
+        // spec/02 rule 7. Opening a FIFO with no writer blocks forever, so
+        // the loaders run on a thread that the test can give up on.
+        let tmp = TempDir::new("fifo");
+        let fifos: Vec<PathBuf> = [
+            "sct2_Concept_Full_INT_20190731.txt",
+            "sct2_Concept_Snapshot_INT_20190731.txt",
+        ]
+        .into_iter()
+        .map(|name| {
+            let fifo = tmp.path().join(name);
+            let status = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(status.unwrap().success());
+            fifo
+        })
+        .collect();
+
+        let root = tmp.path().to_path_buf();
+        let (send, receive) = std::sync::mpsc::channel();
+        std::thread::spawn(move || send.send(skips(&root)));
+        let found = receive
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("a loader blocked on a FIFO, or failed");
+        let paths: Vec<PathBuf> = found.iter().map(|(path, _)| path.clone()).collect();
+        assert_eq!(paths, fifos);
+        for (path, reason) in &found {
+            assert!(reason.contains("not a regular file"), "{path:?}: {reason}");
+        }
     }
 
     #[test]

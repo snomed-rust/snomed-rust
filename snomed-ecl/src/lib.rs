@@ -66,5 +66,5 @@ pub use ast::{
     SchemeAliasMap, SimpleExpressionConstraint,
 };
 pub use error::EclError;
-pub use eval::{evaluate, evaluate_fields};
+pub use eval::{evaluate, evaluate_concepts, evaluate_fields};
 pub use parser::{parse, parse_with_aliases};

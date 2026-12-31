@@ -61,10 +61,8 @@ fuzz_target!(|rows: Vec<RowSpec>| {
             }
         }
     }
-    assert_eq!(
-        store.validate().conflicting_member_ids,
-        reversed_store.validate().conflicting_member_ids
-    );
+    // Every finding, not only the ids, ignores arrival order (spec/09 rule 6).
+    assert_eq!(store.validate(), reversed_store.validate());
 
     // Rule 6: global derived id sequences ascend.
     let active_ids: Vec<SctId> = store.active_concepts().map(|c| c.id).collect();

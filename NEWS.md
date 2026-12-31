@@ -14,10 +14,16 @@ human-readable layer above it.
 | Version | **0.70.1**, released 2026-12-30 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
+| Packages with binaries | 0.69.0: GitHub release, Homebrew, APT, and Chocolatey |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.70.0 and 0.70.1 are on crates.io only. Both were published before CI passed
+on their commits, so neither has a GitHub release or binary packages. A
+[code audit](docs/audits/2026-12-31.md) then found that 0.70.x can answer an
+ECL field selection wrongly without an error; the fixes are not yet released.
 
 0.70.1 adds Windows Chocolatey (`choco`) and Scoop (`scoop`) package manager
 publishing pipelines (with x86-64 and ARM64 SHA-256 verification and live

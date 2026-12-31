@@ -122,7 +122,8 @@ Given any mix of Full, Snapshot, and Delta rows:
 
    Two such rows are contradictory input: they claim different content
    for the same version of the same component, which a real release never
-   ships. The rule exists because nothing prevents a caller from loading
+   ships. `SnapshotStore::validate` MUST report each component id, member id,
+   and alternate identifier whose kept version had two different rows. The rule exists because nothing prevents a caller from loading
    two editions that disagree, or hand-building the rows — and because
    "whichever arrived first" is exactly the arrival dependence rule 3
    forbids. (Refset members contend by member UUID rather than component

@@ -130,6 +130,11 @@ returns a `ValidationReport`:
 let report = store.validate();
 if !report.is_clean() {
     for id in &report.conflicting_member_ids { /* UUIDs used by multiple member types */ }
+    for id in &report.dangling_member_components { /* member ids whose referencedComponentId doesn't resolve */ }
+    for id in &report.dangling_annotation_members { /* annotation ids whose referencedMemberId doesn't resolve */ }
+    for id in &report.contradictory_component_ids { /* two different rows for the kept version */ }
+    for id in &report.contradictory_member_ids { /* the same, for refset members */ }
+    for (scheme, code) in &report.contradictory_alternate_identifiers { /* and identifiers */ }
     for id in &report.concepts_with_only_inactive_parents { /* every IS-A parent resolves and is inactive */ }
     for id in &report.cyclic_concepts { /* concept ids sitting on an IS-A cycle */ }
     for id in &report.dangling_description_concepts { /* description ids whose conceptId doesn't resolve */ }
@@ -148,11 +153,11 @@ target. Cycle detection is an iterative (non-recursive) DFS over the same
 survives arbitrarily deep chains without blowing the stack — and, unlike
 plain traversal (which is already cycle-safe by construction and simply
 won't hang), it reports exactly which concepts are *on* the cycle, not
-concepts that merely lead into one. Refset `referencedComponentId` dangling
-checks are out of scope — a member can legitimately reference a concept,
-description, or other component depending on the refset's semantics, and
-validating that generically would need per-refset-type knowledge this check
-doesn't have (documented gap, root `tasks.md`).
+concepts that merely lead into one. Every reference set member's
+`referencedComponentId`, active or not, must resolve too, and so must a
+member annotation's `referencedMemberId` (spec/08 rule 6). Other SCTID
+columns, such as `refsetId` and `targetComponentId`, are not checked. An
+extension loaded without its base reports its references into the base.
 
 ## `HistoryStore`
 

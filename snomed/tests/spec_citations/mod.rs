@@ -78,7 +78,6 @@ fn markdown_and_rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// shorthand is the relationship file (the original `07`), and the
 /// identifier file must be cited by its full name, `spec/07-identifier-file`.
 fn resolve<'a>(token: &str, specs: &'a HashMap<String, HashSet<u32>>) -> Option<&'a str> {
-    let token = token.trim_end_matches(['`', ',', '\'', 's']);
     if let Some((name, _)) = specs.get_key_value(token) {
         return Some(name);
     }
@@ -96,6 +95,126 @@ fn resolve<'a>(token: &str, specs: &'a HashMap<String, HashSet<u32>>) -> Option<
         .filter(|name| name.starts_with(&format!("{token}-")))
         .min_by_key(|name| name.len())
         .map(String::as_str)
+}
+
+/// The first line's worth of `text` and the lines it wraps onto, joined
+/// with single spaces and without their comment markers, so a citation
+/// split across lines reads like any other.
+fn unwrapped(text: &str) -> String {
+    text.lines()
+        .take(4)
+        .map(|line| {
+            let line = line.trim();
+            ["///", "//!", "//"]
+                .iter()
+                .find_map(|marker| line.strip_prefix(marker))
+                .unwrap_or(line)
+                .trim()
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The number `text` starts with, and what follows it.
+fn leading_number(text: &str) -> Option<(u32, &str)> {
+    let end = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (number, rest) = text.split_at_checked(end)?;
+    Some((number.parse().ok()?, rest))
+}
+
+/// The rule numbers of a list such as `1, 2, and 5`, `3/5`, or `5-7`.
+fn listed_rules(mut text: &str) -> Vec<u32> {
+    let mut rules = Vec::new();
+    while let Some((first, rest)) = leading_number(text) {
+        rules.push(first);
+        text = rest;
+        let range_end = ["-", "\u{2013}"]
+            .iter()
+            .find_map(|dash| text.strip_prefix(dash))
+            .and_then(leading_number);
+        if let Some((last, rest)) = range_end {
+            // No rule list is this long; a wider "range" is checked by its ends.
+            let inner = first.saturating_add(1)..last.min(first.saturating_add(100));
+            rules.extend(inner);
+            rules.push(last);
+            text = rest;
+        }
+        let Some(rest) = [", and ", ", ", " and ", "/"]
+            .iter()
+            .find_map(|separator| text.strip_prefix(separator))
+        else {
+            break;
+        };
+        text = rest;
+    }
+    rules
+}
+
+/// Every `(spec, rule)` cited in `text`: `spec/<token>` and the `rule <n>` or
+/// `rules <list>` within the next few words — the shapes citations take
+/// throughout this repository.
+fn citations(text: &str) -> Vec<(String, u32)> {
+    let mut found = Vec::new();
+    for (index, _) in text.match_indices("spec/") {
+        let tail = unwrapped(&text[index.saturating_add("spec/".len())..]);
+        let token: String = tail
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.' || *c == '/')
+            .collect();
+        let token = token.trim_end_matches(['.', '/']).to_string();
+        let window: String = tail.chars().take(token.len().saturating_add(30)).collect();
+        let Some((rule_at, word)) = [" rule ", " rules "]
+            .iter()
+            .filter_map(|word| window.find(word).map(|at| (at, word)))
+            .min()
+        else {
+            continue;
+        };
+        // A citation may name a rule the *other* spec in the same
+        // sentence defines; only flag when the resolved file is
+        // unambiguous.
+        if window[..rule_at].contains("spec/") {
+            continue;
+        }
+        let list = &tail[rule_at.saturating_add(word.len())..];
+        let rules = if *word == " rule " {
+            leading_number(list)
+                .map(|(rule, _)| rule)
+                .into_iter()
+                .collect()
+        } else {
+            listed_rules(list)
+        };
+        found.extend(rules.into_iter().map(|rule| (token.clone(), rule)));
+    }
+    found
+}
+
+#[test]
+fn plural_and_wrapped_citations_name_every_rule() {
+    let rules = |text: &str| -> Vec<u32> {
+        citations(text)
+            .into_iter()
+            .map(|(token, rule)| {
+                assert_eq!(token, "09", "{text}");
+                rule
+            })
+            .collect()
+    };
+    // The text is split so that this file's own walk does not read it.
+    let cite = |rest: &str| rules(&format!("(spec{}09{rest}", '/'));
+    assert_eq!(cite(" rule 7)"), [7]);
+    assert_eq!(cite(" rules 3 and 5)"), [3, 5]);
+    assert_eq!(cite("` rules 5\u{2013}7)."), [5, 6, 7]);
+    assert_eq!(cite(" rules 5-6): 12 rows"), [5, 6]);
+    assert_eq!(cite(" rules 1, 2, 3, 5, and 7: the"), [1, 2, 3, 5, 7]);
+    assert_eq!(cite(" rules 3/5 both"), [3, 5]);
+    assert_eq!(cite(" history rules 3 and 6), so"), [3, 6]);
+    assert_eq!(cite(" rules\n/// 8, 9,\n    //! and 10)"), [8, 9, 10]);
+    assert_eq!(cite(" rule\n// 4)"), [4]);
+    assert_eq!(cite(" — two rules — enable"), []);
 }
 
 #[test]
@@ -130,31 +249,14 @@ fn every_spec_rule_citation_names_a_rule_that_exists() {
     let mut problems = Vec::new();
     for file in &files {
         let text = fs::read_to_string(file).unwrap_or_default();
-        // Find `spec/<token>` and the first `rule <n>` within the next few
-        // words — the shape citations take throughout this repository.
-        for (index, _) in text.match_indices("spec/") {
-            let tail = &text[index + 5..];
-            let token: String = tail
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '.' || *c == '/')
-                .collect();
-            let token = token.trim_end_matches(['.', '/']).to_string();
-            let window: String = tail.chars().take(token.len() + 30).collect();
-            let Some(rule_at) = window.find(" rule ") else {
-                continue;
-            };
-            let number: String = window[rule_at + 6..]
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            let Ok(rule) = number.parse::<u32>() else {
-                continue;
-            };
-            // A citation may name a rule the *other* spec in the same
-            // sentence defines; only flag when the resolved file is
-            // unambiguous.
-            if window[..rule_at].contains("spec/") {
-                continue;
+        // The changelog and the task list name a spec as it was called when
+        // they were written.
+        let history = file
+            .file_name()
+            .is_some_and(|name| name == "CHANGELOG.md" || name == "tasks.md");
+        for (mut token, rule) in citations(&text) {
+            if history {
+                token = token.replace("15-random", "15-fake");
             }
             checked += 1_i32;
             match resolve(&token, &specs) {
@@ -205,6 +307,12 @@ fn bare_spec_07_means_the_relationship_file() {
         Some("07-identifier-file.md")
     );
     assert_eq!(resolve("10", &specs), Some("10-ecl.md"));
+    // A name ending in "s" is a name, not a plural.
+    specs.insert("release-binaries".to_string(), HashSet::new());
+    assert_eq!(
+        resolve("release-binaries", &specs),
+        Some("release-binaries")
+    );
 }
 
 #[test]

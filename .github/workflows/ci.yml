@@ -87,6 +87,22 @@ jobs:
             cargo test -p snomed --no-default-features --features "$f"
           done
 
+      # The upstream examples of the ECL grammar, at the revision the ignored
+      # test names (spec/10). Checked out after the other test steps, which
+      # walk the repository.
+      - name: Check out the official ECL examples
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: IHTSDO/snomed-expression-constraint-language
+          ref: b0e07105ae395821bcc953f3d6084b57dc7bef2c
+          path: ecl-grammar
+          persist-credentials: false
+
+      - name: Test the official ECL examples
+        run: cargo test -p snomed --test main -- --ignored official_ecl
+        env:
+          ECL_GRAMMAR: ${{ github.workspace }}/ecl-grammar
+
       # The library crates have zero external dependencies and snomed-cli has
       # only clap (CLAUDE.md rule 2), so target/ here is overwhelmingly our
       # own ten crates' build output —
@@ -161,6 +177,19 @@ jobs:
       - name: Enforce exact source-coordinate coverage
         run: bin/check-production-coverage coverage.json
 
+      # The default report never compiles code behind an opt-in feature
+      # (spec/rust-coverage.md rule 6). Cleaning first keeps the first
+      # build's objects out of the second report.
+      - name: Measure production coverage with the regex feature
+        run: |
+          cargo +nightly-2026-12-02 llvm-cov clean --workspace
+          cargo +nightly-2026-12-02 llvm-cov --workspace --branch --json \
+            --features snomed-ecl/regex --output-path coverage-regex.json \
+            --ignore-filename-regex '(^|/)tests/'
+
+      - name: Enforce exact coverage with the regex feature
+        run: bin/check-production-coverage coverage-regex.json
+
   trademarks:
     name: Trademark notices (rule 5 of the professionalization spec)
     runs-on: ubuntu-latest
@@ -234,6 +263,7 @@ jobs:
             exit 1
           fi
           cargo check --all-targets --workspace
+          cargo check --all-targets --workspace --features snomed-ecl/regex
 
       # See the `test` job above for why this workspace's target/ is worth
       # emptying before it gets cached rather than kept around. Run only on a

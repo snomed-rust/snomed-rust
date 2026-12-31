@@ -27,11 +27,12 @@ routing HTTP requests, and combining SNOMED CT with other code systems is a
 hosting server's job. Depends on `snomed-classify`, `snomed-core`,
 `snomed-ecl`, and `snomed-store`.
 
-**Single-system, by design.** Every function takes a `system: &str` and
-rejects anything other than [`SNOMED_CT_SYSTEM`]
-(`http://snomed.info/sct`) — this crate has no concept of other
-terminologies to delegate to. A server fronting multiple code systems
-dispatches by `system` before calling in here.
+**Single-system, by design.** Every operation rejects any code system other
+than [`SNOMED_CT_SYSTEM`] (`http://snomed.info/sct`): `subsumes` and `lookup`
+take it as a `system: &str` argument, `expand` reads it from the base of the
+value set URL, and `expand_value_set` from each criterion's `system`. This
+crate has no concept of other terminologies to delegate to. A server fronting
+multiple code systems dispatches by `system` before calling in here.
 
 The [offline comparison example](examples/compare_release.rs) checks
 displays, subsumption outcomes, and complete expansion code sets against
@@ -83,14 +84,18 @@ let result = lookup(
     None,                                                    // nnf_report: needed only for normalForm/normalFormTerse
 )?;
 result.display;      // -> Option<String>: preferred term in the given refset, else the FSN
-result.designation;  // -> Vec<Designation>: every active FSN/synonym, each with its Preferred/Acceptable/Unspecified use
+result.designation;  // -> Vec<Designation>: every active FSN/synonym, each with its type_id and Preferred/Acceptable/Unspecified use
 result.property;     // -> Vec<LookupProperty>: inactive / moduleId / sufficientlyDefined by default
 # Ok(()) }
 ```
 
 `display`/`designation` read descriptions and language refset
 acceptability (`SnapshotStore::preferred_term`/`fsn`/`acceptability`);
-`definition` reads the active `TextDefinition` row if one is loaded.
+`definition` reads the active `TextDefinition` row if one is loaded. The
+property names `display`, `designation`, and `definition` are accepted and add
+no `property` entry, since those fields are always filled. `name`, `version`,
+and `lang.[code]` are not supported as property names. A designation's
+`type_id` tells a fully specified name from a synonym.
 Beyond the fixed property names, `parent`/`child` return one entry per
 direct supertype/subtype, and **any SCTID works as a property code**: it
 names a concept model attribute, and the result carries one entry per
@@ -201,7 +206,17 @@ apart from "1 total".
 `expand_value_set` expands a typed `ValueSetCompose` model (`include` and
 `exclude` `ComposeCriterion` lists with `ComposeFilter` variants `IsA`,
 `DescendentOf`, `IsNotA`, `InRefset`, `NotInRefset`, and `Ecl`) without a
-JSON parser or external dependencies.
+JSON parser or external dependencies. `InRefset` and `NotInRefset` on a
+reference set the snapshot holds nothing about return
+`FhirError::UnknownRefset` instead of treating it as empty. `IsA`,
+`DescendentOf`, and `IsNotA` on a concept the snapshot lacks return
+`FhirError::UnknownCode`. ECL that writes `NAME#code` needs
+`ExpandOptions::scheme_aliases`.
+
+The model has no `include.valueSet`, `include.version`, per-concept
+`display`/`designation`, or `expressions` filter. **A host MUST reject a
+request that uses them rather than drop them** (spec/11): a criterion left
+with no concepts and no filters matches every concept.
 
 `$expand`'s `context` parameter is permanently out of scope for a
 single-system terminology library (`spec/11`).
@@ -223,8 +238,10 @@ single-system terminology library (`spec/11`).
   `FhirError::UnsupportedSystem`: this crate has one store loaded from one
   release, so honouring a version in the URL would mean either ignoring it
   (answering from the wrong release silently) or resolving it (release
-  management, out of scope). Strip the version and pass it as the
-  `version` parameter.
+  management, out of scope). The host selects the snapshot for that edition
+  and date (rejecting one it does not have), then passes `expand` the
+  unversioned URL with the original encoded query. `expand` takes no version;
+  only `lookup` has a `version` parameter, which it returns as given.
 - **URLs are percent-decoded here.** `expand` accepts a `url` in the
   spelling FHIR publishes it —
   `?fhir_vs=ecl/%3C%3C%2027624003` — decoding the `fhir_vs=` payload

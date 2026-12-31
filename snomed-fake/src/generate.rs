@@ -520,31 +520,32 @@ pub fn generate(options: &FakeOptions) -> Result<FakeRelease, FakeError> {
     })
 }
 
-/// Fully defined concepts whose normal form another one shares. Equivalent
-/// concepts always do, and each one's form draws on the definitions of all of
-/// them, so none may leave without changing the others' (spec/15 rule 4).
+/// Every concept whose normal form is shared with another, where one of them
+/// is fully defined: the equivalent concepts, fully defined or primitive.
+/// Each one's form draws on the definitions of all of them, so none may leave
+/// without changing the others' (spec/15 rule 4). Only a definition can make
+/// two concepts equivalent, so primitive look-alikes alone are free to leave.
 fn twins(planned: &[Planned], report: &NecessaryNormalFormReport) -> HashSet<SctId> {
-    let mut by_form: HashMap<_, Vec<SctId>> = HashMap::new();
-    for concept in planned {
-        let defined = concept.definition.as_ref().is_some_and(|d| d.defined);
-        if let Some(form) = report.forms.get(&concept.id).filter(|_| defined) {
-            let mut parents = form.is_a.clone();
-            parents.sort_unstable();
-            let attributes: Vec<_> = form
-                .attributes
-                .iter()
-                .map(|a| (a.group, a.type_id, a.destination_id))
-                .collect();
-            by_form
-                .entry((parents, attributes))
-                .or_default()
-                .push(concept.id);
-        }
+    let mut by_form: HashMap<_, (bool, Vec<SctId>)> = HashMap::new();
+    let formed = planned
+        .iter()
+        .filter_map(|concept| report.forms.get(&concept.id).map(|form| (concept, form)));
+    for (concept, form) in formed {
+        let mut parents = form.is_a.clone();
+        parents.sort_unstable();
+        let attributes: Vec<_> = form
+            .attributes
+            .iter()
+            .map(|a| (a.group, a.type_id, a.destination_id))
+            .collect();
+        let (any_defined, ids) = by_form.entry((parents, attributes)).or_default();
+        *any_defined |= concept.definition.as_ref().is_some_and(|d| d.defined);
+        ids.push(concept.id);
     }
     by_form
         .into_values()
-        .filter(|ids| ids.len() > 1)
-        .flatten()
+        .filter(|(any_defined, ids)| *any_defined && ids.len() > 1)
+        .flat_map(|(_, ids)| ids)
         .collect()
 }
 

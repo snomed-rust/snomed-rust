@@ -375,11 +375,12 @@ mod tests {
         SctId::compose(item, snomed_core::sctid::ComponentType::Concept, None).unwrap()
     }
 
-    // Every axiom string in this module is real, verified SNOMED CT OWL
-    // Expression refset content — taken from SNOMED International's own
+    // The realistic axiom strings in this module are real SNOMED CT OWL
+    // Expression refset content; others are made up to reach one grammar
+    // form. The real ones are taken from SNOMED International's own
     // reference implementation's test fixtures
     // (github.com/IHTSDO/snomed-owl-toolkit, src/test/resources and
-    // AxiomRelationshipConversionServiceTest.java), not fabricated.
+    // AxiomRelationshipConversionServiceTest.java).
 
     #[test]
     fn parses_a_simple_subclassof() {

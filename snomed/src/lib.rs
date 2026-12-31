@@ -104,7 +104,8 @@ pub mod prelude {
 
     #[cfg(feature = "ecl")]
     pub use snomed_ecl::{
-        evaluate as evaluate_ecl, evaluate_fields as evaluate_ecl_fields, parse as parse_ecl,
+        evaluate as evaluate_ecl, evaluate_concepts as evaluate_ecl_concepts,
+        evaluate_fields as evaluate_ecl_fields, parse as parse_ecl,
         parse_with_aliases as parse_ecl_with_aliases, AttributeConstraint, EclError,
         ExpressionConstraint, FieldSelection, FieldValue, FocusConcept, HierarchyOp,
         HistorySupplement, MemberFieldRow, RefinementConstraint, RefsetOperand, SchemeAliasMap,

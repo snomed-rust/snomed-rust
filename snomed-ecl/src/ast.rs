@@ -227,9 +227,9 @@ pub enum ExpressionConstraint {
     },
     /// `^ [A, B] refsets [{{ M ... }}]` or `^ [*] refsets [{{ M ... }}]` —
     /// `memberOf` with field selection (spec/10). Use
-    /// [`crate::evaluate_fields`] to extract typed [`FieldValue`] rows;
-    /// [`crate::evaluate`] returns any [`FieldValue::Component`] SCTIDs
-    /// selected so concept-valued field selections compose with hierarchy and
+    /// [`crate::evaluate_fields`] to extract typed [`FieldValue`] rows.
+    /// Inside any other expression it names exactly one concept-valued
+    /// column (spec/10 rule 23), whose ids compose with hierarchy and
     /// boolean operators.
     MemberFieldSelection {
         fields: FieldSelection,
@@ -261,11 +261,117 @@ pub enum ExpressionConstraint {
 /// (spec/10).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FieldSelection {
-    /// `[*]` — every column carried by each matching member row.
+    /// `[*]` — every non-metadata column of each matching member row: all
+    /// but `id`, `effectiveTime`, `active`, `moduleId`, and `refsetId`
+    /// (spec/10 rule 22).
     Wildcard,
     /// `[field1, field2, ...]` — named RF2 reference set columns in source
-    /// order.
+    /// order. [`crate::parse`] stores each name in its canonical spelling.
     Fields(Vec<String>),
+}
+
+/// Every column `^ [..]` can name, as `(canonical name, holds a component
+/// id)`: the columns [`crate::evaluate_fields`] can return (spec/10 rule 22).
+const REFSET_COLUMNS: [(&str, bool); 45] = [
+    ("id", false),
+    ("effectiveTime", false),
+    ("active", false),
+    ("moduleId", true),
+    ("refsetId", true),
+    ("referencedComponentId", true),
+    ("acceptabilityId", true),
+    ("mapTarget", false),
+    ("correlationId", true),
+    ("mapGroup", false),
+    ("mapPriority", false),
+    ("mapRule", false),
+    ("mapAdvice", false),
+    ("mapCategoryId", true),
+    ("targetComponentId", true),
+    ("valueId", true),
+    ("owlExpression", false),
+    ("order", false),
+    ("mrcmRuleRefsetId", true),
+    ("attributeDescription", true),
+    ("attributeType", true),
+    ("attributeOrder", false),
+    ("descriptionFormat", true),
+    ("descriptionLength", false),
+    ("domainConstraint", false),
+    ("parentDomain", false),
+    ("proximalPrimitiveConstraint", false),
+    ("proximalPrimitiveRefinement", false),
+    ("domainTemplateForPrecoordination", false),
+    ("domainTemplateForPostcoordination", false),
+    ("guideURL", false),
+    ("domainId", true),
+    ("ruleStrengthId", true),
+    ("contentTypeId", true),
+    ("grouped", false),
+    ("attributeCardinality", false),
+    ("attributeInGroupCardinality", false),
+    ("sourceEffectiveTime", false),
+    ("targetEffectiveTime", false),
+    ("rangeConstraint", false),
+    ("attributeRule", false),
+    ("languageDialectCode", false),
+    ("referencedMemberId", false),
+    ("typeId", true),
+    ("value", false),
+];
+
+/// The columns `^ [*]` leaves out (spec/10 rule 22).
+pub(crate) const METADATA_COLUMNS: [&str; 5] =
+    ["id", "effectiveTime", "active", "moduleId", "refsetId"];
+
+/// The entry of [`REFSET_COLUMNS`] that `name` spells, in any case.
+pub(crate) fn refset_column(name: &str) -> Option<(&'static str, bool)> {
+    REFSET_COLUMNS
+        .into_iter()
+        .find(|(column, _)| column.eq_ignore_ascii_case(name))
+}
+
+impl FieldSelection {
+    /// True when the selection names exactly one column whose values are
+    /// component ids, so that it is a set of concepts (spec/10 rule 23).
+    pub fn is_concept_valued(&self) -> bool {
+        match self {
+            Self::Wildcard => false,
+            Self::Fields(names) => matches!(
+                names.as_slice(),
+                [name] if refset_column(name).is_some_and(|(_, component)| component)
+            ),
+        }
+    }
+}
+
+impl ExpressionConstraint {
+    /// False for a field selection that is not a set of concepts
+    /// ([`FieldSelection::is_concept_valued`]); true for every other form.
+    ///
+    /// Only the outermost node is examined: [`crate::parse`] already rejects
+    /// such a selection anywhere below it (spec/10 rule 23).
+    pub fn is_concept_valued(&self) -> bool {
+        match self {
+            Self::MemberFieldSelection { fields, .. } => fields.is_concept_valued(),
+            _ => true,
+        }
+    }
+}
+
+/// The value as an RF2 file writes it: booleans are `1`/`0`, dates
+/// `YYYYMMDD`.
+impl std::fmt::Display for FieldValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Component(id) => id.fmt(f),
+            Self::String(text) => f.write_str(text),
+            Self::Integer(number) => number.fmt(f),
+            Self::Boolean(flag) => u8::from(*flag).fmt(f),
+            Self::Time(time) => time.fmt(f),
+            Self::Member(id) => id.fmt(f),
+        }
+    }
 }
 
 /// A typed value extracted from an RF2 reference set member column by
@@ -544,6 +650,9 @@ pub enum ConceptFilterKind {
 /// (`RefsetMemberCore`, spec/08), asked about the *member row* rather
 /// than a concept's own row.
 ///
+/// `ReferencedComponentId` is the one `memberFieldFilter` on a column every
+/// row shares, so it is tested against candidate rows of any type.
+///
 /// `MapTarget`/`CorrelationId`/`MapGroup`/`MapPriority`/`MapRule`/
 /// `MapAdvice`/`MapCategoryId`/`TargetComponentId`/`ValueId`/
 /// `OwlExpression`/`Order`/`MrcmRuleRefsetId`/`AttributeDescription`/
@@ -712,6 +821,10 @@ pub enum MemberFilterKind {
     /// the same override rule `{{ D }}`'s `active` filter has (spec/10
     /// rule 14) — without it, `active = false` could never match.
     Active(ActiveFilter),
+    /// `referencedComponentId (=|!=) subExpressionConstraint` — a
+    /// `memberFieldFilter` (spec/10 rule 18) on the column every reference
+    /// set type shares, so it applies to every member row.
+    ReferencedComponentId(ModuleFilter),
     /// `mapTarget (=|!=) (typedSearchTerm | typedSearchTermSet)` — a
     /// `memberFieldFilter` (spec/10 rule 18):
     /// `SimpleMapRefsetMember`/`ExtendedMapRefsetMember`'s own

@@ -37,7 +37,7 @@ gain a web-framework dependency without a `plan.md` entry anyway).
 
 ## Single-system scope, on purpose
 
-Every function takes `system: &str` and MUST reject anything other than
+Every function that takes a `system: &str` MUST reject anything other than
 [`SNOMED_CT_SYSTEM`] (`http://snomed.info/sct`) with
 `FhirError::UnsupportedSystem` — never silently assume SNOMED CT or ignore
 the parameter. This crate has no registry of other code systems to

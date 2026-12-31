@@ -97,8 +97,9 @@ Every row of the first release version is active, in the core module
    no relationship or axiom of the first version refers to (with their relationships, OWL
    axiom, and refset memberships), inactivate other simple refset members, and
    change the case significance of synonyms of active concepts. It never
-   inactivates a concept equivalent to another, whose form rests on it (rule 4), a top-level hierarchy, an attribute type, a simple refset, or a
-   metadata concept. Rules 3 and 4 MUST hold for the active rows of the latest
+   inactivates a concept equivalent to another, whether either is fully
+   defined or primitive (the other's form rests on it, rule 4), a top-level
+   hierarchy, an attribute type, a simple refset, or a metadata concept. Rules 3 and 4 MUST hold for the active rows of the latest
    version. Views follow [02-release-types.md](02-release-types.md): Snapshot
    is the latest version of every row, Full every version, and Delta the rows
    dated as the latest version. `snomed fake` writes the Snapshot view

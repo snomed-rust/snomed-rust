@@ -54,8 +54,8 @@ real burden and it is stated rather than glossed.
 
 | Version | Supported |
 |---|---|
-| 0.69.x | yes |
-| < 0.69 | no |
+| 0.70.x | yes |
+| < 0.70 | no |
 
 ## What counts as a vulnerability here
 
@@ -148,15 +148,18 @@ Each is recorded in [MAINTAINERS.md](MAINTAINERS.md) and none is a secret:
   review capacity a larger team would have. [AI_STATEMENT.md](AI_STATEMENT.md)
   §7 and §12 describe those gates and what they do *not* prove.
 
-**What is unusually good, for balance:** the published library crates have zero
-external dependencies, dev-dependencies included, so the transitive
-supply-chain surface a consumer inherits is the Rust standard library and
-nothing else (`snomed-cli` adds `clap` and its dependencies). There is no
+**What is unusually good, for balance:** by default the published library
+crates have zero external dependencies, dev-dependencies included, so the
+transitive supply-chain surface a consumer inherits is the Rust standard library
+and nothing else. Two things add to it: `snomed-cli` brings `clap` and its
+dependencies, and the opt-in `regex` feature of `snomed-ecl` (which `snomed`'s
+`full` enables) brings the `regex` crate and its dependencies. There is no
 `unsafe` in this workspace, and because the libraries have no dependencies
-either, that holds transitively for them — which `#![forbid(unsafe_code)]` alone would
-not give you, since the attribute does not reach a crate's dependencies. Every text input the workspace accepts has
-a fuzz target asserting its specification's properties, and CI runs each one on
-every push.
+by default, that holds transitively for a default build, which
+`#![forbid(unsafe_code)]` alone would not give you, since the attribute does not
+reach a crate's dependencies. Every text input the workspace accepts has a fuzz
+target asserting its specification's properties, and CI runs each one on every
+push.
 
 ## If you depend on this in a clinical setting
 

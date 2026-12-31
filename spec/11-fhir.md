@@ -25,8 +25,9 @@ of scope here (root `README.md`'s "where this fits" already draws this
 line — this crate stays a *toolchain* piece, not a *server*).
 
 **Single-system scope**: every operation MUST reject any system other than
-`http://snomed.info/sct`, taken as a `system: &str` argument, or for
-`$expand` from the base of the implicit value set URL — this crate has no
+`http://snomed.info/sct`, taken as a `system: &str` argument (`lookup`,
+`subsumes`), from the base of the implicit value set URL (`expand`), or from
+each criterion's `system` (`expand_value_set`) — this crate has no
 concept of other terminologies to delegate to. A server fronting multiple
 code systems is expected to dispatch by `system` *before* calling in here.
 
@@ -83,7 +84,7 @@ Output, mapped onto what a `SnapshotStore` can answer:
 | `version` | passed through from the caller-supplied version, if given |
 | `display` | preferred term for `language_refset` if given and found, else the active FSN, else `None` if the concept exists but has no locatable description at all (distinct from the code not resolving at all, which is an `Err(FhirError::UnknownCode)` from `lookup` itself, not a `None` inside a successful result) |
 | `definition` | active `TextDefinition` description term, if one is loaded (spec/06) |
-| `designation` | every active FSN/synonym description (`TextDefinition` rows are excluded — already covered by `definition`), with `use` = Preferred/Acceptable read off the matching language refset member's `acceptabilityId` when the description is in `language_refset`, `Unspecified` otherwise |
+| `designation` | every active FSN/synonym description (`TextDefinition` rows are excluded — already covered by `definition`), with its description `typeId` (rule 10) and `use` = Preferred/Acceptable read off the matching language refset member's `acceptabilityId` when the description is in `language_refset`, `Unspecified` otherwise |
 | `property` — `inactive` | `!Concept::active` |
 | `property` — `moduleId` | `Concept::module_id` |
 | `property` — `sufficientlyDefined` | `Concept::is_sufficiently_defined()` |
@@ -97,6 +98,16 @@ An empty `property` request returns this crate's default set (`inactive`,
 properties are specified, the server chooses what to return".
 `normalForm`/`normalFormTerse` are never part of that default set — they
 must be requested explicitly, since they need `nnf_report` (below).
+
+### Standard property names
+
+`display`, `designation`, and `definition` name output fields that are filled
+on every call, so `property` accepts them and adds no entry (rule 9). A request
+naming only these therefore returns an empty `property` list, not the default
+set. FHIR's other standard names stay unsupported and are rejected with
+`FhirError::UnsupportedProperty`: `name` and `version` (the result carries
+both as fields) and `lang.[code]` (designation language selection; see
+"Dialect instead of `displayLanguage`" above).
 
 ### `normalForm`/`normalFormTerse`
 
@@ -258,9 +269,20 @@ criterion are intersected, and `exclude` criteria are subtracted before
 applying `activeOnly`, `filter`, and paging. A criterion with empty
 `concepts` and `filters` matches every concept in the snapshot. Any
 criterion whose `system` is not `http://snomed.info/sct` is rejected with
-`FhirError::UnsupportedSystem` (rule 1).
+`FhirError::UnsupportedSystem` (rule 1). `InRefset` and `NotInRefset` on
+a reference set the snapshot knows nothing about are rejected (rule 11). An
+`Ecl` filter such as `^ [sctid]`, and the `?fhir_vs=refset/[sctid]` URL, keep
+their ordinary meaning and match nothing for such a set.
 
 **Not implemented:**
+
+- **Parts of `ValueSet.compose` that the typed model cannot hold:**
+  `include.valueSet` (and `exclude.valueSet`) imports, `include.version`,
+  per-concept `concept.display` and `concept.designation`, and the
+  `expressions` filter (post-coordinated expressions). A host that receives
+  any of these MUST reject the request rather than drop them. Dropping them
+  changes the answer without an error: a criterion left with no concepts and
+  no filters matches every concept in the snapshot.
 
 - **`context`-based expansion** (resolving which value set applies at a
   point of use — a questionnaire item, a profile element) is **out of
@@ -315,3 +337,22 @@ criterion whose `system` is not `http://snomed.info/sct` is rejected with
    members alone, inactive descriptors, and additional columns alone are
    insufficient. The `refset/[sctid]` form MUST still use only active
    memberships (spec/08 rule 4).
+9. `$lookup` MUST accept the `property` names `display`, `designation`, and
+   `definition`. They select no `property` entry, because the matching output
+   fields are filled on every call.
+10. Each `designation` MUST carry the description's `typeId`, so that a
+    fully specified name (`900000000000003001`) can be told from a synonym
+    (`900000000000013009`).
+11. `expand_value_set` MUST reject an `in` or `not-in` filter with
+    `FhirError::UnknownRefset`, in `include` and in `exclude`, when the
+    snapshot has no membership row for the reference set, active or inactive,
+    and no active descriptor with `attributeOrder = 0`. Treating an unloaded
+    set as empty would make `not-in`, or `in` under `exclude`, remove
+    nothing without saying so.
+12. `expand_value_set` MUST reject an `is-a`, `descendent-of`, or `is-not-a`
+    filter on a concept the snapshot does not have with
+    `FhirError::UnknownCode`, in `include` and in `exclude`. Otherwise
+    `is-not-a`, or excluding `is-a`, would widen the set without saying so.
+13. ECL in an expansion, whether a `?fhir_vs=ecl/` URL or a compose filter,
+    MUST resolve `NAME#code` through `ExpandOptions::scheme_aliases`. An alias
+    the caller did not supply is `FhirError::InvalidEcl`.

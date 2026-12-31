@@ -55,6 +55,8 @@ pub struct SnapshotStoreBuilder {
     ordered_association_members: HashMap<MemberId, OrderedAssociationRefsetMember>,
     component_annotation_members: HashMap<MemberId, ComponentAnnotationRefsetMember>,
     member_annotation_members: HashMap<MemberId, MemberAnnotationRefsetMember>,
+    /// Rows that contradicted another, with the date they share.
+    contradictions: BTreeSet<(RowKey, u32)>,
 }
 
 /// Keeps the later of two rows contending for one slot, per spec/09 rules
@@ -69,24 +71,39 @@ pub struct SnapshotStoreBuilder {
 /// order: the greater row wins. The result is a pure function of the
 /// *set* of rows, which is the strongest form of order independence and
 /// the one a fuzzer can check.
+///
+/// Returns the date on which `value` contradicted the stored row, if it did:
+/// the same date with different content.
 fn upsert<K: std::hash::Hash + Eq, V: Ord, F: Fn(&V) -> u32>(
     map: &mut HashMap<K, V>,
     key: K,
     value: V,
     time_of: F,
-) {
+) -> Option<u32> {
     match map.entry(key) {
         std::collections::hash_map::Entry::Vacant(e) => {
             e.insert(value);
+            None
         }
         std::collections::hash_map::Entry::Occupied(mut e) => {
             let incoming = (time_of(&value), &value);
             let stored = (time_of(e.get()), e.get());
+            let contradiction =
+                (incoming.0 == stored.0 && incoming.1 != stored.1).then_some(incoming.0);
             if incoming > stored {
                 e.insert(value);
             }
+            contradiction
         }
     }
+}
+
+/// What two contradictory rows are rows of.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum RowKey {
+    Component(SctId),
+    Member(MemberId),
+    AlternateIdentifier(SctId, String),
 }
 
 /// Generates a pair of `add_x`/`add_xs` methods for a refset member type
@@ -95,9 +112,11 @@ fn upsert<K: std::hash::Hash + Eq, V: Ord, F: Fn(&V) -> u32>(
 macro_rules! refset_member_methods {
     ($add_one:ident, $add_many:ident, $field:ident, $ty:ty) => {
         pub fn $add_one(&mut self, row: $ty) -> &mut Self {
-            upsert(&mut self.$field, row.core.id, row, |m| {
+            let id = row.core.id;
+            let contradiction = upsert(&mut self.$field, id, row, |m| {
                 m.core.effective_time.as_u32()
             });
+            self.note_contradiction(RowKey::Member(id), contradiction);
             self
         }
 
@@ -245,31 +264,43 @@ impl SnapshotStoreBuilder {
         Self::default()
     }
 
+    fn note_contradiction(&mut self, key: RowKey, on: Option<u32>) {
+        if let Some(date) = on {
+            self.contradictions.insert((key, date));
+        }
+    }
+
     pub fn add_concept(&mut self, row: Concept) -> &mut Self {
-        upsert(&mut self.concepts, row.id, row, |c| {
-            c.effective_time.as_u32()
-        });
+        let id = row.id;
+        let contradiction = upsert(&mut self.concepts, id, row, |c| c.effective_time.as_u32());
+        self.note_contradiction(RowKey::Component(id), contradiction);
         self
     }
 
     pub fn add_description(&mut self, row: Description) -> &mut Self {
-        upsert(&mut self.descriptions, row.id, row, |d| {
+        let id = row.id;
+        let contradiction = upsert(&mut self.descriptions, id, row, |d| {
             d.effective_time.as_u32()
         });
+        self.note_contradiction(RowKey::Component(id), contradiction);
         self
     }
 
     pub fn add_relationship(&mut self, row: Relationship) -> &mut Self {
-        upsert(&mut self.relationships, row.id, row, |r| {
+        let id = row.id;
+        let contradiction = upsert(&mut self.relationships, id, row, |r| {
             r.effective_time.as_u32()
         });
+        self.note_contradiction(RowKey::Component(id), contradiction);
         self
     }
 
     pub fn add_relationship_concrete_value(&mut self, row: RelationshipConcreteValue) -> &mut Self {
-        upsert(&mut self.relationship_concrete_values, row.id, row, |r| {
+        let id = row.id;
+        let contradiction = upsert(&mut self.relationship_concrete_values, id, row, |r| {
             r.effective_time.as_u32()
         });
+        self.note_contradiction(RowKey::Component(id), contradiction);
         self
     }
 
@@ -277,14 +308,13 @@ impl SnapshotStoreBuilder {
     /// `(identifierSchemeId, alternateIdentifier)` identity
     /// (spec/07-identifier-file.md rule 2).
     pub fn add_alternate_identifier(&mut self, row: AlternateIdentifier) -> &mut Self {
-        let by_id = self
-            .alternate_identifiers
-            .entry(row.identifier_scheme_id)
-            .or_default();
+        let scheme = row.identifier_scheme_id;
+        let by_id = self.alternate_identifiers.entry(scheme).or_default();
         let key = row.alternate_identifier.clone();
-        upsert(by_id, key, row, |identifier| {
+        let contradiction = upsert(by_id, key.clone(), row, |identifier| {
             identifier.effective_time.as_u32()
         });
+        self.note_contradiction(RowKey::AlternateIdentifier(scheme, key), contradiction);
         self
     }
 
@@ -472,6 +502,7 @@ impl SnapshotStoreBuilder {
         // The temporary set holds only references. Only conflicting UUIDs
         // need date and type comparisons, or a lookup in another map.
         let mut member_rows = HashMap::new();
+        let mut contradictory_member_ids = BTreeSet::new();
         macro_rules! resolve_members {
             ($($field:ident => $ty:ident),+ $(,)?) => {{
                 let mut conflicts = BTreeSet::new();
@@ -487,6 +518,16 @@ impl SnapshotStoreBuilder {
                     }
                 }
                 $(collect_member_rows(&self.$field, &mut member_rows);)+
+                // A contradiction counts only if the date it happened on is
+                // the one that won, so the answer ignores arrival order.
+                for (key, date) in &self.contradictions {
+                    if let RowKey::Member(id) = key {
+                        let winners = [$(member_version(&self.$field, id, stringify!($ty))),+];
+                        if winners.into_iter().flatten().any(|(time, _)| time.as_u32() == *date) {
+                            contradictory_member_ids.insert(*id);
+                        }
+                    }
+                }
                 conflicts.into_iter().collect()
             }};
         }
@@ -603,6 +644,36 @@ impl SnapshotStoreBuilder {
                 .push(r.id);
         }
         sort_index(&mut relationship_concrete_values_by_source);
+
+        let mut contradictory_component_ids = BTreeSet::new();
+        let mut contradictory_alternate_identifiers = BTreeSet::new();
+        for (key, date) in &self.contradictions {
+            match key {
+                RowKey::Component(id) => {
+                    let winners = [
+                        self.concepts.get(id).map(|c| c.effective_time),
+                        self.descriptions.get(id).map(|d| d.effective_time),
+                        self.relationships.get(id).map(|r| r.effective_time),
+                        self.relationship_concrete_values
+                            .get(id)
+                            .map(|r| r.effective_time),
+                    ];
+                    if winners.into_iter().flatten().any(|t| t.as_u32() == *date) {
+                        contradictory_component_ids.insert(*id);
+                    }
+                }
+                RowKey::AlternateIdentifier(scheme, code) => {
+                    let winner = self
+                        .alternate_identifiers
+                        .get(scheme)
+                        .and_then(|by_code| by_code.get(code));
+                    if winner.is_some_and(|row| row.effective_time.as_u32() == *date) {
+                        contradictory_alternate_identifiers.insert((*scheme, code.clone()));
+                    }
+                }
+                RowKey::Member(_) => {}
+            }
+        }
 
         // Acceptability by (language refset, description id), active members
         // only. Well-formed data has at most one member per pair, but nothing
@@ -756,6 +827,11 @@ impl SnapshotStoreBuilder {
             concept_ids,
             member_rows,
             conflicting_member_ids,
+            contradictory_component_ids: contradictory_component_ids.into_iter().collect(),
+            contradictory_member_ids: contradictory_member_ids.into_iter().collect(),
+            contradictory_alternate_identifiers: contradictory_alternate_identifiers
+                .into_iter()
+                .collect(),
             member_components,
             member_refsets,
             concepts: self.concepts,
@@ -771,6 +847,7 @@ impl SnapshotStoreBuilder {
             parents,
             children,
             acceptability,
+            language_members: self.language_members,
             refset_memberships,
             refsets_by_concept,
             association_members,
@@ -814,6 +891,10 @@ impl SnapshotStoreBuilder {
 #[derive(Debug)]
 pub struct SnapshotStore {
     conflicting_member_ids: Vec<MemberId>,
+    /// Findings for [`Self::validate`] (spec/09 rule 5), each ascending.
+    contradictory_component_ids: Vec<SctId>,
+    contradictory_member_ids: Vec<MemberId>,
+    contradictory_alternate_identifiers: Vec<(SctId, String)>,
     /// Every refset member's shared six columns (`RefsetMemberCore`),
     /// active *and* inactive, across all eighteen refset types, keyed by
     /// `(refsetId, referencedComponentId)`. Unlike every other
@@ -847,6 +928,8 @@ pub struct SnapshotStore {
     children: HashMap<SctId, Vec<SctId>>,
     /// (language refset id, description id) -> acceptability id.
     acceptability: HashMap<(SctId, SctId), SctId>,
+    /// The resolved language refset rows, for [`Self::language_member`].
+    language_members: HashMap<MemberId, LanguageRefsetMember>,
     /// Active refset memberships, any refset type: refsetId ->
     /// referencedComponentIds (spec/08: membership is refsetId +
     /// referencedComponentId + active, independent of refset pattern).
@@ -1209,6 +1292,14 @@ impl SnapshotStore {
             .get(&(refset_id, component_id))
             .map(Vec::as_slice)
             .unwrap_or(&[])
+    }
+
+    /// The language reference set row with this member id, active or not.
+    ///
+    /// [`Self::acceptability`] answers for a description; this answers for
+    /// one row, which is what differs when two rows name one description.
+    pub fn language_member(&self, id: MemberId) -> Option<&LanguageRefsetMember> {
+        self.language_members.get(&id)
     }
 
     /// Every component with at least one member row — active or inactive
@@ -2024,6 +2115,8 @@ mod tests {
                 b.add_simple_member(SimpleRefsetMember {
                     core: core(other, date, true, ICD10_MAP, ROOT),
                 });
+                // What the members name, inactive so it brings no finding.
+                b.add_concepts([ROOT, MI].map(|id| concept(id, 20190731, false)));
                 let store = b.build();
                 let report = store.validate();
                 assert_eq!(report.conflicting_member_ids, [id]);

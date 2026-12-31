@@ -85,7 +85,9 @@ can: an `ObjectPropertyChain` or `ObjectIntersectionOf` with no operands.
 
 Modeled existential conclusions from a general concept inclusion
 (`B ⊓ C ⊑ ∃r.D` and `609096000` role groups) are emitted in the normal
-form of every concept classified under the premise. When a compound
+form of every concept classified under the premise, and inside a role group
+when the group's own attributes satisfy it (a group cannot hold another
+group or a concrete value, so those mark the concept `incomplete`). When a compound
 premise concludes an existential shape normal forms do not model (such
 as a non-plain filler or invalid role group), it is reported via
 `SkippedConstruct::GeneralInclusionAttribute`, so check for that before

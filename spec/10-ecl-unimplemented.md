@@ -31,7 +31,8 @@ Rejected with a named `EclError::NotYetImplemented`:
 Rejected with a generic lex/parse error because the construct is not a
 fixed known shape:
 
-- A member filter's `memberFieldFilter` kind other than `mapTarget`/
+- A member filter's `memberFieldFilter` kind other than
+  `referencedComponentId`/`mapTarget`/
   `correlationId`/`mapGroup`/`mapPriority`/`mapRule`/`mapAdvice`/
   `mapCategoryId`/`targetComponentId`/`valueId`/`owlExpression`/`order`/
   `mrcmRuleRefsetId`/`attributeDescription`/`attributeType`/

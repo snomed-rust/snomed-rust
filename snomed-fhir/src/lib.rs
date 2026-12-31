@@ -44,6 +44,7 @@ pub use expand::{
     ExpandOptions, Expansion, ExpansionContains, ImplicitValueSet, ValueSetCompose,
 };
 pub use lookup::{lookup, Designation, DesignationUse, LookupProperty, LookupResult};
+pub use snomed_ecl::SchemeAliasMap;
 pub use subsumes::{subsumes, SubsumeOutcome};
 
 /// The canonical FHIR `system` URI for SNOMED CT

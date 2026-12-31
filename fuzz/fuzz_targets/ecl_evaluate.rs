@@ -10,7 +10,9 @@
 use std::sync::OnceLock;
 
 use libfuzzer_sys::fuzz_target;
-use snomed_ecl::{evaluate, evaluate_fields, parse, FieldValue};
+use snomed_ecl::{
+    evaluate, evaluate_concepts, evaluate_fields, parse, ExpressionConstraint, FieldValue,
+};
 use snomed_store::SnapshotStore;
 
 static STORE: OnceLock<SnapshotStore> = OnceLock::new();
@@ -29,7 +31,20 @@ fuzz_target!(|data: &str| {
         rows_first, rows_second,
         "evaluate_fields must be deterministic"
     );
-    assert!(rows_first.windows(2).all(|w| w[0] < w[1]));
+    // Only a field selection has rows, and member rows that select equal
+    // values are each kept.
+    assert_eq!(
+        rows_first.is_ok(),
+        matches!(expr, ExpressionConstraint::MemberFieldSelection { .. })
+    );
+    let rows_first = rows_first.unwrap_or_else(|_| Vec::new());
+    assert!(rows_first.is_sorted());
+    // `evaluate_concepts` refuses exactly the selections that are not a set
+    // of concepts (spec/10 rule 23).
+    assert_eq!(
+        evaluate_concepts(&expr, store).is_ok(),
+        expr.is_concept_valued()
+    );
     if matches!(
         expr,
         snomed_ecl::ExpressionConstraint::MemberFieldSelection { .. }

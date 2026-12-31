@@ -14,6 +14,58 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+Fixes for the [31 December audit](docs/audits/2026-12-31.md).
+
+### Changed
+
+- **Breaking:** `snomed-ecl` rejects an unknown field name in `^ [..]`, and a
+  nested field selection that is not exactly one concept-valued column.
+  `^ [*]` no longer returns the metadata columns. New `EclError` variants and
+  `MemberFilterKind::ReferencedComponentId`.
+- **Breaking:** `evaluate_fields` returns a `Result`, and fails for anything
+  but a field selection.
+- **Breaking:** `ExpandOptions` has `scheme_aliases`, and `ValidationReport`
+  lists contradictory rows. `expand_value_set` rejects a hierarchy filter on
+  an unknown concept.
+- ECL cardinality counts non-redundant attributes (spec/10 rule 24), and a
+  reverse cardinality counts source concepts.
+- `snomed validate` reports two different rows for one version.
+- **Breaking:** `snomed_fhir::Designation` has a new field, `type_id`.
+  `$expand` fails on an ECL field selection that is not a set of concepts, and
+  on `in`/`not-in` with an unknown refset (`FhirError::UnknownRefset`).
+- `snomed classify` and `snomed nnf` fail for a concept that the release
+  neither loads nor names.
+- A release-named file that does not end in `.txt`, or is not a regular file,
+  is reported as skipped, and `snomed validate` lists it.
+- `snomed fake` with several releases can differ for some seeds.
+
+### Added
+
+- `{{ M referencedComponentId = ... }}`, `evaluate_concepts`,
+  `is_concept_valued`, and `Display` for `FieldValue`.
+- `snomed ecl` prints field selection rows and takes `--alias NAME=SCTID`.
+  `snomed-cli` has a `regex` feature.
+- `$lookup` accepts the `display`, `designation`, and `definition`
+  properties.
+- ECL aliases in `$expand`, and `SnapshotStore::language_member`.
+- `validate` reports refset members that name a component or member that is
+  not loaded (spec/08 rule 6). A release or extension that passed before can
+  now fail.
+
+### Fixed
+
+- ECL parsing no longer overflows a 2 MiB stack within its depth limit.
+- Equal member rows are no longer merged by `evaluate_fields`.
+- `^ [acceptabilityId]` reads the row's own value.
+- Classifying one wide axiom is no longer cubic in its width.
+- Normal forms include attributes that general inclusions add inside role
+  groups, or mark the concept incomplete.
+- Fictional histories keep a primitive concept that is equivalent to a defined
+  one.
+- A FIFO with a release file name no longer blocks the loader.
+- Releases now need a green CI run first (`bin/check-release-ci`), and CI runs
+  the official ECL examples and covers the `regex` feature.
+
 ## [0.70.1] — 2026-12-30
 
 ### Added

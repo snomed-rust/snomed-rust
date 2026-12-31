@@ -101,10 +101,11 @@ use snomed_rf2::refset::{
     RefsetDescriptorRefsetMember, SimpleMapRefsetMember, SimpleRefsetMember,
 };
 use snomed_rf2::release_type::ReleaseType;
-use snomed_store::{LoadReport, SnapshotStore, SnapshotStoreBuilder};
+use snomed_store::{is_release_named, LoadReport, SnapshotStore, SnapshotStoreBuilder};
 
 use clap::error::ErrorKind;
 use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
+use snomed_ecl::{ExpressionConstraint, FieldSelection, MemberFieldRow, SchemeAliasMap};
 use snomed_fake::{generate, FakeOptions};
 use snomed_owl::Axiom;
 
@@ -187,8 +188,23 @@ const SUBCOMMANDS: [Subcommand; 9] = [
                         .required(true)
                         .help("The ECL expression, as one argument"),
                 )
+                .arg(
+                    Arg::new("alias")
+                        .long("alias")
+                        .value_name("NAME=SCTID")
+                        .action(ArgAction::Append)
+                        .help("Name an identifier scheme, for NAME#code (repeatable)"),
+                )
         },
-        run: |m, notes, _| cmd_ecl(text(m, "release_dir"), text(m, "expression"), notes),
+        run: |m, notes, _| {
+            let aliases = scheme_aliases(m.get_many::<String>("alias").into_iter().flatten())?;
+            cmd_ecl(
+                text(m, "release_dir"),
+                text(m, "expression"),
+                &aliases,
+                notes,
+            )
+        },
     },
     Subcommand {
         name: "export",
@@ -777,8 +793,38 @@ fn cmd_validate(
     );
     write_ids(
         &mut out,
+        "refset members naming a missing component",
+        &report.dangling_member_components,
+    );
+    write_ids(
+        &mut out,
+        "member annotations naming a missing member",
+        &report.dangling_annotation_members,
+    );
+    write_ids(
+        &mut out,
         "UUIDs used by multiple refset member types",
         &report.conflicting_member_ids,
+    );
+    write_ids(
+        &mut out,
+        "components with contradictory rows (spec/09 rule 5)",
+        &report.contradictory_component_ids,
+    );
+    write_ids(
+        &mut out,
+        "refset members with contradictory rows (spec/09 rule 5)",
+        &report.contradictory_member_ids,
+    );
+    let identifiers: Vec<String> = report
+        .contradictory_alternate_identifiers
+        .iter()
+        .map(|(scheme, code)| format!("{scheme}#{code}"))
+        .collect();
+    write_ids(
+        &mut out,
+        "alternate identifiers with contradictory rows (spec/09 rule 5)",
+        &identifiers,
     );
     if !report.unsatisfied_module_dependencies.is_empty() {
         let _ = writeln!(
@@ -810,9 +856,11 @@ fn write_unchecked_files(out: &mut String, files: &LoadReport) {
         .skipped
         .iter()
         .filter(|(path, _)| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| ReleaseFileName::parse(name).is_ok())
+            is_release_named(path)
+                || path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| ReleaseFileName::parse(name).is_ok())
         })
         .collect();
     if unchecked.is_empty() {
@@ -831,6 +879,16 @@ fn write_ids(out: &mut String, label: &str, ids: &[impl std::fmt::Display]) {
     let _ = writeln!(out, "  {label} ({}):", ids.len());
     for id in ids {
         let _ = writeln!(out, "    {id}");
+    }
+}
+
+/// Fails for a concept that is neither loaded nor named by an axiom, rather
+/// than answering about it (spec/16 rule 3).
+fn require_known(store: &SnapshotStore, id: SctId, in_axioms: bool) -> Result<(), Box<dyn Error>> {
+    if in_axioms || store.concept(id).is_some() {
+        Ok(())
+    } else {
+        Err(format!("{id}: not in the release").into())
     }
 }
 
@@ -865,6 +923,11 @@ fn cmd_classify(
 
     match concept_id {
         Some(id) => {
+            require_known(
+                &store,
+                id,
+                report.classification.concepts().any(|c| c == id),
+            )?;
             let mut supers: Vec<SctId> = report.classification.subsumers(id).collect();
             supers.sort();
             let _ = writeln!(
@@ -970,6 +1033,9 @@ fn cmd_nnf(
         write_capped(&mut out, &report.skipped, write_skipped_construct);
     }
 
+    if let Some(id) = concept_id {
+        require_known(&store, id, report.forms.contains_key(&id))?;
+    }
     match concept_id {
         Some(id) => match report.forms.get(&id) {
             Some(form) => {
@@ -1182,9 +1248,39 @@ fn write_related(out: &mut String, label: &str, ids: &[SctId], store: &SnapshotS
     }
 }
 
-fn cmd_ecl(dir: &str, expr_str: &str, notes: Notes<'_>) -> Result<String, Box<dyn Error>> {
-    let expr = snomed_ecl::parse(expr_str)?;
+/// `--alias`'s values as the map `ecl` resolves `NAME#code` with (spec/16 rule 9).
+fn scheme_aliases<'a>(
+    values: impl Iterator<Item = &'a String>,
+) -> Result<SchemeAliasMap, Box<dyn Error>> {
+    let mut aliases = SchemeAliasMap::new();
+    for value in values {
+        let parsed = value
+            .split_once('=')
+            .filter(|(name, _)| !name.is_empty())
+            .and_then(|(name, id)| SctId::parse(id).ok().map(|id| (name, id)));
+        let Some((name, id)) = parsed else {
+            return Err(format!("--alias {value}: expected NAME=SCTID").into());
+        };
+        aliases.insert(name, id);
+    }
+    Ok(aliases)
+}
+
+fn cmd_ecl(
+    dir: &str,
+    expr_str: &str,
+    aliases: &SchemeAliasMap,
+    notes: Notes<'_>,
+) -> Result<String, Box<dyn Error>> {
+    let expr = snomed_ecl::parse_with_aliases(expr_str, aliases)?;
     let store = load_concepts(dir, notes)?;
+    if let ExpressionConstraint::MemberFieldSelection { fields, .. } = &expr {
+        if !expr.is_concept_valued() {
+            return snomed_ecl::evaluate_fields(&expr, &store)
+                .map(|rows| field_rows(fields, &rows))
+                .map_err(Box::from);
+        }
+    }
     let matches = snomed_ecl::evaluate(&expr, &store);
     let mut sorted: Vec<SctId> = matches.into_iter().collect();
     sorted.sort();
@@ -1196,6 +1292,27 @@ fn cmd_ecl(dir: &str, expr_str: &str, notes: Notes<'_>) -> Result<String, Box<dy
         let _ = writeln!(out, "{id}  {name}");
     }
     Ok(out)
+}
+
+/// The rows of a field selection that is not a set of concepts (spec/16 rule 8).
+fn field_rows(selection: &FieldSelection, rows: &[MemberFieldRow]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{} row(s)", rows.len());
+    for row in rows {
+        let columns: Vec<String> = match selection {
+            FieldSelection::Wildcard => row
+                .fields
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect(),
+            FieldSelection::Fields(names) => names
+                .iter()
+                .filter_map(|name| row.fields.get(name).map(|value| format!("{name}={value}")))
+                .collect(),
+        };
+        let _ = writeln!(out, "{}", columns.join("\t"));
+    }
+    out
 }
 
 /// An export that failed, naming its input and any destination (spec/16 rule 5).

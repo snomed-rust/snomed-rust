@@ -22,6 +22,21 @@ use super::SnapshotStore;
 pub struct ValidationReport {
     /// UUIDs present in multiple member types, once each in UUID order (spec/09 rule 1).
     pub conflicting_member_ids: Vec<MemberId>,
+    /// Ids of concepts, descriptions, and relationships given two different
+    /// rows for the version that was kept (spec/09 rule 5).
+    pub contradictory_component_ids: Vec<SctId>,
+    /// Member ids given two different rows of one type for the version that
+    /// was kept (spec/09 rule 5).
+    pub contradictory_member_ids: Vec<MemberId>,
+    /// `(identifierSchemeId, alternateIdentifier)` pairs given two different
+    /// rows for the version that was kept (spec/09 rule 5).
+    pub contradictory_alternate_identifiers: Vec<(SctId, String)>,
+    /// Member ids, active or not, whose `referencedComponentId` isn't a loaded
+    /// concept, description, or relationship (spec/08 rule 6).
+    pub dangling_member_components: Vec<MemberId>,
+    /// Member annotation ids whose `referencedMemberId` isn't a loaded member
+    /// (spec/08 rule 6).
+    pub dangling_annotation_members: Vec<MemberId>,
     /// Description ids whose `conceptId` isn't a known concept.
     pub dangling_description_concepts: Vec<SctId>,
     /// Relationship ids (including concrete-value relationships) whose
@@ -67,6 +82,11 @@ impl ValidationReport {
             && self.unsatisfied_module_dependencies.is_empty()
             && self.unverified_module_dependencies.is_empty()
             && self.conflicting_member_ids.is_empty()
+            && self.contradictory_component_ids.is_empty()
+            && self.contradictory_member_ids.is_empty()
+            && self.contradictory_alternate_identifiers.is_empty()
+            && self.dangling_member_components.is_empty()
+            && self.dangling_annotation_members.is_empty()
     }
 
     /// Total finding count across every category.
@@ -83,7 +103,12 @@ impl ValidationReport {
             + self.concepts_with_only_inactive_parents.len()
             + self.unsatisfied_module_dependencies.len()
             + self.unverified_module_dependencies.len()
-            + self.conflicting_member_ids.len();
+            + self.conflicting_member_ids.len()
+            + self.contradictory_component_ids.len()
+            + self.contradictory_member_ids.len()
+            + self.contradictory_alternate_identifiers.len()
+            + self.dangling_member_components.len()
+            + self.dangling_annotation_members.len();
         total
     }
 }
@@ -98,12 +123,10 @@ impl SnapshotStore {
     /// [`concept_count`](Self::concept_count) and
     /// [`is_active`](Self::is_active) first if that matters.
     ///
-    /// Scope: refset `referencedComponentId` dangling checks are not
-    /// included — a refset member can legitimately reference a concept,
-    /// description, or (rarely) another component depending on the
-    /// refset's semantics, and this store doesn't track which without
-    /// per-refset-type knowledge this check doesn't have. Tracked as a
-    /// documented gap in the root `tasks.md`, not silently skipped.
+    /// Reference set members are checked too: each `referencedComponentId`,
+    /// and each member annotation's `referencedMemberId` (spec/08 rule 6).
+    /// Loading an extension without its base therefore reports the references
+    /// into the base.
     pub fn validate(&self) -> ValidationReport {
         self.validate_with_module_versions(std::iter::empty())
     }
@@ -133,6 +156,9 @@ impl SnapshotStore {
         let mut report = ValidationReport {
             cyclic_concepts: self.find_cyclic_concepts(),
             conflicting_member_ids: self.conflicting_member_ids.clone(),
+            contradictory_component_ids: self.contradictory_component_ids.clone(),
+            contradictory_member_ids: self.contradictory_member_ids.clone(),
+            contradictory_alternate_identifiers: self.contradictory_alternate_identifiers.clone(),
             ..Default::default()
         };
 
@@ -154,6 +180,8 @@ impl SnapshotStore {
                 report.dangling_relationship_sources.push(r.id);
             }
         }
+
+        self.find_dangling_members(&mut report);
 
         // spec/07 rule 2. Parent rows can be active even if their targets
         // are inactive. Missing targets have their own finding above.
@@ -181,6 +209,38 @@ impl SnapshotStore {
         report.dangling_relationship_sources.dedup();
         report.dangling_relationship_destinations.sort_unstable();
         report
+    }
+
+    /// spec/08 rule 6. The SCTID's partition says what a member names, so
+    /// looking in every component map needs no rule per reference set type.
+    fn find_dangling_members(&self, report: &mut ValidationReport) {
+        for ((_, component), rows) in &self.member_rows {
+            let loaded = self.concepts.contains_key(component)
+                || self.descriptions.contains_key(component)
+                || self.relationships.contains_key(component)
+                || self.relationship_concrete_values.contains_key(component);
+            if !loaded {
+                let ids = rows.iter().map(|row| row.id);
+                report.dangling_member_components.extend(ids);
+            }
+        }
+        // Collecting every member id costs memory, so only when something
+        // names one.
+        if !self.member_annotation_member_rows.is_empty() {
+            let members: HashSet<MemberId> = self
+                .member_rows
+                .values()
+                .flatten()
+                .map(|row| row.id)
+                .collect();
+            for row in self.member_annotation_member_rows.values().flatten() {
+                if !members.contains(&row.referenced_member_id) {
+                    report.dangling_annotation_members.push(row.core.id);
+                }
+            }
+        }
+        report.dangling_member_components.sort_unstable();
+        report.dangling_annotation_members.sort_unstable();
     }
 
     /// Classifies active Module Dependency rows whose target module is not
@@ -358,8 +418,13 @@ mod tests {
             unverified_module_dependencies: members(64),
             conflicting_member_ids: members(128),
             concepts_with_only_inactive_parents: ids(256),
+            contradictory_component_ids: ids(512),
+            contradictory_member_ids: members(1024),
+            contradictory_alternate_identifiers: vec![(ROOT, "CODE-1".to_owned()); 2048],
+            dangling_member_components: members(4096),
+            dangling_annotation_members: members(8192),
         };
-        assert_eq!(report.issue_count(), 511);
+        assert_eq!(report.issue_count(), 16383);
         assert!(!report.is_clean());
     }
 
@@ -460,6 +525,11 @@ mod tests {
         let orphan_id = orphan.id;
         b.add_relationship_concrete_value(valid);
         b.add_relationship_concrete_value(orphan);
+        // The module the dependency names.
+        b.add_concept(Concept {
+            active: false,
+            ..concept(constants::CORE_MODULE)
+        });
         let extension = SctId::new_unchecked(11000003104);
         b.add_module_dependency_member(dependency(1, extension, constants::CORE_MODULE, 20200131));
         let report = b.build().validate();
@@ -691,6 +761,11 @@ mod tests {
                 ..is_a(1, MI, ROOT)
             });
             b.add_module_dependency_member(dependency(10, ext, constants::CORE_MODULE, 20260630));
+            b.add_concept(Concept {
+                active: false,
+                effective_time: EffectiveTime::new_unchecked(20260131),
+                ..concept(constants::CORE_MODULE)
+            });
             if let Some(v) = declared {
                 b.add_module_versions([(constants::CORE_MODULE, EffectiveTime::new_unchecked(v))]);
             }

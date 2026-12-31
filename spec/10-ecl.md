@@ -93,8 +93,8 @@ subExpressionConstraint
                         -- official grammar attaches it only inside the
                         -- refsetOperator branch, directly after `^`'s or
                         -- `^R`'s operand and before constraintOperator
-                        -- wraps the result (see "## memberOf" below and
-                        -- rule 18)
+                        -- wraps the result (see
+                        -- 10-ecl-member-filters.md and rule 18)
                         -- NOTE: the parser applies this same trailing
                         -- structure (filters, then an optional ":"
                         -- refinement) after EVERY subExpressionConstraint
@@ -364,97 +364,11 @@ own `active` filter, spec/10 rule 18), then each candidate's own member
 row referencing that concept is tested against the filters the same way
 `^`'s `{{ M }}` tests a component's own row.
 
-### `{{ M ... }}` — member filter constraints
+### `{{ M ... }}` and field selection
 
-`^ refsets {{ M filter (AND filter)* }}` restricts `refsets`'s referenced
-components to those with at least one member row satisfying every filter
-in the block; `^R concepts {{ M filter (AND filter)* }}` is its `^R`
-counterpart, restricting `^R concepts`'s result refsets to those whose
-row referencing `concepts` satisfies every filter (spec/10-ecl-filters.md
-has the filter-by-filter prose; rule 18 below is the normative summary).
-`moduleId`, `effectiveTime`, and `active` are implemented — the three
-`memberFilter` grammar alternatives that ask about columns every refset
-member type shares (`RefsetMemberCore`, spec/08) — and reuse the exact
-same `ModuleFilter`/`EffectiveTimeFilter`/`ActiveFilter` shapes `{{ C }}`
-already has, for both `^` and `^R`. The fourth alternative,
-`memberFieldFilter`, is not one shape but five, chosen by the named
-column's own semantic type (confirmed against the official ABNF):
-`expressionComparisonOperator ws subExpressionConstraint` for a concept
-reference, `numericComparisonOperator ws "#" numericValue`,
-`stringComparisonOperator ws (typedSearchTerm | typedSearchTermSet)`,
-`booleanComparisonOperator ws booleanValue`, or `timeComparisonOperator
-ws (timeValue | timeValueSet)`. All five shapes are
-implemented; `spec/10-ecl-member-filters.md` lists the columns.
-
-Grammatically, `memberFilterConstraint` sits *inside* the
-`refsetOperator` branch, not in the trailing `*(conceptFilterConstraint |
-descriptionFilterConstraint)` loop every `subExpressionConstraint`
-shares:
-
-```
-subExpressionConstraint = [constraintOperator ws] ( ( [refsetOperator ws]
-    (eclFocusConcept / "(" ws expressionConstraint ws ")")
-    *(ws memberFilterConstraint)) / ... ) *(ws (descriptionFilterConstraint
-    / conceptFilterConstraint)) ...
-memberFilterConstraint = "{{" ws ("m" / "M") ws memberFilter
-    *(ws "," ws memberFilter) ws "}}"
-memberFilter = moduleFilter / effectiveTimeFilter / activeFilter
-    / memberFieldFilter
-```
-
-Two consequences follow directly from that position, both load-bearing
-(rule 18):
-
-- **A `constraintOperator` before `^`/`^R` applies *after* `{{ M }}`.**
-  `< ^ X {{ M f }}` parses as `constraintOperator` wrapping
-  `(refsetOperator X) *(memberFilterConstraint f)` as a whole — filter the
-  raw members first, *then* union the hierarchy operator over the
-  filtered result — the same order rule 16 already establishes for `<`
-  and plain `^`, one layer further in; `^R` follows the same order. This
-  crate's parser reflects that order structurally: `parse_operated_focus`
-  builds `Operated { op, inner: MemberOf { X } }` (or `RefsetContaining`)
-  for `< ^ X` (or `< ^R X`), and attaching `{{ M f }}` afterward reaches
-  through the `Operated` wrapper to filter `inner` and rebuilds the same
-  wrapper around the result, rather than wrapping outside it.
-- **`{{ M }}` can only follow `^`/`^R` itself, or a previous `{{ M }}`
-  block** (the grammar's `*(ws memberFilterConstraint)` lets several
-  chain, conjoined). Anywhere else `{{ M ... }}` might appear — after a
-  plain focus, after `{{ C }}`/`{{ D }}`, after a parenthesized
-  expression — is not a `memberFilterConstraint` position at all, so it
-  is a parse error (`EclError::UnexpectedToken`): the grammar itself
-  doesn't allow it there, independent of what this crate has built.
-
-A candidate matches when **one** of the member rows the filter tests
-satisfies every filter in the block together — mirroring `{{ D }}`'s
-"same description" rule (rule 14) one level down, since a component (or,
-for `^R`, a refset) can have more than one qualifying member row (a map
-with several targets, say). Absent an explicit `active` filter of its
-own, the candidate rows are **active only** — the same implicit default
-`{{ D }}` already has, applied here so a query that never mentions
-`active` cannot be surprised by a retired membership; writing
-`active = false` (or `= *`) is what makes the wider, inactive-inclusive
-candidate set the right one to scan.
-
-#### `{{ M ... }}` after `^R`: a different row per candidate
-
-After `^`, the row a filter tests is unambiguous: the one that makes a
-component a member of the (fixed) resolved refset. After `^R`, each
-*result* is itself a different refset, so the row a filter tests is "the
-row, in this candidate refset, that references the operand concept" —
-different per candidate, not one shared lookup. `^R X {{ M ... }}` is
-therefore evaluated concept-by-concept: for every concept in `X` (the
-literal id for `RefsetOperand::Id`, the evaluated set for `Expression`,
-every concept with any refset membership at all for `Wildcard`), the
-candidate refsets come from `refsets_containing` (active-only, the
-default) or `member_refsets` (once the block states its own `active`
-filter — the inactive-inclusive reverse `refsets_containing` doesn't
-provide, spec/09 rule 4), and each candidate's own row referencing that
-concept is tested against the filters exactly as `^`'s `{{ M }}` tests a
-component's own row. `^R * {{ M active = false }}` — no single operand
-concept, and asking for inactive rows — is the combination that actually
-needs the new index end to end: `SnapshotStore::all_member_concepts`
-enumerates the candidates `refset_ids()`/`refset_members()`'s
-active-only wildcard path could never reach.
+Member filters after `^`/`^R` (rule 18) and the field selection
+`^ [..]` (rules 22-23) are described in
+[10-ecl-member-filters.md](10-ecl-member-filters.md).
 
 ### A literal refset id is a key, not a concept
 
@@ -505,10 +419,9 @@ stay in the grammar block above, since there is one grammar; what moved is
 the prose that says what each filter kind matches and which judgment calls
 it rests on. Their normative rules stay numbered in this file's "Rules"
 section (11-14), so citations like "spec/10 rule 14" keep resolving.
-Member filters (`{{ M ... }}`) get the same filter-by-filter treatment in
-that file too, but their grammar position is different enough from
-`{{ C }}`/`{{ D }}` (see "## memberOf" above) that it stays here, in
-rule 18.
+Member filters (`{{ M ... }}`) have a different grammar position from
+`{{ C }}`/`{{ D }}`: see
+[10-ecl-member-filters.md](10-ecl-member-filters.md) and rule 18.
 
 ## Concept reference terms
 
@@ -652,8 +565,10 @@ still governs it: nothing on that list may be silently accepted.
     own inactive-inclusive reverse index (`SnapshotStore::member_refsets`,
     spec/09 rule 4) rather than reusing `^`'s. `{{ M ... }}` written
     anywhere else MUST be a parse error, never silently ignored or
-    evaluated as a `{{ C }}`/`{{ D }}` block. A `memberFieldFilter`
-    (a refset-type-specific column) MUST be tested against the typed
+    evaluated as a `{{ C }}`/`{{ D }}` block. The `memberFieldFilter`
+    `referencedComponentId (=|!=) subExpressionConstraint` MUST test
+    that shared column of every candidate row. Any other
+    `memberFieldFilter` (a refset-type-specific column) MUST be tested against the typed
     row(s) that column actually exists on — `spec/10-ecl-filters.md`
     names each implemented column's own `SnapshotStore` accessor — never
     against `member_rows`'s
@@ -673,7 +588,9 @@ still governs it: nothing on that list may be silently accepted.
     stack overflows. The limit covers the tree, which evaluation recurses
     over: each dotted or `{{ }}` chain link puts its operands one level
     deeper, and closing a parenthesis does not give that back. A hand-built
-    tree has no limit; its caller MUST bound it.
+    tree has no limit; its caller MUST bound it. Every expression the
+    parser accepts MUST parse, evaluate, and drop inside a 2 MiB thread
+    stack in an unoptimized build.
 20. `!!>` and `!!<` MUST evaluate their operand exactly once, then return
     respectively the members with no transitive ancestor or no transitive
     descendant inside that evaluated set. They MUST walk
@@ -688,3 +605,20 @@ still governs it: nothing on that list may be silently accepted.
     `HISTORY ( expressionConstraint )` MUST select the expression's result.
     MOVED FROM and MOVED TO MUST be excluded for every form. The operand and
     a custom refset expression MUST each be evaluated no more than once.
+22. A `refsetFieldName` in `^ [..]` MUST match, in any letter case, a
+    column listed under "Field selection" in
+    [10-ecl-member-filters.md](10-ecl-member-filters.md); any other name
+    MUST return `EclError::UnknownRefsetFieldName`. `^ [*]` MUST select
+    every column of a row except `id`, `effectiveTime`, `active`,
+    `moduleId`, and `refsetId`.
+23. A field selection inside any other expression MUST name exactly one
+    concept-valued column, else parsing MUST return
+    `EclError::NestedFieldSelection`. For a whole-expression selection that
+    does not, `evaluate_concepts` MUST return
+    `EclError::FieldSelectionNotConceptValued`, never an empty set; a
+    caller that needs concepts MUST use it. `evaluate_fields` given any other
+    expression MUST return `EclError::NotAFieldSelection`.
+24. A cardinality other than `[0..0]`, `[0..*]` or `[1..*]` MUST count
+    non-redundant matches only, as "Redundant attributes" in
+    `10-ecl-refinements.md` defines them, and a reverse-flag cardinality MUST
+    count distinct source concepts.

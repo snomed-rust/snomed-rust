@@ -56,7 +56,8 @@ snomed ecl ./release "<< 138875005"
 snomed sctid <ID>                                  validate an SCTID and show its structure
 snomed load <RELEASE_DIR> [--full]                 load a release directory, print a summary
 snomed lookup <RELEASE_DIR> <ID>                   look up a concept: FSN, synonyms, parents, children
-snomed ecl <RELEASE_DIR> <EXPRESSION>              evaluate an ECL expression (quote it)
+snomed ecl <RELEASE_DIR> <EXPRESSION> [--alias <NAME>=<SCTID>]...
+                                                   evaluate an ECL expression (quote it)
 snomed export <RF2_FILE> [OUTPUT_FILE]             convert one RF2 file to NDJSON (stdout if no output file)
 snomed export <RELEASE_DIR> <OUTPUT_DIR> [--full]  convert every exportable file in a release directory
 snomed validate <RELEASE_DIR> [--full] [--module-version <ID>=<YYYYMMDD>]...
@@ -161,6 +162,16 @@ back are not descendants of what you asked about:
 $ snomed ecl ./Snapshot "< 19829001 . 116676008"
 ```
 
+A field selection that is not a set of concepts, such as
+`^ [mapTarget] 447562003`, prints `N row(s)` and then one line of
+tab-separated `name=value` pairs per reference set member (spec/16 rule 8).
+
+`--alias NAME=SCTID` names an identifier scheme, so that `NAME#code` finds
+the component with that alternate identifier. Repeat it for more schemes.
+
+`regex:` search terms need the opt-in `regex` feature:
+`cargo install snomed-cli --features regex`.
+
 ### `export`
 
 ```sh
@@ -249,11 +260,15 @@ spec/07 rule 3), active non-root concepts with no IS-A parent
 rule 5, distinguishing unsatisfied dependencies from unverified ones when
 no authoritative version is declared via `--module-version
 <id>=<YYYYMMDD>`). Findings are grouped by category, each listing the ids
-of the offending components. Concrete-value relationships contribute a
+of the offending components. Two different rows for one version of one
+component, member, or alternate identifier are a finding too (spec/09 rule
+5). Concrete-value relationships contribute a
 source reference. Skipped files that are named as release files are listed as
 "not checked", which does not by itself make `validate` fail. A release with missing concept rows still reports the
-offending relationship and description ids. Refset `referencedComponentId` dangling checks
-are out of scope for now — see `snomed-store/README.md`.
+offending relationship and description ids. Reference set members whose
+`referencedComponentId`, or annotated member, is not loaded are listed by
+member id (spec/08 rule 6), so an extension loaded without its base reports
+its references into the base.
 
 ### `classify`
 
@@ -271,6 +286,9 @@ axioms — `SubClassOf(:22298006 :64572001)` and
 directly on `22298006`; it only shows up because `snomed-classify`
 actually ran the completion algorithm, not because it echoed a stated
 axiom.)
+
+A concept that the release neither loads nor names in an axiom is an error,
+here and in `nnf`.
 
 Without a `concept-id`, prints a summary instead:
 
@@ -387,9 +405,8 @@ cargo run --example in_process -p snomed-cli
 
 ## Known gaps
 
-Tracked in the root `tasks.md`: `validate` doesn't check refset
-`referencedComponentId` dangling references (documented gap, see
-`snomed-store/README.md`), and ECL expressions must be passed as one
+`validate` checks no SCTID column of a reference set member other than
+`referencedComponentId`, and ECL expressions must be passed as one
 pre-quoted argument (no multi-argument reassembly).
 
 ## Trademarks

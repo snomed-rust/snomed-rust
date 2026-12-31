@@ -6,6 +6,8 @@ use snomed_core::sctid::SctIdError;
 use snomed_core::time::EffectiveTimeError;
 
 /// A lex or parse error. `pos` is a 0-based character index into the input.
+/// The evaluation errors, [`EclError::FieldSelectionNotConceptValued`] and
+/// [`EclError::NotAFieldSelection`], have no position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EclError {
@@ -87,6 +89,26 @@ pub enum EclError {
     MaxNestingDepthExceeded {
         pos: usize,
     },
+    /// A name in `^ [..]` that is not a reference set column this crate
+    /// reads (spec/10 rule 22).
+    UnknownRefsetFieldName {
+        pos: usize,
+        name: String,
+    },
+    /// A field selection inside another expression that does not name
+    /// exactly one concept-valued column (spec/10 rule 23). `pos` is its
+    /// `^`.
+    NestedFieldSelection {
+        pos: usize,
+    },
+    /// [`crate::evaluate_concepts`] was given a field selection that does
+    /// not name exactly one concept-valued column (spec/10 rule 23). It
+    /// comes from evaluation, not parsing, so it carries no position.
+    FieldSelectionNotConceptValued,
+    /// [`crate::evaluate_fields`] was given something other than a field
+    /// selection (spec/10 rule 23). Like
+    /// `FieldSelectionNotConceptValued`, it has no position.
+    NotAFieldSelection,
     /// A cardinality `[min..max]` whose `min` exceeds `max` (RCA-IN-2).
     /// `pos` is the opening `[`.
     InvalidCardinality {
@@ -179,6 +201,23 @@ impl fmt::Display for EclError {
                     "expression nesting too deep at position {pos} (limit: 100 levels, counting each `(`, refinement, attribute set, and `.` or `{{ }}` chain link)"
                 )
             }
+            EclError::UnknownRefsetFieldName { pos, name } => {
+                write!(f, "unknown reference set field `{name}` at position {pos}")
+            }
+            EclError::NestedFieldSelection { pos } => {
+                write!(
+                    f,
+                    "a field selection inside another expression must name exactly one concept-valued field (position {pos})"
+                )
+            }
+            EclError::NotAFieldSelection => {
+                f.write_str("only a field selection, such as ^ [mapTarget] X, has field rows")
+            }
+            EclError::FieldSelectionNotConceptValued => {
+                f.write_str(
+                    "this field selection does not name exactly one concept-valued field, so it is not a set of concepts",
+                )
+            }
             EclError::InvalidCardinality { pos, min, max } => {
                 write!(
                     f,
@@ -254,6 +293,13 @@ mod tests {
                 message: "unclosed group".to_owned(),
             },
             EclError::MaxNestingDepthExceeded { pos: 13 },
+            EclError::UnknownRefsetFieldName {
+                pos: 15,
+                name: "mapTaget".to_owned(),
+            },
+            EclError::NestedFieldSelection { pos: 16 },
+            EclError::FieldSelectionNotConceptValued,
+            EclError::NotAFieldSelection,
         ];
         for error in &cases {
             assert!(!error.to_string().is_empty());

@@ -5,14 +5,14 @@
 //! RF2 `Relationship` rows take.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use snomed_core::sctid::SctId;
-use snomed_owl::{Axiom, ObjectPropertyExpression};
+use snomed_owl::{Axiom, ClassExpression, ObjectPropertyExpression};
 
 use crate::skipped::SkippedConstruct;
 use crate::stated_profile::{self, Attribute as RawAttribute, GciProfile, StatedProfile};
-use crate::{classify_with_probes, normalize, Classification};
+use crate::{classify_with_probes, normalize, Classification, Entailed};
 
 /// One necessary-normal-form relationship: `group` is `0` for ungrouped
 /// (spec/07's `relationshipGroup` convention), otherwise a group number
@@ -56,13 +56,18 @@ pub struct NecessaryNormalFormReport {
 /// stated-profile extraction, role hierarchy) — a slice, not a
 /// single-pass iterator, unlike [`classify`](crate::classify).
 pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
-    let (profiles, gci_profiles, mut skipped) = stated_profile::extract_stated_profiles(axioms);
+    let (mut profiles, mut gci_profiles, mut skipped) =
+        stated_profile::extract_stated_profiles(axioms);
     let probes: HashMap<normalize::ProbeTarget, usize> = gci_profiles
         .iter()
         .enumerate()
         .map(|(probe_id, gci)| (gci.target, probe_id))
         .collect();
-    let (classification_report, matched_probes) = classify_with_probes(axioms, &probes);
+    let groups = distinct_groups(&profiles, &gci_profiles);
+    let nodes: Vec<ClassExpression> = groups.iter().map(|group| conjunction(group)).collect();
+    let probed = classify_with_probes(axioms, &probes, &nodes);
+    complete_groups(&mut profiles, &mut gci_profiles, &groups, &probed.nodes);
+    let (classification_report, matched_probes) = (probed.report, probed.matched);
     let classification = classification_report.classification;
 
     skipped.extend(classification_report.skipped.iter().copied());
@@ -169,6 +174,76 @@ pub fn necessary_normal_form(axioms: &[Axiom]) -> NecessaryNormalFormReport {
         forms,
         skipped,
         incomplete,
+    }
+}
+
+/// Every role group stated or concluded by an axiom, each once, in order.
+fn distinct_groups(
+    profiles: &HashMap<SctId, StatedProfile>,
+    gci_profiles: &[GciProfile],
+) -> Vec<Vec<RawAttribute>> {
+    let groups: BTreeSet<&Vec<RawAttribute>> = profiles
+        .values()
+        .flat_map(|profile| &profile.groups)
+        .chain(gci_profiles.iter().flat_map(|gci| &gci.groups))
+        .collect();
+    groups.into_iter().cloned().collect()
+}
+
+/// What a role group's filler says, as a class expression.
+fn conjunction(group: &[RawAttribute]) -> ClassExpression {
+    ClassExpression::ObjectIntersectionOf(
+        group
+            .iter()
+            .map(
+                |&(attribute, value)| ClassExpression::ObjectSomeValuesFrom {
+                    attribute,
+                    filler: Box::new(ClassExpression::Concept(value)),
+                },
+            )
+            .collect(),
+    )
+}
+
+/// spec/14 rule 10: adds to each role group what the axioms conclude about the
+/// group itself, the ungrouped attributes of everything that subsumes it, and
+/// marks as incomplete a profile whose group is also something a group cannot
+/// hold. `entailed` answers for `groups`, in order.
+fn complete_groups(
+    profiles: &mut HashMap<SctId, StatedProfile>,
+    gci_profiles: &mut [GciProfile],
+    groups: &[Vec<RawAttribute>],
+    entailed: &[Entailed],
+) {
+    let completed: HashMap<&Vec<RawAttribute>, (Vec<RawAttribute>, bool)> = groups
+        .iter()
+        .zip(entailed)
+        .map(|(group, node)| {
+            let mut added = Vec::new();
+            let mut omits = false;
+            for profile in node.named.iter().filter_map(|named| profiles.get(named)) {
+                added.extend_from_slice(&profile.ungrouped);
+                omits |= profile.incomplete || !profile.groups.is_empty();
+            }
+            for gci in node.probes.iter().filter_map(|&id| gci_profiles.get(id)) {
+                added.extend_from_slice(&gci.ungrouped);
+                omits |= gci.incomplete || !gci.groups.is_empty();
+            }
+            (group, (added, omits))
+        })
+        .collect();
+    let stated = profiles
+        .values_mut()
+        .map(|profile| (&mut profile.groups, &mut profile.incomplete));
+    let concluded = gci_profiles
+        .iter_mut()
+        .map(|gci| (&mut gci.groups, &mut gci.incomplete));
+    for (profile_groups, incomplete) in stated.chain(concluded) {
+        for group in profile_groups {
+            let found = completed.get(group);
+            group.extend(found.into_iter().flat_map(|(added, _)| added));
+            *incomplete |= found.is_some_and(|&(_, omits)| omits);
+        }
     }
 }
 
@@ -1054,6 +1129,97 @@ mod tests {
                 })
                 .collect();
             assert_eq!(got, expected, "edges {mask:b}");
+        }
+    }
+
+    /// spec/14 rule 10: what a general concept inclusion says about a role
+    /// group itself belongs in that group, whether the group is stated,
+    /// inherited, or concluded by another inclusion.
+    #[test]
+    fn general_inclusions_apply_inside_role_groups() {
+        let [a, b, child, r, v, s, w, named, t, u, p, q] = [
+            3101, 3102, 3103, 3104, 3105, 3106, 3107, 3108, 3109, 3110, 3111, 3112,
+        ]
+        .map(id);
+        let some = |type_id, value| format!("ObjectSomeValuesFrom(:{type_id} :{value})");
+        let grouped = |attributes: &str| format!("ObjectSomeValuesFrom(:609096000 {attributes})");
+        let group = grouped(&some(r, v));
+        let report = necessary_normal_form(&axioms(&[
+            format!("SubClassOf(:{a} ObjectIntersectionOf(:{b} {group}))"),
+            format!("SubClassOf(:{child} :{a})"),
+            format!("SubClassOf({} {})", some(r, v), some(s, w)),
+            // A named concept the group's conjunction satisfies.
+            format!("SubClassOf({} :{named})", some(s, w)),
+            format!("SubClassOf(:{named} {})", some(t, u)),
+            // A group another inclusion concludes.
+            format!("SubClassOf(ObjectIntersectionOf(:{p} :{q}) {group})"),
+        ]));
+        assert!(report.skipped.is_empty() && report.incomplete.is_empty());
+        let expected = [(r, v), (s, w), (t, u)].map(|(type_id, destination_id)| Attribute {
+            group: 1,
+            type_id,
+            destination_id,
+        });
+        assert_eq!(report.forms[&a].attributes, expected);
+        assert_eq!(report.forms[&child].attributes, expected);
+
+        let mut with_premise = axioms(&[
+            format!("SubClassOf(ObjectIntersectionOf(:{p} :{q}) {group})"),
+            format!("SubClassOf({} {})", some(r, v), some(s, w)),
+            format!("SubClassOf(:{a} :{p})"),
+        ]);
+        with_premise.push(ax(&format!("SubClassOf(:{a} :{q})")));
+        assert_eq!(
+            necessary_normal_form(&with_premise).forms[&a].attributes,
+            expected[..2]
+        );
+    }
+
+    /// spec/14 rules 8 and 10: what the axioms say about a role group but a
+    /// group cannot hold leaves the concept, and its descendants, incomplete.
+    #[test]
+    fn what_a_role_group_cannot_hold_marks_the_concept_incomplete() {
+        let [a, child, r, v, s, w, named, other] =
+            [3201, 3202, 3203, 3204, 3205, 3206, 3207, 3208].map(id);
+        let some = |type_id, value: &dyn std::fmt::Display| {
+            format!("ObjectSomeValuesFrom(:{type_id} {value})")
+        };
+        let value = |id: SctId| format!(":{id}");
+        let premise = some(r, &value(v));
+        let grouped = |attributes: &str| format!("ObjectSomeValuesFrom(:609096000 {attributes})");
+        let concrete = format!("DataHasValue(:{s} \"5\"^^xsd:integer)");
+        let conclusions = [
+            // A role group cannot nest inside one.
+            vec![format!(
+                "SubClassOf({premise} {})",
+                grouped(&some(s, &value(w)))
+            )],
+            vec![
+                format!("SubClassOf({premise} :{named})"),
+                format!("SubClassOf(:{named} {})", grouped(&some(s, &value(w)))),
+            ],
+            // Neither can these be written as rows at all.
+            vec![format!(
+                "SubClassOf({premise} {})",
+                some(s, &some(s, &value(w)))
+            )],
+            vec![format!("SubClassOf({premise} {concrete})")],
+            vec![
+                format!("SubClassOf({premise} :{named})"),
+                format!("SubClassOf(:{named} {concrete})"),
+            ],
+        ];
+        for conclusion in conclusions {
+            let mut stated = vec![
+                format!("SubClassOf(:{a} {})", grouped(&premise)),
+                format!("SubClassOf(:{child} :{a})"),
+                format!("SubClassOf(:{other} {})", some(r, &value(w))),
+            ];
+            stated.extend(conclusion);
+            let report = necessary_normal_form(&axioms(&stated));
+            assert!(report.incomplete.contains(&a), "{stated:?}");
+            assert!(report.incomplete.contains(&child), "{stated:?}");
+            assert!(!report.incomplete.contains(&other), "{stated:?}");
         }
     }
 

@@ -363,87 +363,177 @@ fn check_attribute_parents(
 /// spec/14: a normal form together with subsumption implies everything else.
 /// Every part of a form must follow from the axioms, and axioms rebuilt from
 /// the forms must imply every attribute the original ones do.
+/// General concept inclusions: premises that name no concept, or one and an
+/// attribute, concluding an attribute, a role group, or a concept.
+fn random_general_inclusions(random: &mut Random, concepts: u64, roles: u64) -> Vec<Axiom> {
+    let restriction = |random: &mut Random| {
+        let value = ClassExpression::Concept(concept(random.below(concepts)));
+        some(role(random.below(roles)), value)
+    };
+    let group = |inner| some(SctId::new_unchecked(ROLE_GROUP), inner);
+    (0..1 + random.below(3))
+        .map(|_| {
+            let mut premise = vec![restriction(random)];
+            match random.below(6) {
+                0 => premise.push(ClassExpression::Concept(concept(random.below(concepts)))),
+                1 => premise.push(restriction(random)),
+                2 => premise = vec![group(all_of(premise))],
+                _ => {}
+            }
+            let sup = match random.below(8) {
+                0 => group(restriction(random)),
+                1 | 2 => ClassExpression::Concept(concept(random.below(concepts))),
+                _ => restriction(random),
+            };
+            Axiom::SubClassOf {
+                sub: all_of(premise),
+                sup,
+            }
+        })
+        .collect()
+}
+
 #[test]
 fn normal_forms_lose_and_invent_nothing() {
     for (seed, mixed) in (1..=SEEDS).flat_map(|seed| [(seed, false), (seed, true)]) {
-        let mut random = Random::new(seed);
-        let (concepts, roles) = (3 + random.below(5), 1 + random.below(3));
-        let (grouping, cyclic) = (random.below(2) == 0, random.below(2) == 0);
-        let role_axioms = random_role_axioms(&mut random, roles);
-        let mut axioms = role_axioms.clone();
-        for c in 1..concepts {
-            for _ in 0..1 + random.below(2) {
-                let limit = if cyclic { concepts } else { c };
-                let mut operands = vec![ClassExpression::Concept(concept(random.below(limit)))];
-                for _ in 0..random.below(4) {
-                    let mut attribute = || {
-                        let value = ClassExpression::Concept(concept(random.below(limit)));
-                        some(role(random.below(roles)), value)
-                    };
-                    let attributes = vec![attribute(), attribute()];
-                    let grouped = if mixed {
-                        random.below(2) == 0
-                    } else {
-                        grouping
-                    };
-                    if grouped {
-                        operands.push(some(SctId::new_unchecked(ROLE_GROUP), all_of(attributes)));
-                    } else {
-                        operands.extend(attributes);
-                    }
-                }
-                axioms.push(if random.below(3) == 0 {
-                    Axiom::EquivalentClasses(vec![
-                        ClassExpression::Concept(concept(c)),
-                        all_of(operands),
-                    ])
+        check_normal_forms(seed, mixed, false);
+    }
+}
+
+/// spec/14 rules 7, 8, and 10.
+#[test]
+fn normal_forms_under_general_inclusions_lose_and_invent_nothing() {
+    for (seed, mixed) in (1..=SEEDS).flat_map(|seed| [(seed, false), (seed, true)]) {
+        check_normal_forms(seed, mixed, true);
+    }
+}
+
+/// One random axiom set. With `general`, concepts the report calls
+/// incomplete are not asked about: a role group cannot nest another.
+fn check_normal_forms(seed: u64, mixed: bool, general: bool) {
+    let mut random = Random::new(seed);
+    let (concepts, roles) = (3 + random.below(5), 1 + random.below(3));
+    let (grouping, cyclic) = (random.below(2) == 0, random.below(2) == 0);
+    let role_axioms = random_role_axioms(&mut random, roles);
+    let mut axioms = role_axioms.clone();
+    for c in 1..concepts {
+        for _ in 0..1 + random.below(2) {
+            let limit = if cyclic { concepts } else { c };
+            let mut operands = vec![ClassExpression::Concept(concept(random.below(limit)))];
+            for _ in 0..random.below(4) {
+                let mut attribute = || {
+                    let value = ClassExpression::Concept(concept(random.below(limit)));
+                    some(role(random.below(roles)), value)
+                };
+                let attributes = vec![attribute(), attribute()];
+                let grouped = if mixed {
+                    random.below(2) == 0
                 } else {
-                    is_a(concept(c), all_of(operands))
-                });
-            }
-        }
-
-        let mut forms: BTreeMap<SctId, NecessaryNormalForm> =
-            necessary_normal_form(&axioms).forms.into_iter().collect();
-        check_attribute_parents(seed, &role_axioms, &mut forms);
-        let classification = classify(&axioms).classification;
-        let mut rebuilt = role_axioms;
-        let mut claims = Vec::new();
-        for (&c, form) in &forms {
-            for expression in as_expressions(form) {
-                claims.push((c, expression.clone()));
-                rebuilt.push(is_a(c, expression));
-            }
-            // RF2 states equivalence through definition status, not IS-A rows.
-            for same in classification.equivalent_to(c) {
-                rebuilt.push(is_a(c, ClassExpression::Concept(same)));
-            }
-        }
-        assert!(
-            entailed(&axioms, &claims).into_iter().all(|holds| holds),
-            "seed {seed}: a form says more than {axioms:?}"
-        );
-
-        let mut questions = Vec::new();
-        for &c in forms.keys() {
-            for r in 0..roles {
-                for value in 0..concepts {
-                    let restriction = some(role(r), ClassExpression::Concept(concept(value)));
-                    questions.push((c, restriction.clone()));
-                    let group = some(SctId::new_unchecked(ROLE_GROUP), restriction);
-                    questions.push((c, group));
+                    grouping
+                };
+                if grouped {
+                    operands.push(some(SctId::new_unchecked(ROLE_GROUP), all_of(attributes)));
+                } else {
+                    operands.extend(attributes);
                 }
             }
-        }
-        let before = entailed(&axioms, &questions);
-        let after = entailed(&rebuilt, &questions);
-        for ((question, before), after) in questions.iter().zip(before).zip(after) {
-            assert!(
-                before == after,
-                "seed {seed}, mixed={mixed}: {question:?} was {before} and is now {after} for {axioms:?}"
-            );
+            axioms.push(if random.below(3) == 0 {
+                Axiom::EquivalentClasses(vec![
+                    ClassExpression::Concept(concept(c)),
+                    all_of(operands),
+                ])
+            } else {
+                is_a(concept(c), all_of(operands))
+            });
         }
     }
+    if general {
+        axioms.extend(random_general_inclusions(&mut random, concepts, roles));
+    }
+
+    let report = necessary_normal_form(&axioms);
+    let mut forms: BTreeMap<SctId, NecessaryNormalForm> = report.forms.into_iter().collect();
+    check_attribute_parents(seed, &role_axioms, &mut forms);
+    let classification = classify(&axioms).classification;
+    let mut rebuilt = role_axioms;
+    let mut claims = Vec::new();
+    for (&c, form) in &forms {
+        for expression in as_expressions(form) {
+            claims.push((c, expression.clone()));
+            rebuilt.push(is_a(c, expression));
+        }
+        // RF2 states equivalence through definition status, not IS-A rows.
+        for same in classification.equivalent_to(c) {
+            rebuilt.push(is_a(c, ClassExpression::Concept(same)));
+        }
+    }
+    assert!(
+        entailed(&axioms, &claims).into_iter().all(|holds| holds),
+        "seed {seed}: a form says more than {axioms:?}"
+    );
+
+    let mut questions = Vec::new();
+    for &c in forms.keys().filter(|c| !report.incomplete.contains(c)) {
+        for r in 0..roles {
+            for value in 0..concepts {
+                let restriction = some(role(r), ClassExpression::Concept(concept(value)));
+                questions.push((c, restriction.clone()));
+                let group = some(SctId::new_unchecked(ROLE_GROUP), restriction);
+                questions.push((c, group));
+            }
+        }
+    }
+    let replay = format!("seed {seed}, mixed={mixed}, general={general}");
+    let held = check_same_answers(&axioms, &rebuilt, &questions, &replay);
+    // Quadratic in the answers, so a sample of the seeds.
+    if general && seed.is_multiple_of(10) {
+        let pairs = pairs_of_grouped(&questions, &held);
+        check_same_answers(&axioms, &rebuilt, &pairs, &replay);
+    }
+}
+
+/// Asks both axiom sets each question, and returns the answers.
+fn check_same_answers(
+    axioms: &[Axiom],
+    rebuilt: &[Axiom],
+    questions: &[(SctId, ClassExpression)],
+    replay: &str,
+) -> Vec<bool> {
+    let before = entailed(axioms, questions);
+    let after = entailed(rebuilt, questions);
+    for ((question, before), after) in questions.iter().zip(&before).zip(after) {
+        assert!(
+            *before == after,
+            "{replay}: {question:?} was {before} and is now {after} for {axioms:?}"
+        );
+    }
+    before
+}
+
+/// The questions whether a concept has two attributes in one group, not merely
+/// in two: every pair of the grouped questions it answered yes to.
+fn pairs_of_grouped(
+    questions: &[(SctId, ClassExpression)],
+    held: &[bool],
+) -> Vec<(SctId, ClassExpression)> {
+    let mut inner: BTreeMap<SctId, Vec<&ClassExpression>> = BTreeMap::new();
+    for ((c, question), _) in questions.iter().zip(held).filter(|(_, &held)| held) {
+        if let ClassExpression::ObjectSomeValuesFrom { attribute, filler } = question {
+            if attribute.as_u64() == ROLE_GROUP {
+                inner.entry(*c).or_default().push(filler);
+            }
+        }
+    }
+    let mut pairs = Vec::new();
+    for (c, restrictions) in inner {
+        for (i, &one) in restrictions.iter().enumerate() {
+            for &other in restrictions.iter().skip(i + 1) {
+                let pair = all_of(vec![one.clone(), other.clone()]);
+                pairs.push((c, some(SctId::new_unchecked(ROLE_GROUP), pair)));
+            }
+        }
+    }
+    pairs
 }
 
 #[test]

@@ -105,6 +105,26 @@ fn main() -> Result<(), Box<dyn Error>> {
             "conflicting member ids",
             report.conflicting_member_ids.len(),
         ),
+        (
+            "contradictory alternate identifiers",
+            report.contradictory_alternate_identifiers.len(),
+        ),
+        (
+            "contradictory components",
+            report.contradictory_component_ids.len(),
+        ),
+        (
+            "contradictory refset members",
+            report.contradictory_member_ids.len(),
+        ),
+        (
+            "member annotations naming a missing member",
+            report.dangling_annotation_members.len(),
+        ),
+        (
+            "refset members naming a missing component",
+            report.dangling_member_components.len(),
+        ),
         ("cyclic concepts", report.cyclic_concepts.len()),
         (
             "dangling description concepts",

@@ -4,4 +4,6 @@
 #![forbid(unsafe_code)]
 // Per spec/rust-no-unsafe/index.md: an integration-test binary is a crate root.
 
+mod contradictions;
+mod dangling_members;
 mod release_matrix;

@@ -36,7 +36,9 @@ cargo add snomed --no-default-features --features ecl
 ```
 
 The features are `rf2`, `store`, `ecl`, `owl`, `classify`, `fhir`, `fake`
-(all on by default), `cli` (off by default, adds clap), and `full`.
+(all on by default), `cli` (off by default, adds clap), `regex` (off by
+default, adds the `regex` crate for ECL `regex:` search terms), and `full`
+(everything, including `cli` and `regex`).
 
 Or depend on the crates directly, picking only the layers you need, which keeps compile times and API surface
 smaller:
@@ -53,8 +55,8 @@ cargo add snomed-fake      # seeded, fictional releases
 ```
 
 Each crate depends only on the ones below it and on the Rust standard library.
-These crates have no feature flags and no optional dependencies: what you add
-is what you get.
+Only `snomed-ecl` has a feature flag among them, the opt-in `regex`, which
+adds its one optional dependency. Without it, what you add is what you get.
 
 Then:
 
@@ -131,9 +133,11 @@ and verifies its SHA-256 checksum. See
 [`packaging/chocolatey/`](packaging/chocolatey/README.md) for local packing,
 validation, and publishing via `.github/workflows/chocolatey.yml`.
 
-**Not available yet:** the package is waiting for first publication to the
-[Chocolatey Community Repository](https://community.chocolatey.org/). Until
-then `choco` does not find it; use the Windows archive below or `cargo`.
+**Not available yet:** version 0.69.0 was submitted to the
+[Chocolatey Community Repository](https://community.chocolatey.org/packages/snomed)
+on 30 December 2026 and, when checked on 31 December, was awaiting moderator
+approval. Until it is approved, `choco install snomed` does not find it; use
+the Windows archive below or `cargo`.
 
 ### Windows: Scoop
 

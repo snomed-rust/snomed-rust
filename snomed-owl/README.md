@@ -53,14 +53,14 @@ assert!(matches!(sub, ClassExpression::ObjectIntersectionOf(_)));
 | Axioms | `SubClassOf`, `EquivalentClasses` (2+ operands), `SubObjectPropertyOf` (including `ObjectPropertyChain` sub-expressions), `SubDataPropertyOf`, `TransitiveObjectProperty`, `ReflexiveObjectProperty` |
 | Class expressions | plain concept references (`:404684003`), `ObjectIntersectionOf` (2+ operands, used both for concept definitions and — nested — role groups), `ObjectSomeValuesFrom` (existential restrictions), `DataHasValue` (concrete-value restrictions, e.g. `DataHasValue(:1142138002 "2.5"^^xsd:decimal)`) |
 
-Every example in the test suite is a **real, verified** axiom string
-copied from `snomed-owl-toolkit`'s own RF2 test fixtures, not invented
-syntax — see `spec/12-owl.md`'s sources note for how they were found (its
-README is `readme.md`, lowercase, and a couple of its test-fixture
-concept ids turned out not to be genuine SCTIDs — check-digit-invalid
-placeholders in the toolkit's own test data — so those two are
-synthesized with `SctId::compose` instead of hand-typed, same as
-elsewhere in this workspace).
+The grammar is grounded in real axiom strings from `snomed-owl-toolkit`'s
+own RF2 test fixtures (see `spec/12-owl.md`'s sources note for how they
+were found), and several tests use them. Not every axiom in the test suite
+is one of those. Some real ones had ids changed: a couple of the toolkit's
+placeholder concept ids fail their check digit, so those are synthesized
+with `SctId::compose`. Others are invented for the tests: the malformed and
+unsupported cases, and some small well-formed ones that exercise one
+grammar path at a time.
 
 Not yet implemented — every unrecognized axiom/class-expression/object-
 property keyword fails with `OwlError::UnknownKeyword { keyword, .. }`

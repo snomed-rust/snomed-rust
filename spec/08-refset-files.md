@@ -196,3 +196,10 @@ directly).
    either is non-empty). A hierarchy with no cycles or dangling references does
    not imply module compatibility: an extension loaded on an older base can be
    structurally consistent.
+6. **Referential integrity.** `SnapshotStore::validate` MUST report, by member
+   id, every member row, active or inactive, whose `referencedComponentId` is
+   not a loaded concept, description, relationship, or concrete-value
+   relationship, and every member annotation row whose `referencedMemberId` is
+   not a loaded member. The SCTID already says what kind of component it names,
+   so no rule per reference set type is needed. Other SCTID columns, such as
+   `refsetId` and `targetComponentId`, are not checked.

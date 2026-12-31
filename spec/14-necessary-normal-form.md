@@ -134,7 +134,9 @@ file; these are steps):
    `Q` of `C` has `Q ⊑ P` — i.e. drop any parent implied by a more
    specific one already in the set (mutually equivalent parents keep one,
    per rule 5).
-2. **Attribute groups**: recursively (memoized) combine `C`'s equivalence
+2. **Attribute groups**: first complete each stated role group with what
+   the axioms conclude about the group itself (rule 10). Then recursively
+   (memoized) combine `C`'s equivalence
    class's own stated attribute groups (extracted directly from the axioms
    that name any member of the class as their subject — see "Stated
    profile extraction" below), each strict proximal parent's
@@ -321,3 +323,14 @@ normalization) and classify each:
    3 and 5 apply to them together. This is about IS-A rows only: an attribute
    does not inherit the attributes of its super-attribute, and
    `Classification` (spec/13) still answers for classes alone.
+10. A role group is also something the axioms conclude things about: its
+    attributes' conjunction has its own subsumers, which classification
+    (spec/13) MUST answer for, whether the group is stated on a concept or
+    concluded by a general concept inclusion. The group MUST carry the
+    ungrouped attributes stated on every named concept, and concluded by every
+    general concept inclusion, that subsumes that conjunction: given
+    `∃r.V ⊑ ∃s.W`, a group stating `r = V` lists `s = W` too. What those
+    subsumers say but a group cannot hold (a role group, which cannot nest, a
+    concrete value, or an unmodeled shape) is omitted, so every concept with
+    such a group MUST be named in `incomplete` (rule 8). The named concepts
+    that subsume a group are not rows: the axioms that say so are.
