@@ -54,8 +54,8 @@ real burden and it is stated rather than glossed.
 
 | Version | Supported |
 |---|---|
-| 0.70.x | yes |
-| < 0.70 | no |
+| 0.71.x | yes |
+| < 0.71 | no |
 
 ## What counts as a vulnerability here
 

@@ -14,6 +14,8 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.71.0] — 2026-12-31
+
 Fixes for the [31 December audit](docs/audits/2026-12-31.md).
 
 ### Changed
@@ -48,6 +50,8 @@ Fixes for the [31 December audit](docs/audits/2026-12-31.md).
 - `$lookup` accepts the `display`, `designation`, and `definition`
   properties.
 - ECL aliases in `$expand`, and `SnapshotStore::language_member`.
+- `snomed_store::is_release_named`, and `evaluate_ecl_concepts` in the
+  facade's prelude.
 - `validate` reports refset members that name a component or member that is
   not loaded (spec/08 rule 6). A release or extension that passed before can
   now fail.

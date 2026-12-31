@@ -104,15 +104,15 @@ production-readiness audit follow-ups are in
 ### Audit fixes (2026-12-31)
 
 From [the 31 December audit](docs/audits/2026-12-31.md). The code and
-document fixes are in `CHANGELOG.md` under `[Unreleased]`. Still open:
+document fixes are released in 0.71.0.
 
 - 0.70.0 (`69341c7`) and 0.70.1 (`b6e6541`) went to crates.io on 2026-12-30
   before CI was green. Neither has a GitHub release or packages. On
   2026-12-31 the `macos-15` job was re-run (run `52791612683`, attempt 3), so
   all 18 jobs on `b6e6541` have now passed. 0.70.0 failed its own tests and
   stays unreleased.
-- [ ] Maintainer: run `release.yml` for `v0.70.1`, or release these fixes as
-      0.71.0 instead. 0.70.1 has the bugs listed above.
+- [x] Released the fixes as 0.71.0 instead of running `release.yml` for
+      `v0.70.1`, which has the bugs listed above.
 - [x] `SnapshotStore::validate` reports refset members whose
       `referencedComponentId`, or annotated member, is not loaded (spec/08
       rule 6).
@@ -246,15 +246,15 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       (`2026-12-30`).
 - [ ] Maintainer: create `snomed-rust/scoop-bucket`, add `SCOOP_BUCKET_TOKEN`
       GitHub Actions repository secret, and run
-      `gh workflow run scoop.yml -f tag=v0.70.0 -f publish=true` once `v0.70.0`
+      `gh workflow run scoop.yml -f tag=v0.71.0 -f publish=true` once `v0.71.0`
       GitHub Release is published.
 - [x] Windows Chocolatey (`choco`) packaging: `packaging/chocolatey/write-package`,
       `packaging/chocolatey/README.md`, `.github/workflows/chocolatey.yml`,
       `spec/release-binaries/index.md` rule 11, and workflow integration test
       (`2026-12-30`).
 - [ ] Maintainer: add `CHOCOLATEY_API_KEY` GitHub Actions repository secret
-      and run `gh workflow run chocolatey.yml -f tag=v0.70.0 -f publish=true`
-      once `v0.70.0` GitHub Release is published.
+      and run `gh workflow run chocolatey.yml -f tag=v0.71.0 -f publish=true`
+      once `v0.71.0` GitHub Release is published.
 - [ ] When a winget moderator has merged it, drop the not-available notes
       (`packaging/winget/README.md`)
 

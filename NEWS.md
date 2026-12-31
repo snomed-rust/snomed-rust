@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.70.1**, released 2026-12-30 |
+| Version | **0.71.0**, released 2026-12-31 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
 | Packages with binaries | 0.69.0: GitHub release, Homebrew, APT, and Chocolatey |
@@ -20,10 +20,14 @@ human-readable layer above it.
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
 
+0.71.0 fixes what a [code audit](docs/audits/2026-12-31.md) of 0.70.1 found.
+The main one: 0.70.x can answer an ECL field selection wrongly without an
+error. `snomed validate` also now reports refset members that point at
+something not loaded, and two different rows for one version. Several changes
+are breaking; [CHANGELOG.md](CHANGELOG.md) lists them.
+
 0.70.0 and 0.70.1 are on crates.io only. Both were published before CI passed
-on their commits, so neither has a GitHub release or binary packages. A
-[code audit](docs/audits/2026-12-31.md) then found that 0.70.x can answer an
-ECL field selection wrongly without an error; the fixes are not yet released.
+on their commits, so neither has a GitHub release or binary packages.
 
 0.70.1 adds Windows Chocolatey (`choco`) and Scoop (`scoop`) package manager
 publishing pipelines (with x86-64 and ARM64 SHA-256 verification and live
@@ -153,6 +157,7 @@ project is young and says so.
 | 2026-12-29 | 0.69.0 — inactive parent validation, CLI overflow checks, and APT packages |
 | 2026-12-30 | 0.70.0 — FHIR inline ValueSet.compose, ECL opt-in regex:, A#B alternate identifiers, and ^ [A, B] field selection |
 | 2026-12-30 | 0.70.1 — Windows Chocolatey and Scoop packaging pipelines and OCI version sync |
+| 2026-12-31 | 0.71.0 — audit fixes for ECL, classification, FHIR, and the loader; stricter validate |
 
 ## Following updates
 
@@ -238,7 +243,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.70.1, first published in August 2026, one
+- **Maturity.** Version 0.71.0, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.
