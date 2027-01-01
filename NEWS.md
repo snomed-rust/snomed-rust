@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.71.0**, released 2027-01-01 |
+| Version | **0.71.1**, released 2027-01-01 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
 | Packages with binaries | GitHub release, Homebrew, and APT; Chocolatey has 0.69.0 until 0.71.0 is approved |
@@ -19,6 +19,9 @@ human-readable layer above it.
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
 | Documentation | <https://docs.rs/snomed> · <https://snomed-rust.github.io/> |
+
+0.71.1 changes no behaviour: it specifies and tests what `snomed` prints when
+run with no arguments.
 
 0.71.0 fixes what a [code audit](docs/audits/2026-12-31.md) of 0.70.1 found.
 The main one: 0.70.x can answer an ECL field selection wrongly without an
@@ -158,6 +161,7 @@ project is young and says so.
 | 2026-12-30 | 0.70.0 — FHIR inline ValueSet.compose, ECL opt-in regex:, A#B alternate identifiers, and ^ [A, B] field selection |
 | 2026-12-30 | 0.70.1 — Windows Chocolatey and Scoop packaging pipelines and OCI version sync |
 | 2027-01-01 | 0.71.0 — audit fixes for ECL, classification, FHIR, and the loader; stricter validate |
+| 2027-01-01 | 0.71.1 — bare `snomed` help specified and tested |
 
 ## Following updates
 
@@ -243,7 +247,7 @@ remains licensed material obtained separately from SNOMED International.
 - **What it is not.** Not a terminology server, not an authoring platform, not
   a browser, and not a replacement for Snowstorm. [COMPARISONS.md](COMPARISONS.md)
   states the limitations at length and names the tools that do those jobs.
-- **Maturity.** Version 0.71.0, first published in August 2026, one
+- **Maturity.** Version 0.71.1, first published in August 2026, one
   maintainer, pre-1.0. [MAINTAINERS.md](MAINTAINERS.md) states the bus factor
   and the continuity position without softening, and is the right source for
   any risk framing.

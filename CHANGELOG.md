@@ -14,6 +14,15 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
+## [0.71.1] — 2027-01-01
+
+No change in behaviour.
+
+### Added
+
+- spec/16 rule 10 and a test: `snomed` with no arguments prints the `--help`
+  text and exits 0, as it already did.
+
 ## [0.71.0] — 2027-01-01
 
 Fixes for the [31 December audit](docs/audits/2026-12-31.md).
