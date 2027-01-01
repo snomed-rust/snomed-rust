@@ -41,3 +41,5 @@ What each one computes is in the spec of the crate it calls.
 9. `ecl --alias NAME=SCTID`, which may be repeated, supplies the scheme that
    `NAME#code` refers to (spec/10). A value of any other shape MUST fail,
    naming the option and the value.
+10. `snomed` with no arguments MUST print the help that `snomed --help`
+    prints to standard output, nothing to standard error, and exit 0.

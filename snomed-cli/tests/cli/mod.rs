@@ -1356,6 +1356,15 @@ fn run_binary(args: &[&str]) -> (u8, String, String) {
 }
 
 #[test]
+fn no_arguments_prints_help_and_exits_zero() {
+    // spec/16 rule 10.
+    let bare = run_binary(&[]);
+    assert_eq!(bare, run_binary(&["--help"]));
+    assert_eq!((bare.0, bare.2.as_str()), (0, ""));
+    assert!(bare.1.contains("Usage: snomed [COMMAND]"), "{}", bare.1);
+}
+
+#[test]
 fn commands_fail_a_directory_with_nothing_to_answer_from() {
     // spec/16 rule 3.
     let tmp = TempDir::new("nothing-loaded");

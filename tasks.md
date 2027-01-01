@@ -101,6 +101,20 @@ production-readiness audit follow-ups are in
 
 ## Next up
 
+### Handoff (2027-01-01)
+
+Stopped after releasing 0.71.0. `main` is at `c87e4a0` on GitHub, GitLab, and
+Codefloe. The open winget and Scoop steps are under "winget package" below.
+
+- [ ] Check that Chocolatey moderation approved 0.71.0. Until then
+      `choco install snomed` installs 0.69.0.
+- [ ] Maintainer: decide whether to yank 0.70.0 and 0.70.1 from crates.io.
+      Both have the bugs in [the 31 December audit](docs/audits/2026-12-31.md).
+- [ ] Decide whether `SnapshotStore::validate` should check the SCTID columns it
+      still ignores, such as a member's `refsetId`, an association's
+      `targetComponentId`, and `typeId`. Start in `spec/08`.
+- [ ] Optional: delete the merged `audit-2026-12-31` branch, local and remote.
+
 ### Audit fixes (2026-12-31)
 
 From [the 31 December audit](docs/audits/2026-12-31.md). The code and
@@ -254,10 +268,16 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
 - [x] 0.71.0 released on 2027-01-01 (`36f6671`): crates.io, GitHub release,
       Homebrew tap, APT repository, website. Chocolatey approved 0.69.0 on
       2026-12-31; 0.71.0 (run `53109278310`) awaits moderation.
-- [ ] Maintainer: submit winget 0.71.0, validated by `winget.yml` run
-      `53109281197`; the 0.65.0 and 0.67.1 pull requests are still open.
-- [ ] When a winget moderator has merged it, drop the not-available notes
-      (`packaging/winget/README.md`)
+- [x] Microsoft merged 0.67.1
+      ([winget-pkgs 518233](https://github.com/microsoft/winget-pkgs/pull/518233))
+      on 2027-01-01.
+- [x] Submitted winget 0.71.0 on 2027-01-01 as
+      [winget-pkgs 524753](https://github.com/microsoft/winget-pkgs/pull/524753)
+      and closed the older 0.65.0 pull request (515268).
+- [ ] Wait for a moderator to merge 524753. Then drop the 0.68.0 item above.
+- [ ] Confirm that `winget install snomed` finds the package, then drop the
+      not-available notes, which are now due (`packaging/winget/README.md`
+      says where)
 
 ### Release 0.64.0 (2026-12-22)
 
