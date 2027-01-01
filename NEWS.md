@@ -11,7 +11,7 @@ human-readable layer above it.
 
 | | |
 |---|---|
-| Version | **0.71.0**, released 2026-12-31 |
+| Version | **0.71.0**, released 2027-01-01 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
 | Packages with binaries | 0.69.0: GitHub release, Homebrew, APT, and Chocolatey |
@@ -157,7 +157,7 @@ project is young and says so.
 | 2026-12-29 | 0.69.0 — inactive parent validation, CLI overflow checks, and APT packages |
 | 2026-12-30 | 0.70.0 — FHIR inline ValueSet.compose, ECL opt-in regex:, A#B alternate identifiers, and ^ [A, B] field selection |
 | 2026-12-30 | 0.70.1 — Windows Chocolatey and Scoop packaging pipelines and OCI version sync |
-| 2026-12-31 | 0.71.0 — audit fixes for ECL, classification, FHIR, and the loader; stricter validate |
+| 2027-01-01 | 0.71.0 — audit fixes for ECL, classification, FHIR, and the loader; stricter validate |
 
 ## Following updates
 

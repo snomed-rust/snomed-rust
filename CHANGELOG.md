@@ -14,7 +14,7 @@ because its dev-dependency on it must already be on crates.io), not independentl
 
 ## [Unreleased]
 
-## [0.71.0] — 2026-12-31
+## [0.71.0] — 2027-01-01
 
 Fixes for the [31 December audit](docs/audits/2026-12-31.md).
 

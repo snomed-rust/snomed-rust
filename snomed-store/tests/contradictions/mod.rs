@@ -144,15 +144,35 @@ fn every_component_type_is_reported() {
         characteristic_type_id: constants::INFERRED_RELATIONSHIP,
         modifier_id: constants::EXISTENTIAL_MODIFIER,
     };
-    let mut builder = SnapshotStore::builder();
-    builder.add_descriptions([description("one"), description("two")]);
-    builder.add_relationships([relationship(1), relationship(2)]);
-    builder.add_relationship_concrete_values([value("1"), value("2")]);
-    let report = builder.build().validate();
+    let pairs = || {
+        let mut builder = SnapshotStore::builder();
+        builder.add_descriptions([description("one"), description("two")]);
+        builder.add_relationships([relationship(1), relationship(2)]);
+        builder.add_relationship_concrete_values([value("1"), value("2")]);
+        builder
+    };
+    let report = pairs().build().validate();
     assert_eq!(
         report.contradictory_component_ids,
         [id(4001), id(4002), id(4003)]
     );
+
+    // A later row of each type supersedes the disagreement.
+    let later = EffectiveTime::new_unchecked(20240731);
+    let mut builder = pairs();
+    builder.add_description(Description {
+        effective_time: later,
+        ..description("three")
+    });
+    builder.add_relationship(Relationship {
+        effective_time: later,
+        ..relationship(3)
+    });
+    builder.add_relationship_concrete_value(RelationshipConcreteValue {
+        effective_time: later,
+        ..value("3")
+    });
+    assert_eq!(builder.build().validate().contradictory_component_ids, []);
 }
 
 #[test]
@@ -188,4 +208,36 @@ fn a_superseded_member_or_identifier_contradiction_is_not_reported() {
     let report = builder.build().validate();
     assert_eq!(report.contradictory_member_ids, []);
     assert_eq!(report.contradictory_alternate_identifiers, []);
+}
+
+/// One id can name two types of component through this API. Each type's rows
+/// are judged against its own kept version, whatever order they arrive in.
+#[test]
+fn a_superseded_contradiction_is_not_charged_to_another_type_with_the_same_id() {
+    let relationship = |time: u32, active: bool| Relationship {
+        id: id(1001),
+        effective_time: EffectiveTime::new_unchecked(time),
+        active,
+        module_id: constants::CORE_MODULE,
+        source_id: id(1001),
+        destination_id: id(1001),
+        relationship_group: 0,
+        type_id: id(1001),
+        characteristic_type_id: constants::INFERRED_RELATIONSHIP,
+        modifier_id: constants::EXISTENTIAL_MODIFIER,
+    };
+    let rows = [
+        relationship(20240131, true),
+        relationship(20240131, false),
+        relationship(20240731, true),
+    ];
+    let findings = |rows: Vec<Relationship>| {
+        let mut builder = SnapshotStore::builder();
+        // A concept row at the date the relationship rows disagreed on.
+        builder.add_concept(concept(20240131, true));
+        builder.add_relationships(rows);
+        builder.build().validate().contradictory_component_ids
+    };
+    assert_eq!(findings(rows.to_vec()), []);
+    assert_eq!(findings(rows.iter().rev().cloned().collect()), []);
 }

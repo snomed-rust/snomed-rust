@@ -101,7 +101,12 @@ fn upsert<K: std::hash::Hash + Eq, V: Ord, F: Fn(&V) -> u32>(
 /// What two contradictory rows are rows of.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum RowKey {
-    Component(SctId),
+    // One variant per component map: an id can name two types through this
+    // API, and each type's contradictions are judged against its own row.
+    Concept(SctId),
+    Description(SctId),
+    Relationship(SctId),
+    ConcreteValue(SctId),
     Member(MemberId),
     AlternateIdentifier(SctId, String),
 }
@@ -273,7 +278,7 @@ impl SnapshotStoreBuilder {
     pub fn add_concept(&mut self, row: Concept) -> &mut Self {
         let id = row.id;
         let contradiction = upsert(&mut self.concepts, id, row, |c| c.effective_time.as_u32());
-        self.note_contradiction(RowKey::Component(id), contradiction);
+        self.note_contradiction(RowKey::Concept(id), contradiction);
         self
     }
 
@@ -282,7 +287,7 @@ impl SnapshotStoreBuilder {
         let contradiction = upsert(&mut self.descriptions, id, row, |d| {
             d.effective_time.as_u32()
         });
-        self.note_contradiction(RowKey::Component(id), contradiction);
+        self.note_contradiction(RowKey::Description(id), contradiction);
         self
     }
 
@@ -291,7 +296,7 @@ impl SnapshotStoreBuilder {
         let contradiction = upsert(&mut self.relationships, id, row, |r| {
             r.effective_time.as_u32()
         });
-        self.note_contradiction(RowKey::Component(id), contradiction);
+        self.note_contradiction(RowKey::Relationship(id), contradiction);
         self
     }
 
@@ -300,7 +305,7 @@ impl SnapshotStoreBuilder {
         let contradiction = upsert(&mut self.relationship_concrete_values, id, row, |r| {
             r.effective_time.as_u32()
         });
-        self.note_contradiction(RowKey::Component(id), contradiction);
+        self.note_contradiction(RowKey::ConcreteValue(id), contradiction);
         self
     }
 
@@ -648,17 +653,26 @@ impl SnapshotStoreBuilder {
         let mut contradictory_component_ids = BTreeSet::new();
         let mut contradictory_alternate_identifiers = BTreeSet::new();
         for (key, date) in &self.contradictions {
+            let on_date = |time: Option<EffectiveTime>| time.is_some_and(|t| t.as_u32() == *date);
             match key {
-                RowKey::Component(id) => {
-                    let winners = [
-                        self.concepts.get(id).map(|c| c.effective_time),
-                        self.descriptions.get(id).map(|d| d.effective_time),
-                        self.relationships.get(id).map(|r| r.effective_time),
-                        self.relationship_concrete_values
-                            .get(id)
-                            .map(|r| r.effective_time),
-                    ];
-                    if winners.into_iter().flatten().any(|t| t.as_u32() == *date) {
+                RowKey::Concept(id) => {
+                    if on_date(self.concepts.get(id).map(|c| c.effective_time)) {
+                        contradictory_component_ids.insert(*id);
+                    }
+                }
+                RowKey::Description(id) => {
+                    if on_date(self.descriptions.get(id).map(|d| d.effective_time)) {
+                        contradictory_component_ids.insert(*id);
+                    }
+                }
+                RowKey::Relationship(id) => {
+                    if on_date(self.relationships.get(id).map(|r| r.effective_time)) {
+                        contradictory_component_ids.insert(*id);
+                    }
+                }
+                RowKey::ConcreteValue(id) => {
+                    let kept = self.relationship_concrete_values.get(id);
+                    if on_date(kept.map(|r| r.effective_time)) {
                         contradictory_component_ids.insert(*id);
                     }
                 }
