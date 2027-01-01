@@ -246,15 +246,16 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       (`2026-12-30`).
 - [ ] Maintainer: create `snomed-rust/scoop-bucket`, add `SCOOP_BUCKET_TOKEN`
       GitHub Actions repository secret, and run
-      `gh workflow run scoop.yml -f tag=v0.71.0 -f publish=true` once `v0.71.0`
-      GitHub Release is published.
+      `gh workflow run scoop.yml -f tag=v0.71.0 -f publish=true`.
 - [x] Windows Chocolatey (`choco`) packaging: `packaging/chocolatey/write-package`,
       `packaging/chocolatey/README.md`, `.github/workflows/chocolatey.yml`,
       `spec/release-binaries/index.md` rule 11, and workflow integration test
       (`2026-12-30`).
-- [ ] Maintainer: add `CHOCOLATEY_API_KEY` GitHub Actions repository secret
-      and run `gh workflow run chocolatey.yml -f tag=v0.71.0 -f publish=true`
-      once `v0.71.0` GitHub Release is published.
+- [x] 0.71.0 released on 2027-01-01 (`36f6671`): crates.io, GitHub release,
+      Homebrew tap, APT repository, website. Chocolatey approved 0.69.0 on
+      2026-12-31; 0.71.0 (run `53109278310`) awaits moderation.
+- [ ] Maintainer: submit winget 0.71.0, validated by `winget.yml` run
+      `53109281197`; the 0.65.0 and 0.67.1 pull requests are still open.
 - [ ] When a winget moderator has merged it, drop the not-available notes
       (`packaging/winget/README.md`)
 

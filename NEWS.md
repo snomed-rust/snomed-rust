@@ -14,7 +14,7 @@ human-readable layer above it.
 | Version | **0.71.0**, released 2027-01-01 |
 | Crates | ten, released together and sharing one version number |
 | Rust MSRV | 1.99 (current stable minus two) |
-| Packages with binaries | 0.69.0: GitHub release, Homebrew, APT, and Chocolatey |
+| Packages with binaries | GitHub release, Homebrew, and APT; Chocolatey has 0.69.0 until 0.71.0 is approved |
 | License | `MIT OR Apache-2.0 OR BSD-3-Clause OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0` |
 | Source | <https://github.com/snomed-rust/snomed-rust> |
 | Packages | <https://crates.io/crates/snomed> |
