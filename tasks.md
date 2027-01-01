@@ -103,10 +103,9 @@ production-readiness audit follow-ups are in
 
 ### Handoff (2027-01-01)
 
-Stopped after releasing 0.71.0. `main` is at `c87e4a0` on GitHub, GitLab, and
-Codefloe. The open winget and Scoop steps are under "winget package" below.
+Released 0.71.1 (`728deb1`) on 2027-01-01, with no change in behaviour. The open winget and Scoop steps are under "winget package" below.
 
-- [ ] Check that Chocolatey moderation approved 0.71.0. Until then
+- [ ] Check that Chocolatey moderation approved 0.71.1. Until then
       `choco install snomed` installs 0.69.0.
 - [ ] Maintainer: decide whether to yank 0.70.0 and 0.70.1 from crates.io.
       Both have the bugs in [the 31 December audit](docs/audits/2026-12-31.md).
@@ -260,7 +259,7 @@ From [the 2026-12-22 audit](docs/audits/2026-12-22.md), in its suggested order.
       (`2026-12-30`).
 - [ ] Maintainer: create `snomed-rust/scoop-bucket`, add `SCOOP_BUCKET_TOKEN`
       GitHub Actions repository secret, and run
-      `gh workflow run scoop.yml -f tag=v0.71.0 -f publish=true`.
+      `gh workflow run scoop.yml -f tag=v0.71.1 -f publish=true`.
 - [x] Windows Chocolatey (`choco`) packaging: `packaging/chocolatey/write-package`,
       `packaging/chocolatey/README.md`, `.github/workflows/chocolatey.yml`,
       `spec/release-binaries/index.md` rule 11, and workflow integration test

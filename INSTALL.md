@@ -135,10 +135,10 @@ validation, and publishing via `.github/workflows/chocolatey.yml`.
 
 **Behind the latest release:** the
 [Chocolatey Community Repository](https://community.chocolatey.org/packages/snomed)
-approved 0.69.0 on 31 December 2026. Version 0.71.0 was submitted on 1 January
+approved 0.69.0 on 31 December 2026. Version 0.71.1 was submitted on 1 January
 2027 and is waiting for moderator approval. Until it is approved,
 `choco install snomed` installs 0.69.0; use the Windows archive below or
-`cargo` for 0.71.0.
+`cargo` for 0.71.1.
 
 ### Windows: Scoop
 
@@ -201,7 +201,7 @@ Verhoeff check digit — so it is the fastest way to confirm the install worked.
 To install a specific version, or to reinstall over an existing copy:
 
 ```sh
-cargo install snomed-cli --version 0.71.0 --force
+cargo install snomed-cli --version 0.71.1 --force
 ```
 
 ## Build from source
