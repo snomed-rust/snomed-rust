@@ -113,6 +113,11 @@ Released 0.71.1 (`728deb1`) on 2027-01-01, with no change in behaviour. The open
       still ignores, such as a member's `refsetId`, an association's
       `targetComponentId`, and `typeId`. Start in `spec/08`.
 - [ ] Optional: delete the merged `audit-2026-12-31` branch, local and remote.
+- [ ] Once winget 524753 is merged, submit winget 0.71.1 or wait for the next
+      release. 0.71.1 passed `winget.yml` (run `53180191237`).
+- [ ] CI's `test (macos-15)` job was often cancelled on 2027-01-01, likely for
+      lack of a runner, and passed on re-run. Watch whether it continues.
+- [ ] Archive finished sections of this file; it is near its 40 KB budget.
 
 ### Audit fixes (2026-12-31)
 
